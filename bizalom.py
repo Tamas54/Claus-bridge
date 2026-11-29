@@ -161,6 +161,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # felvett szerverek eszközei (`mcp_<név>`) nincsenek a táblában: az osztályuk a Kommandant jelöléséből jön
     # (`_felvett_osztaly`), alapból `ir`.
     "szolgaltatas": "olvas",
+    # 11-29 (Opus-prompt 07/D, automatizmus.py): a modell nélküli lépés jelentése a Kommandant SAJÁT csatornájára (a közös
+    # értesítő) — mint a `telegram_fajl`, tervezet. A lépés maga csak élesített kapuval és a saját kapcsolójával fut.
+    "automatizmus_jelentes": "tervezet",
     # ── külső MCP-k (kulso_mcp.py) — az al-eszköz szerint: `_kulso_osztaly` ──
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
     # ── a Nachtschicht saját eszközei ──

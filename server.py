@@ -101,6 +101,9 @@ import bizalom
 # CSATORNAK: semmi nem indul), a közös értesítő (`ertesit`), a saját adatforrások szinkronja és a `sajat_adat`
 import csatorna_bekotes
 import adat_bekotes
+# AUTOMATIZMUS (2026-11-29, Opus-prompt 07/D): egy recept helyett modell nélküli Python-lépés a cronból (a kapcsolók
+# — AUTOMATIZMUS, AUTOMATIZMUS_ARNYEK — alapból üresek: ilyenkor semmi nem változik)
+import automatizmus
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -13706,6 +13709,37 @@ hopsz.beallit(get_db=get_db, memoria_ir=memoria_ir, bot_token=lambda: TELEGRAM_B
 kozles_figyelo.beallit(get_db=get_db, telegram=csatorna_bekotes.ertesit_rendes)     # 11-29 (05): a közös értesítőn
 
 
+def _automatizmus_tarol(nev: str, d: dict) -> int:
+    """AUTOMATIZMUS (07/D): a modell nélküli lépés kimenete a kabin Közös feladatok listájába — ugyanoda, ahová a recept
+    ai_task-futása ír (a meglévő `ai_tasks` / `ai_task_results` tábla; új tábla nincs). Élesben a cím ugyanaz, mint a
+    recepté („Cron: <név>”); árnyékban „Automatizmus (árnyék): <név>”, hogy a két kimenet egymás mellett látsszon."""
+    most = datetime.now(timezone.utc).isoformat()
+    arnyek = bool(d.get("arnyek"))
+    cim = f"Automatizmus (árnyék): {nev}" if arnyek else f"Cron: {nev}"
+    leiras = (f"Modell nélküli lépés (automatizmus.py) a(z) `{nev}` recept helyett"
+              + (" — ÁRNYÉK: semmi nem ment ki, a recept a régi úton is lefutott" if arnyek else "")
+              + f". Modellhívás: {int(d.get('modell_hivasok') or 0)}, költség: ${float(d.get('koltes_usd') or 0):.4f}."
+              + (f" Hiányzó adat: {', '.join(d['hianyok'])}." if d.get("hianyok") else ""))
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_tasks (title, description, context, assigned_by, status, created_at, completed_at) "
+            "VALUES (?, ?, '', ?, 'completed', ?, ?)", (cim, leiras, automatizmus.CEL, most, most))
+        tid = cur.lastrowid
+        conn.execute("INSERT INTO ai_task_results (task_id, agent, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+                     (tid, automatizmus.CEL, automatizmus.SZEREP, automatizmus.markdownra(d.get("szoveg") or ""), most))
+        conn.commit()
+        return tid
+    finally:
+        conn.close()
+
+
+# AUTOMATIZMUS (11-29, 07/D, automatizmus.py): a lépés a prefetch-hívókat kapja (get_db, a Google-szolgáltatások), a
+# jelentés a közös értesítőn megy, a kimenet a kabinba. Üres kapcsolókkal (az alap) a cron-horog semmit nem tesz.
+automatizmus.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csatorna_bekotes.ertesit_rendes,
+                     tarol=_automatizmus_tarol)
+
+
 async def _cron_loop():
     """Runs every 60s, checks scheduled recipes and executes them. Also cleans old uploads.
 
@@ -13908,6 +13942,14 @@ async def _cron_loop():
                             "Nem készült brief, mert a bemenetei nem éltek. "
                             "Hiányzó adatból nem gyártunk kimenetet."
                         )
+                    continue
+
+                # ── AUTOMATIZMUS (2026-11-29, Opus-prompt 07/D, automatizmus.py) ──
+                # Ha a recepthez van modell nélküli lépés, és az `AUTOMATIZMUS` kapcsoló megnevezi (alapból üres), a
+                # lépés fut a recept helyett — kifelé ható lépés csak élesített bizalmi kapuval. Árnyékban
+                # (`AUTOMATIZMUS_ARNYEK`) a lépés csak a kabinba ír, és a recept a régi úton is lefut. Minden más
+                # esetben (és ha a lépés elbukik, mielőtt bármi kiment) a régi út fut, pontosan mint eddig.
+                if await automatizmus.cron_lepes(r["name"], kuldes=r["cron_delivery"] in ("telegram", "both")):
                     continue
 
                 # ── FELADAT-ÜGYNÖK (2026-11-23, feladat_ugynok.py) ──

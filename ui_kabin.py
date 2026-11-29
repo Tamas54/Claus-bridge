@@ -1035,9 +1035,12 @@ def _vitak(conn) -> list[dict]:
 KOZOS_FELADAT_MAX = 10
 SZINTEZIS = "szintézis"
 DISPATCH_SZEREP = "Pyramid dispatch"
+#: 11-29 (07/D, automatizmus.py): a modell nélküli lépés sora — egyetlen „ügynök”, mint a dispatch (nem vár Kimire, GLM-re)
+AUTOMATIZMUS_SZEREP = "automatizmus (modell nélküli lépés)"
 FAJL_SZEREP = "📎 Generált fájl"
 MEGAKADT_S = 3 * 3600
-AI_TASK_NEV = {"kimi": "Kimi", "deepseek": "DeepSeek", "glm5": "GLM", SZINTEZIS: "Összefoglaló"}
+AI_TASK_NEV = {"kimi": "Kimi", "deepseek": "DeepSeek", "glm5": "GLM", SZINTEZIS: "Összefoglaló",
+               "automatizmus": "Automatizmus (modell nélkül)"}
 _HIBA_ELEJE = ("ERROR:", "TIMEOUT", "(no response)")
 _FAJL_RE = re.compile(r"file_id=(\d+), formátum=(\w+)")
 _SZINTEZIS_MODELL_RE = re.compile(r"\b(kimi|deepseek|glm5|none)\b")
@@ -1083,7 +1086,7 @@ def feladat_allapot(task: dict, sorok: list[dict], most: float | None = None) ->
     kod = str(task.get("error_code") or "")
     ugynok_sorok = [s for s in sorok if _ugynok_sor(s)]
     szint = [s for s in sorok if s.get("agent") == SZINTEZIS]
-    dispatch = any(s.get("role") == DISPATCH_SZEREP for s in ugynok_sorok)
+    dispatch = any(s.get("role") in (DISPATCH_SZEREP, AUTOMATIZMUS_SZEREP) for s in ugynok_sorok)
     kesz = list(dict.fromkeys(s["agent"] for s in ugynok_sorok))
     hibas = list(dict.fromkeys(s["agent"] for s in ugynok_sorok if _sor_hibas(s)))
     if dispatch:

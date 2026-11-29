@@ -230,6 +230,25 @@ def havi_korok(nyomok, *, most: float | None = None) -> dict[str, int]:
         return {}
 
 
+def automatizmus_koltes(nev: str | None = None, *, nap: int = HAVI_NAP, nyomtar=None,
+                       most: float | None = None) -> dict:
+    """A modell nélküli lépések (automatizmus.py, 07/D) futásai a nyomból, csak összesítve (kérdésszöveg nélkül): futás,
+    modellhívás, költség, és a havi vetítés (30 napra arányosítva az első futás óta). Sosem dob."""
+    most = time.time() if most is None else most
+    cel = f"automatizmus/{nev}" if nev else "automatizmus/"
+    try:
+        sorok = [n for n in _nyomtar(nyomtar).listaz(tol=most - nap * NAP_S, cel_elotag=cel)
+                 if not nev or n.cel == cel]
+    except Exception as e:  # noqa: BLE001
+        logger.warning("tanulo_bekotes.automatizmus_koltes: %s", e)
+        sorok = []
+    usd = sum(float(n.usd or 0.0) for n in sorok)
+    elso = min((n.kezdet for n in sorok), default=None)
+    napok = min(float(nap), max(1.0, (most - elso) / NAP_S)) if elso else float(nap)
+    return {"futas": len(sorok), "modell_hivasok": sum(int(n.hivasok or 0) for n in sorok), "usd": round(usd, 6),
+            "havi_vetites_usd": round(usd / napok * 30, 4) if sorok else 0.0, "nap": nap}
+
+
 def _jelolt_sor(j: tanulo.EljarasJelolt) -> str:
     osztalyok = list(j.osztalyok or [])
     o = ", ".join(osztalyok[:3]) + (f" (+{len(osztalyok) - 3})" if len(osztalyok) > 3 else "")
