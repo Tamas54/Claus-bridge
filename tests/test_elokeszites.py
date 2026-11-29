@@ -404,6 +404,7 @@ def test_arnyekban_nincs_ertesites_de_az_ugyon_ott_mit_kuldott_volna(k, monkeypa
 
 def test_csendes_orak_nelkul_az_eles_mod_sem_kuld(k, monkeypatch):
     kuldott = []
+    monkeypatch.setenv("ELOKESZITES_CSENDES", "")                  # kifejezetten üres = nincs megadva (az alap 02–06)
 
     async def ertesit(s):
         kuldott.append(s)
@@ -468,7 +469,10 @@ def test_lejart_halasztas_utan_egyszer_ujra_szolhat(k, monkeypatch):
     assert k.tar.lista()[0].allapot == "nyitott" and len(kuldott) == 2
 
 
-def test_a_csendes_orak_ertelmezese():
+def test_a_csendes_orak_ertelmezese(monkeypatch):
+    monkeypatch.delenv("ELOKESZITES_CSENDES", raising=False)
+    assert E.csendes_orak() == ((2, 0), (6, 0))                    # a Kommandant, 11-30: hajnali 2 és 6 között csend
+    monkeypatch.setenv("ELOKESZITES_CSENDES", "")
     assert E.csendes_orak() is None
     kv = pgtar.MemKv()
     kv.ir(E.KV_BEALLITAS, {"csendes": "01:30-09:00"})
@@ -543,7 +547,8 @@ def test_az_elvetett_ugyet_csak_uj_bizonyitek_nyitja_ujra(k):
     assert k.tar.olvas("level:s1").allapot == "nyitott" and len(k.tar.lista()) == 1
 
 
-def test_halasztas_holnapig_es_ebredes(k):
+def test_halasztas_holnapig_es_ebredes(k, monkeypatch):
+    monkeypatch.setenv("ELOKESZITES_CSENDES", "")                  # csendes órák nélkül: holnap ugyanekkor
     koteg = {"L:m1": E.level_tetel(LEVEL)}
     E.ugy_ment(ugy_args(), koteg=koteg, tar=k.tar)
     r = E.dont("#E1", "halaszt", tar=k.tar, kv=k.kv, most=T0)
@@ -1001,3 +1006,23 @@ def test_ugyanannak_az_esemenynek_ket_valtozata_ket_fuggo_tetel(k):
     kv.ir(E.KV_FUGGO, {"tetelek": [{"id": "N:ev1", "verzio": "u1"}, {"id": "N:ev1", "verzio": "u2"}]})
     E._fuggo_kivesz(kv, {"N:ev1|u1"})
     assert kv.olvas(E.KV_FUGGO)["tetelek"] == [{"id": "N:ev1", "verzio": "u2"}]
+
+
+
+def test_a_kommandant_csendes_orai_hajnal_2_es_6_kozott_a_surgos_atmegy(monkeypatch):
+    """A Kommandant, 11-30: „hajnali 2 és 6 között nem túl okos dolog írogatni nekem… VISZONT ha valami tényleg sürgős
+    azért írhat.” Beállítatlan változóval ez az alap; csendes órában csak a sürgős, a csend vége előtti határidejű megy."""
+    monkeypatch.delenv("ELOKESZITES_CSENDES", raising=False)
+    o = E.csendes_orak()
+    assert E.csendes_most(datetime(2026, 12, 1, 3, 0, tzinfo=BP), o)
+    assert not E.csendes_most(datetime(2026, 12, 1, 6, 0, tzinfo=BP), o)
+    assert not E.csendes_most(datetime(2026, 12, 1, 1, 59, tzinfo=BP), o)
+
+
+
+def test_halasztas_holnapig_az_alap_csendes_orakkal_holnap_6_kor(k):
+    """Beállítatlan változóval (a Kommandant 02–06-os csendje): a „halaszd holnapig” holnap 06:00-kor ébred."""
+    E.ugy_ment(ugy_args(), koteg={"L:m1": E.level_tetel(LEVEL)}, tar=k.tar)
+    E.dont("#E1", "halaszt", tar=k.tar, kv=k.kv, most=T0)
+    ig = datetime.fromtimestamp(k.tar.olvas("level:s1").halasztva_ig, BP)
+    assert (ig.date(), ig.hour, ig.minute) == ((T0 + timedelta(days=1)).date(), 6, 0)

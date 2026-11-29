@@ -42,6 +42,8 @@ Kommandant döntése a hét után.
 
 CSENDES ÓRÁK — a Kommandanté, nem a kódé (11-29: „a határokat tőle kérdezd meg, ne találd ki”):
 `ELOKESZITES_CSENDES=HH:MM-HH:MM` (Budapest; átnyúlhat éjfélen), vagy a kv `elokeszites_beallitas` `csendes` mezője.
+ALAP: 02:00–06:00 — a Kommandant, 11-30: „hajnali 2 és 6 között nem túl okos dolog írogatni nekem… VISZONT ha valami
+tényleg sürgős azért írhat” (`CSENDES_ALAP`; beállítatlan változónál ez él, az üres érték = nincs megadva).
 Amíg nincs megadva, az `el` mód SEM küld értesítést (a nappal határa sincs megadva) — az ügy a kabinban vár, és a kabin
 kimondja. Csendes órában az értesítés vár (a vége után egyszer megy ki, modell nélkül), és új felmérés sem indul (a
 változás gyűlik); kivétel a sürgős ügy, amelynek határideje a csendes órák vége elé esik.
@@ -166,6 +168,10 @@ def _kv(kv=None):
     return kv if kv is not None else pgtar.kv()
 
 
+#: a Kommandant csendes órái (11-30), ha a változó nincs beállítva — lásd a fejlécet
+CSENDES_ALAP = "02:00-06:00"
+
+
 def csendes_orak(kv=None) -> tuple[tuple[int, int], tuple[int, int]] | None:
     """A Kommandant csendes órái (Budapest): ((óra, perc), (óra, perc)), vagy None, ha nincs megadva. A kv beállítása
     (a kabinból / szóban) megelőzi a környezeti változót. Hibás érték = nincs megadva (figyelmeztetéssel)."""
@@ -174,7 +180,7 @@ def csendes_orak(kv=None) -> tuple[tuple[int, int], tuple[int, int]] | None:
         nyers = str((_kv(kv).olvas(KV_BEALLITAS) or {}).get("csendes") or "")
     except Exception as e:  # noqa: BLE001
         logger.warning("elokeszites: a beállítás nem olvasható: %s", e)
-    nyers = nyers or os.environ.get("ELOKESZITES_CSENDES", "")
+    nyers = nyers or os.environ.get("ELOKESZITES_CSENDES", CSENDES_ALAP)
     if not nyers.strip():
         return None
     m = _CSENDES.match(nyers)
