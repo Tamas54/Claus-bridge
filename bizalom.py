@@ -157,6 +157,10 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "tudasbazis": "olvas", "chatgpt": "olvas", "gemini": "olvas", "helyi_fajl": "olvas", "gep_allapot": "olvas",
     # 11-29 (Opus-prompt 05): a saját adatforrások kereső indexe (adat_bekotes.py) — csak olvas
     "sajat_adat": "olvas",
+    # 11-29 (Opus-prompt 07/C, mcp_bekotes.py): a kabin linkje és a felvett szolgáltatások listája — csak olvas. A
+    # felvett szerverek eszközei (`mcp_<név>`) nincsenek a táblában: az osztályuk a Kommandant jelöléséből jön
+    # (`_felvett_osztaly`), alapból `ir`.
+    "szolgaltatas": "olvas",
     # ── külső MCP-k (kulso_mcp.py) — az al-eszköz szerint: `_kulso_osztaly` ──
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
     # ── a Nachtschicht saját eszközei ──
@@ -286,9 +290,27 @@ def ismert(muvelet: str) -> bool:
     return muvelet in ESZKOZ_OSZTALY or muvelet in _ARG_FUGGO
 
 
+#: 11-29 (Opus-prompt 07/C): a Kommandant által felvett MCP-szerverek eszközeinek előtagja (mcp_bekotes.ELOTAG)
+FELVETT_ELOTAG = "mcp_"
+
+
+def _felvett_osztaly(muvelet: str, a: dict) -> str:
+    """Felvett szolgáltatás eszköze: `olvas`, ha a Kommandant a kabinban olvasónak jelölte (és a `sugo`), különben
+    `ir` — a jelölés a Kommandant kimondott döntése, nem a szerver szava. Hibánál `ir` (nem tágíthat)."""
+    try:
+        import mcp_bekotes
+        o = mcp_bekotes.osztaly(muvelet, a)
+    except Exception:  # noqa: BLE001
+        return ISMERETLEN_OSZTALY
+    return o if o in ("olvas", "ir") else ISMERETLEN_OSZTALY
+
+
 def osztaly(muvelet: str, args: dict | None = None) -> str:
     """A művelet osztálya, LLM nélkül. Ismeretlen eszköz → `ir` (csak a Kommandant szava futtathatja)."""
     a = args if isinstance(args, dict) else {}
+    if (isinstance(muvelet, str) and muvelet.startswith(FELVETT_ELOTAG) and muvelet not in ESZKOZ_OSZTALY
+            and muvelet not in _ARG_FUGGO):
+        return _felvett_osztaly(muvelet, a)
     fv = _ARG_FUGGO.get(muvelet)
     if fv is not None:
         try:
@@ -440,6 +462,9 @@ BELSO_EREDMENY = frozenset({
     "eljaras",
     # 11-29 (05): a `sajat_adat` találata maga is adatblokk (`adattar.talalatok_szovege`, saját címkével)
     "sajat_adat",
+    # 11-29 (07/C): a `szolgaltatas` a Bridge saját nyugtája (link, a felvettek neve — a szerver szövege nem); a felvett
+    # szerver válasza (`mcp_<név>`) maga adatblokk (mcp_bekotes.hiv)
+    "szolgaltatas",
 })
 
 
@@ -893,6 +918,8 @@ MUVELET_NEV = {
 
 
 def muvelet_nev(muvelet: str) -> str:
+    if muvelet not in MUVELET_NEV and str(muvelet).startswith(FELVETT_ELOTAG):
+        return f"felvett szolgáltatás ({muvelet[len(FELVETT_ELOTAG):]})"
     return MUVELET_NEV.get(muvelet, muvelet)
 
 

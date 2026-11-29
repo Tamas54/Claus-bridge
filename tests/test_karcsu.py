@@ -521,3 +521,25 @@ def test_a_homokozo_csak_szandekra_toltodik_elo_es_a_plafon_alatt(kor, monkeypat
     refs = [r["tool_name"] for m in kw["messages"] for b in m["content"] if b.get("type") == "tool_result"
             and isinstance(b.get("content"), list) for r in b["content"] if r.get("type") == "tool_reference"]
     assert "python_futtatas" not in refs
+
+
+def test_a_felvett_szolgaltatas_halasztva_a_tipikus_kor_nem_dragul(kor, monkeypatch):
+    """11-29 (Opus-prompt 07/C): a Kommandant által felvett MCP-szerver eszközei halasztva mennek, a rejtett
+    `szolgaltatas` kategória csak szándékra töltődik elő — a tipikus kör becsült tokenszáma bájtra ugyanaz."""
+    import mcp_bekotes as M
+    futtat, _ = kor
+    _, kw = futtat(TIPIKUS["forint"])
+    elotte = becsles(kw)
+    sor = {"nev": "linear", "cim": "Linear", "eredet": "https://mcp.linear.app", "leiras": "Feladatkezelő",
+           "olvaso": [f"eszkoz_{i}" for i in range(30)],
+           "eszkozok": [{"nev": f"eszkoz_{i}", "leiras": "Egy eszköz leírása. " * 5, "parameterek": ["q", "limit"],
+                         "kotelezo": ["q"]} for i in range(30)]}
+    monkeypatch.setattr(M, "szerverek", lambda t=None: [sor])
+    p, kw = futtat(TIPIKUS["forint"])
+    assert "mcp_linear" in {t["function"]["name"] for t in p["tools"]}
+    # a stabil előtag (eszközök + mag) bájtra ugyanaz; a teljes kör az előzménnyel nő (minden `futtat` hozzáír)
+    assert becsles(kw)["stabil"] == elotte["stabil"] and becsles(kw)["teljes"] <= TIPIKUS_PLAFON, (becsles(kw), elotte)
+    assert "mcp_linear" not in _refek(kw)
+    p, kw = futtat("mit mond a Linear a projektről?")            # csak a felvett szolgáltatás neve (más kategória nem)
+    assert {"szolgaltatas", "mcp_linear"} <= set(_refek(kw))
+    assert becsles(kw)["teljes"] <= ELOTOLTOTT_PLAFON, becsles(kw)

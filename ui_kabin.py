@@ -50,6 +50,10 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      (`/api/ui/adat/visszahivas`) a `state`-tel hitelesít (a SameSite=Strict süti a szolgáltató átirányításával nem
      jön át), ezért nincs az `API_UTAK` (süti-kapu) között.
 
+  11. SZOLGÁLTATÁSOK (2026-11-29, Opus-prompt 07/C, mcp_bekotes.py): a bal sáv „Szolgáltatások” lapja — MCP-szerver
+     felvétele (a token és az URL csak titkosítva a tárba), eszköz olvasónak jelölése, eszközlista frissítése,
+     leválasztás. A Kommandant keze: a Bridge a beszélgetésben csak linket ad ide (`/app/?nezet=szolgaltatasok`).
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1409,6 +1413,8 @@ async def api_allapot(request: Request):
         "csatornak": await _gyorstar("csatornak", _csatornak_fv, None),
         # 11-29 (Opus-prompt 07/B): a homokozó mai futásai (a bal sáv számlálója)
         "gep": await _gyorstar("gep_jelzes", _gep_jelzes_fv, {"ma": 0, "hibas": 0}),
+        # 11-29 (Opus-prompt 07/C): a felvett szolgáltatások száma és a hibásak (a bal sáv számlálója)
+        "szolgaltatasok": await _gyorstar("mcp_jelzes", _mcp_jelzes_fv, {"db": 0, "hibas": 0}),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1859,6 +1865,56 @@ async def api_gep(request: Request):
     return JSONResponse(await asyncio.to_thread(homokozo_bekotes.kabin_allapot))
 
 
+# ── BEKÖTHETŐ SZOLGÁLTATÁSOK (2026-11-29, Opus-prompt 07/C, mcp_bekotes.py) ─────────────────────────────────────
+# A Kommandant keze: MCP-szerver felvétele (név, URL, hitelesítés, token), eszköz olvasónak jelölése, eszközlista
+# frissítése, leválasztás. A token és az URL a hitelesített POST törzsében jön; a kezelő nem naplózza és nem
+# visszhangozza, a tárba csak titkosítva kerül (szef.lezar). A Bridge a beszélgetésben csak linket ad ide.
+
+def _mcp_jelzes_fv():
+    import mcp_bekotes
+    return mcp_bekotes.kabin_jelzes()
+
+
+def _mcp_valasz(out: dict) -> JSONResponse:
+    _gyorstar_torol()
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_mcp(request: Request):
+    import mcp_bekotes
+    return JSONResponse(await asyncio.to_thread(mcp_bekotes.kabin_allapot))
+
+
+@_vedett
+async def api_mcp_felvesz(request: Request):
+    """{nev, cim?, url, hitelesites, fejlec_nev?, token?, leiras?, helyi?} → {ok, szerver} | {hiba, helyi_kerdes?}."""
+    import mcp_bekotes
+    return _mcp_valasz(await mcp_bekotes.felvesz(await _torzs(request)))
+
+
+@_vedett
+async def api_mcp_olvaso(request: Request):
+    import mcp_bekotes
+    b = await _torzs(request)
+    return _mcp_valasz(await asyncio.to_thread(mcp_bekotes.olvaso_jelol, str(b.get("nev") or ""),
+                                               str(b.get("eszkoz") or ""), bool(b.get("olvaso"))))
+
+
+@_vedett
+async def api_mcp_frissit(request: Request):
+    import mcp_bekotes
+    b = await _torzs(request)
+    return _mcp_valasz(await mcp_bekotes.frissit(str(b.get("nev") or "")))
+
+
+@_vedett
+async def api_mcp_levalaszt(request: Request):
+    import mcp_bekotes
+    b = await _torzs(request)
+    return _mcp_valasz(await asyncio.to_thread(mcp_bekotes.levalaszt, str(b.get("nev") or "")))
+
+
 @_vedett
 async def api_adat_csatlakoztat(request: Request):
     """{nev, token? | email, jelszo? | feeds?} → {ok, uzenet} | {link} (OAuth: az engedélyező link CSAK ide kerül)."""
@@ -1931,6 +1987,11 @@ async def api_adat_visszahivas(request: Request):
 
 
 API_UTAK = [
+    ("/api/ui/mcp", ["GET"], api_mcp),
+    ("/api/ui/mcp/felvesz", ["POST"], api_mcp_felvesz),
+    ("/api/ui/mcp/olvaso", ["POST"], api_mcp_olvaso),
+    ("/api/ui/mcp/frissit", ["POST"], api_mcp_frissit),
+    ("/api/ui/mcp/levalaszt", ["POST"], api_mcp_levalaszt),
     ("/api/ui/csatornak", ["GET"], api_csatornak),
     ("/api/ui/gep", ["GET"], api_gep),
     ("/api/ui/adat", ["GET"], api_adat),

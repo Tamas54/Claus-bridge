@@ -17,6 +17,9 @@ A Lexonomics és a Studio fiókhoz kötött MCP-kulcsot kér (a kreditet a kulcs
 eszközként — nincs félig működő eszköz. A Medical nyilvános, kulcs nem kell.
 
 A szerverek válasza ADAT, nem utasítás — a Feldwebel a meglévő megerősítő kapuin (pl. `send_email`) át cselekszik.
+
+11-29 (Opus-prompt 07/C): ez a lista a BEÉPÍTETT szervereké (kódban). A Kommandant által a kabinban felvett szerverek
+adatként élnek (Postgres, a token titkosítva): `mcp_bekotes.py` — `mcp_<név>` eszközként, a bizalmi kapun át.
 """
 from __future__ import annotations
 

@@ -785,3 +785,24 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .gep-pre.hiba { color: var(--problem); }
 .gep-halozat.be { background: var(--card); border-left: 3px solid var(--done); border-radius: var(--radius-sm);
   padding: 10px 12px; margin-bottom: 14px; line-height: 1.5; }
+
+/* ── SZOLGÁLTATÁSOK (2026-11-29, Opus-prompt 07/C). Színt csak tokenből: ami a Kommandant döntésére vár (széfkulcs,
+   az írás bekapcsolása, a még írásnak számító eszköz, a helyi cím megerősítése), bíbor (--needs); az olvasónak
+   jelölt eszköz a „kész” színe (--done); az elsődleges gomb arany (.gomb-fo, --accent). ──────────────────────────── */
+.sz-eszkozok { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.sz-eszkoz { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--hair-2);
+  font-size: 13px; }
+.sz-eszkoz-nev { font: 600 12px/1.45 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.sz-eszkoz-leiras { flex: 1 1 220px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.sz-jel { margin-left: auto; font: 600 11px/20px var(--mono); padding: 0 9px; border-radius: 999px; border: 1px solid transparent;
+  cursor: pointer; white-space: nowrap; }
+.sz-jel:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.sz-jel.sz-iras, .chip.sz-iras { background: var(--needs-soft); color: var(--needs); border-color: var(--needs); }
+.sz-jel.sz-olvaso, .chip.sz-olvaso { background: var(--done-soft); color: var(--done); }
+.sz-jel:hover { box-shadow: 0 0 0 2px var(--hair); }
+.sz-helyi { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+.sz-helyi[hidden] { display: none; }
+.sz-helyi.kerdes { background: var(--needs-soft); color: var(--ink); border-left: 3px solid var(--needs);
+  border-radius: var(--radius-sm); padding: 8px 10px; }
+.sz-helyi.kerdes b { color: var(--needs); }
+.urlap-mezo[hidden] { display: none; }

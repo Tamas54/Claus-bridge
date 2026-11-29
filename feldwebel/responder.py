@@ -35,6 +35,9 @@ import adat_bekotes as _adat
 # SAJÁT GÉP (2026-11-29, Opus-prompt 07/B): a `python_futtatas` a zárkában (homokozo_bekotes.py) — csak Claude-
 # elsődlegességnél kínáljuk; hálózat nélkül tervezet, a hálózatos futtatás kifelé hat (éles kapu + GEP_HALOZAT)
 import homokozo_bekotes as _gep
+# BEKÖTHETŐ SZOLGÁLTATÁS (2026-11-29, Opus-prompt 07/C): a `szolgaltatas` (link a kabinba) és a Kommandant által felvett
+# MCP-szerverek eszközei (`mcp_<név>`, mcp_bekotes.py) — csak Claude-elsődlegességnél, halasztva, a rejtett kategóriában
+import mcp_bekotes as _mcp
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -652,6 +655,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     # a `gep` kategória betöltve már hozza)
     if _gep.ESZKOZ in elerheto and "gep" not in kategoriak and eszkoz_ut.homokozo_szandek(text):
         kategoriak = list(kategoriak) + ["homokozo"]
+    # BEKÖTHETŐ SZOLGÁLTATÁS (07/C): „kösd be az X-et”, „MCP”, vagy egy felvett szolgáltatás neve → a rejtett
+    # `szolgaltatas` kategória (a link-eszköz + a felvett szerverek eszközei, ha a készletben vannak)
+    if _mcp.ESZKOZ in elerheto and _mcp.szandek(text):
+        kategoriak = list(kategoriak) + [_mcp.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -771,7 +778,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                 messages.append(tool_msg)
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
-                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)):
+                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -806,7 +813,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                         _kimenet.eszkoz_kesz(_et, result)
                     eszkoz_nevek.append(fn_name)
                     valodi_eredmeny += 1
-                    if futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result):
+                    if (futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result)
+                            or _mcp.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1125,7 +1133,7 @@ async def _eszkozkeszlet() -> list:
     import kivonat as _kivonat
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
               + _gep.eszkoz_definiciok() + [FABER_DEF]
-              + _ugynok_eszkozok() + _vita_eszkozok())
+              + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
 
 
@@ -1193,6 +1201,16 @@ def _vita_eszkozok() -> list:
         return []
 
 
+async def _felvett_eszkozok() -> list:
+    """07/C: a `szolgaltatas` és a Kommandant által felvett MCP-szerverek eszközei (a Postgres-olvasás szálon, 60 mp-es
+    gyorstárral); hibánál üres lista."""
+    try:
+        return await asyncio.to_thread(_mcp.eszkoz_definiciok)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Feldwebel: a felvett szolgáltatások eszközei kimaradtak: %s", str(e)[:200])
+        return []
+
+
 async def _kulso_eszkozok() -> list:
     """A bekötött külső MCP-szerverek eszközei; hibánál üres lista (a Feldwebel enélkül is válaszol)."""
     try:
@@ -1218,6 +1236,12 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
     `kor` nélkül (a feladat-ügynök és a Nachtschicht hívja, csak olvasó eszközre) háttérkör."""
     a = args if isinstance(args, dict) else {}
     chat_id = (kor or {}).get("chat_id")
+    if _mcp.sajat_e(name):
+        # 07/C: ami úgysem futhat (nincs ilyen szerver / eszköz, nem Claude-kör, írás élesítés nélkül), az a kapu ELŐTT
+        # kimondott hibát kap — a Kommandant ne kapjon jóváhagyás-kérést olyanra, ami nem futna
+        h = _mcp.elozetes_hiba(name, a, modell=modell)
+        if h:
+            return h
     if name in _ugyintezes.ESZKOZOK:
         # a böngésző-lépés és a belépés megfigyelt tényei (vezérlő, űrlap, oldal, fiók) a kapu elé — kódból, nem a
         # modell argumentumából; a végrehajtó a lépés előtt újra összeveti őket
@@ -1286,6 +1310,14 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
                               hivo=_gep.HIVO_FELDWEBEL if kor else "hatter")   # kör nélkül: ügynök, Nachtschicht
     if futar_kliens.sajat_e(name):
         return await futar_kliens.hiv(name, args, get_db=ctx.get_db, modell=modell)
+
+    if name == _mcp.ESZKOZ:
+        # 07/C: link a kabin Szolgáltatások lapjára + a felvettek listája (felvenni, tokent beírni a modell nem tud)
+        import asyncio as _aio       # a függvény később helyben is importálja az `asyncio`-t (UnboundLocalError)
+        return await _aio.to_thread(_mcp.eszkoz, args or {})
+    if _mcp.sajat_e(name):
+        # 07/C: a Kommandant által felvett MCP-szerver (csak Claude-kör; az írás éles kapuval + MCP_BEKOTES)
+        return await _mcp.hiv(name, args or {}, modell=modell)
 
     if kulso_mcp.sajat_e(name):
         return await kulso_mcp.hiv(name, str(args.get("eszkoz") or ""), args.get("parameterek"))

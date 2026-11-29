@@ -500,9 +500,14 @@ def _cache_jel(ttl: str | None) -> dict:
 
 def sf_tisztit(payload: dict) -> dict:
     """A payload SiliconFlow-alakja: az Anthropic-kiegészítések (`defer_loading`, `tool_reference`, `cache_rendszer`)
-    nélkül. A SiliconFlow-modell így MINDEN eszközt lát (képesség nem vész el), a betöltő eredménye sima szöveg."""
+    nélkül. A SiliconFlow-modell így MINDEN eszközt lát (képesség nem vész el), a betöltő eredménye sima szöveg.
+
+    11-29 (Opus-prompt 07/C): KIVÉVE a `csak_claude` jelű eszközt (a Kommandant által felvett MCP-szerverek eszközei,
+    mcp_bekotes.py) — kínai modell nem kapja meg őket; a jel az Anthropic-alakba sem megy (`_eszkoz` csak a nevet, a
+    sémát, a leírást és a halasztást viszi)."""
     if not any(k in payload for k in ("cache_rendszer",)) and not any(
-            isinstance(t, dict) and (t.get("defer_loading") or (t.get("function") or {}).get("defer_loading"))
+            isinstance(t, dict) and (t.get("defer_loading") or (t.get("function") or {}).get("defer_loading")
+                                     or t.get("csak_claude"))
             for t in payload.get("tools") or []) and not any(
             isinstance(m, dict) and "tool_reference" in m for m in payload.get("messages") or []):
         return payload
@@ -510,6 +515,8 @@ def sf_tisztit(payload: dict) -> dict:
     if p.get("tools"):
         uj = []
         for t in p["tools"]:
+            if isinstance(t, dict) and t.get("csak_claude"):
+                continue
             if isinstance(t, dict):
                 t = {k: v for k, v in t.items() if k != "defer_loading"}
                 if isinstance(t.get("function"), dict) and "defer_loading" in t["function"]:
