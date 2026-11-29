@@ -1075,8 +1075,11 @@ ENGINE_KIFELE = frozenset({"engine_monitor", "engine_run"})
 #: 11-29 (Opus-prompt 04, eljaras_bekotes.py): útmutatók és megtanult eljárások — csak Claude-modellű ügynöknek (a
 #: Kommandant munkájából született); írni csak a Kommandant indította vagy ütemezte futás ír (más ügynök utasítására olvas)
 ELJARAS = frozenset({"eljaras"})
+#: 11-29 (Opus-prompt 07/B, homokozo_bekotes.py): a Bridge saját gépe (zárka, hálózat nélkül) — csak Claude-modellű
+#: ügynöknek; hálózatos futtatást feladat-ügynök nem kér (kifelé hat: csak a Kommandant körében, éles kapuval)
+GEP = frozenset({"python_futtatas"})
 ENGEDETT = (FELDWEBEL_ENGEDETT | KULSO_ENGEDETT | SAJAT_NS | JAVASLAT | EGYUTT | ns.BELSO | STUDIO | ECHOLOT_ENGINE
-            | ELJARAS)
+            | ELJARAS | GEP)
 #: Kimondottan tiltott (a teszt egyenként ellenőrzi; az engedélylista miatt amúgy sem futnának).
 TILTOTT = frozenset({
     "send_email", "send_message", "send_file_email", "export_task", "create_calendar_event",   # küldés, naptárírás
@@ -1097,6 +1100,10 @@ SF_GMAIL_NAPTAR_ESZKOZ = ("SiliconFlow-modellű ügynök a Kommandant Gmailjét 
                           "Claude-modell kell (sonnet, haiku, opus)")
 SF_ELJARAS_ESZKOZ = ("SiliconFlow-modellű ügynök az eljárástárat nem olvashatja — a megtanult eljárás a Kommandant "
                      "munkájából született, csak Claude-modellnek nyílik")
+SF_GEP_ESZKOZ = ("SiliconFlow-modellű ügynök nem futtat kódot a Bridge gépén — a parancsfuttatás csak Claude-modellnek "
+                 "nyílik (sonnet, haiku, opus)")
+GEP_HALOZAT_ESZKOZ = ("feladat-ügynök hálózatos futtatást nem kér — kifelé ható lépés csak a Kommandant körében; "
+                      "futtasd hálózat nélkül, a repót, linket, fájlt a `fajlok` hozza be")
 
 
 def engedett(nev: str, args: dict | None = None, *, sf: bool = False) -> str | None:
@@ -1111,6 +1118,11 @@ def engedett(nev: str, args: dict | None = None, *, sf: bool = False) -> str | N
         return SF_GMAIL_NAPTAR_ESZKOZ
     if sf and nev in ELJARAS:
         return SF_ELJARAS_ESZKOZ
+    if nev in GEP:
+        if sf:
+            return SF_GEP_ESZKOZ
+        if (args or {}).get("halozat"):
+            return GEP_HALOZAT_ESZKOZ
     if nev in STUDIO | ECHOLOT_ENGINE:
         eszkoz = str((args or {}).get("eszkoz") or "")
         if not eszkoz:
@@ -1171,6 +1183,11 @@ async def eszkoz_definiciok(forras, *, sf: bool = False, ugynok: dict | None = N
     if not sf and not any(t["function"]["name"] == "eljaras" for t in defs):
         import eljaras_bekotes
         defs.append(eljaras_bekotes.ELJARAS_DEF)
+    if not sf:
+        import futar_kliens
+        import homokozo_bekotes
+        if futar_kliens.claude_elerheto():
+            defs.append(homokozo_bekotes.definicio())      # a hálózatos paraméter nélkül
     return [t for t in defs if engedett(t["function"]["name"], {"eszkoz": "x"}, sf=sf) is None]
 
 

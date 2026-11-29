@@ -255,6 +255,12 @@ szó szerint. „Cégen kívülre mindig kérdezz” → hatas=kerdez, eszkozok=
 „Ha Anna számlát küld, továbbítsd a könyvelőnek” → fajta=allando (felado, kulcsszavak, eszkoz, cimzett).
 Magadtól SOHA ne hozz létre szabályt; a válasz `kerdes`-ét add tovább."""
 
+#: 11-29 (Opus-prompt 07/B): a homokozó (`python_futtatas`) — a `gep` kategória útmutatója is ez
+U_HOMOKOZO = """HOMOKOZÓ (`python_futtatas`): a Bridge saját gépe. GitHub-repót („hasznosítható-e”, „az előfizetésünkhöz \
+csatlakozik-e”) MAGAD nézz át: fajlok=[{repo}], olvasd a README-t, a licencet, a kódot — akkor is, ha a cli-Claust \
+nevezi meg (telepíteni a gépére csak ő tud). Nem nyíló, sérült fájl (Keynote, iPhone): fajlok=[{studio_file_id}], nézd \
+meg a zip belsejét, a javítottat a ki/-be írd, és küldd (telegram_fajl upload_id). Átalakításra a Studio való."""
+
 #: kategória → (egysoros leírás a betöltőnek, eszközök, a szándék mintája ékezet nélkül, útmutató)
 KATEGORIAK: dict[str, dict] = {
     "levelezes": {
@@ -357,15 +363,18 @@ KATEGORIAK: dict[str, dict] = {
                      "get_aircraft_track. Hírrel (Echolot) és piaccal (Makronóm) együtt adja a teljes képet. A válasz "
                      "`url`-je a glóbuszon mutatja: add tovább. Ha egy réteg „unavailable”, mondd ki (kulcs hiányzik)."),
     },
+    # 11-29 (Opus-prompt 07/B): a homokozó (`python_futtatas`, homokozo_bekotes.py) is itt — a „gép” két fele: a
+    # Kommandant gépe (futár) és a Bridge saját gépe (zárka). A leírás nem nőhet (a betöltő leírása a stabil előtag): 43
+    # karakter helyett 40; a homokozó szándékára a kód a rejtett `homokozo` kategóriát tölti elő (egy eszköz)
     "gep": {
-        "leiras": "a gép: HDD, szabad hely, be van-e kapcsolva",
-        "eszkozok": ("gep_allapot",),
+        "leiras": "a gép: HDD, hely; homokozó: Python, repó",
+        "eszkozok": ("gep_allapot", "python_futtatas"),
         "minta": r"\bhdd\b|merevlemez|winyo|meghajto|pendrive|\bssd\b|kulso\s+lemez|"
                  r"be\s*van\s*(dugva|csatlakoz|kapcsolva)|bedugva|csatlakoztatva|felcsatol|szabad\s+hely|tarhely|"
                  r"\bgep(em)?\s+(be|ki)\s+van",
         "utmutato": ("A GÉP ÁLLAPOTA: `gep_allapot` — azonnal, a gépen mindig futó futártól. Akkor is ezt hívd, ha a "
                      "Kommandant a cli-Claust nevezi meg; ne postázd a kérdést. A válasz első sora a lényeg (be van-e "
-                     "dugva, felcsatolva-e, mennyi a hely)."),
+                     "dugva, felcsatolva-e, mennyi a hely).\n" + U_HOMOKOZO),
     },
     "tanacs": {
         "leiras": "melléklet, irat, tanulmány, tanácsadás (csak útmutató)",
@@ -433,10 +442,26 @@ A válaszban a forrás, a dátum és a link."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
+    "homokozo": {"leiras": "a Bridge saját homokozója", "eszkozok": ("python_futtatas",), "utmutato": U_HOMOKOZO},
 }
+#: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
+#: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.
+_HOMOKOZO_MINTA = re.compile(
+    r"github\.com/[\w.-]+/[\w.-]+|gitlab\.com/[\w.-]+/|\brepo(t|ban|ja|bol|kat|zitor\w*)?\b|pypi\.org/project/|"
+    r"\bfuttasd?\s+le\b|\bfuttass\b|\bpython\b|\bszkript|\bparancssor|\bterminal(ban|on)?\b|"
+    r"keynote|\bcsomagold\s+ki|kicsomagol|szamold\s+ki\s+pontosan|\bpontosan\s+szamold")
+#: „nem indul / nem nyílik / sérült” csak fájlszóval együtt (a „nem indul a Bridge” nem homokozó-ügy)
+_NEM_NYILIK = re.compile(r"\bnem\s+(indul|nyilik|nyithato|nyitja|olvashato)\b|\bserult")
+_FAJL_SZO = re.compile(r"pptx|docx|xlsx|\bpdf|\bzip\b|\bfajl|dokumentum|diasor|pakli|prezentaci|tablazat")
 _SAJAT_ADAT_MINTA = re.compile(
     r"\bdrive(on|rol|ra|ban|bol|om|omon)?\b|google\s+drive|\bnotion|obsidian|\bjegyzetei(m|mben|mbol|mre|d)?\b|"
     r"\boutlook|hirfolyam|\brss\b|sajat\s+adat|adatforras")
+
+
+def homokozo_szandek(szoveg: str) -> bool:
+    """A homokozó kimondott szándéka (repó, futtatás, egy fájl, ami nem nyílik meg) — LLM nélkül."""
+    s = ekezet_nelkul(szoveg)
+    return bool(_HOMOKOZO_MINTA.search(s) or (_NEM_NYILIK.search(s) and _FAJL_SZO.search(s)))
 
 
 def sajat_adat_szandek(szoveg: str) -> bool:

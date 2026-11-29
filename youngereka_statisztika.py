@@ -585,6 +585,23 @@ sys.stdout.write(ki.getvalue()[:%(stdout_max)d])
 ''' % {"abra_max": PY_ABRA_MAX, "stdout_max": PY_STDOUT_MAX}
 
 
+def _zarkaban(argv: list, env: dict, munka: str) -> tuple[list, dict, bool]:
+    """A futtató a zárkában (zarka.py): a Bridge könyvtárai `site.addsitedir`-rel (a zárka a valódi Python-t indítja, nem
+    a venv-et), olvasásra csak ezek és a rendszerkönyvtárak. Zárka nélkül változatlanul adja vissza."""
+    import sys
+    import zarka
+    import homokozo
+    if not zarka.elerheto():
+        return argv, env, False
+    utak = homokozo._python_utak()
+    indito = ("import site, sys; [site.addsitedir(p) for p in %r]; sys.argv = sys.argv[1:]; "
+              "exec(compile(open(sys.argv[0], encoding='utf-8').read(), sys.argv[0], 'exec'))" % (utak,))
+    z_argv, z_env = zarka.command(sys.executable, ["-I", "-S", "-c", indito, *argv[2:]], work=munka,
+                                  read=(*utak, *homokozo.EXTRA_OLVAS), mem_gb=2, fajl_mb=20,
+                                  env={k: v for k, v in env.items() if k not in ("PATH", "HOME", "LANG")})
+    return z_argv, z_env, True
+
+
 def python_futtat(conn, instance: str, args: dict, img_dir) -> dict:
     """A `python_futtatas` eszköz. Visszaad: {stdout, hiba?, abrak: [fájlnév]}."""
     import shutil
@@ -627,9 +644,22 @@ def python_futtat(conn, instance: str, args: dict, img_dir) -> dict:
                # OpenBLAS a CPU-szám szerint foglal szál-puffert → a címtér-korlát alatt
                # „Memory allocation still failed" (mérve a Railway-konténerben 2026-09-21)
                "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+        env_regi = dict(env)
+        argv = [sys.executable, "-I", runner, tablafajl if tabla_json else "-", kodfajl, munka]
+        zarkaban = False
         try:
-            cp = subprocess.run([sys.executable, "-I", runner, tablafajl if tabla_json else "-", kodfajl, munka],
-                                cwd=munka, env=env, capture_output=True, text=True, timeout=PY_IDOKORLAT_S)
+            # 11-29 (Opus-prompt 07/B): a ZÁRKÁBAN (zarka.py — Landlock + seccomp), ha a kernel tudja: a socket-csere
+            # Pythonból megkerülhető volt (`import _socket`), a zárkában a hálózat, az új program és a munkamappán kívüli
+            # írás is tilos. Ha a zárka nem áll fel, a régi út fut (a családi csevegő ne álljon le miatta).
+            argv, env, zarkaban = _zarkaban(argv, env, munka)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("python_futtatas: a zárka nem állt össze (%s) — a régi úton", e)
+        try:
+            cp = subprocess.run(argv, cwd=munka, env=env, capture_output=True, text=True, timeout=PY_IDOKORLAT_S)
+            if zarkaban and cp.returncode != 0 and (cp.stderr or "").lstrip().startswith("zarka:"):
+                logger.warning("python_futtatas: a zárka nem állt fel (%s) — a régi úton", cp.stderr.strip()[:200])
+                cp = subprocess.run([sys.executable, "-I", runner, tablafajl if tabla_json else "-", kodfajl, munka],
+                                    cwd=munka, env=env_regi, capture_output=True, text=True, timeout=PY_IDOKORLAT_S)
         except subprocess.TimeoutExpired:
             return {"hiba": f"A kód nem fejeződött be {PY_IDOKORLAT_S} másodperc alatt — egyszerűsítsd, vagy szűkítsd az adatot."}
         abrak = []

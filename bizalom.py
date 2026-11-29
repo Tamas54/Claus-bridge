@@ -275,6 +275,10 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     # 11-29 (Opus-prompt 04, eljaras_bekotes.py): a megtanult eljárás a Bridge SAJÁT feljegyzése (a kabin Eljárások
     # lapján a Kommandant elé kerül), kifelé nem hat → tervezet. Az eljárás szövegét a kapu nem látja: engedélyt nem ad.
     "eljaras": lambda a: "olvas" if str(a.get("muvelet") or "lista") in ("lista", "olvas") else "tervezet",
+    # 11-29 (Opus-prompt 07/B, homokozo_bekotes.py): a homokozó hálózat nélkül belső munkatermék (a kód a zárkában fut,
+    # a kimenet a Bridge saját feltöltése) → tervezet. A hálózatos futtatás KIFELÉ HAT (ami a zárkában van, kijuthat) →
+    # kuld; a végrehajtó ezen felül csak éles kapuval és bekapcsolt GEP_HALOZAT mellett futtatja.
+    "python_futtatas": lambda a: "kuld" if a.get("halozat") else "tervezet",
 }
 
 

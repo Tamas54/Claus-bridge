@@ -222,14 +222,16 @@ def test_a_pillanatkep_felso_korlatos(kor, monkeypatch):
 
 def _regi_eszkozok() -> set[str]:
     """A 11-23 előtti Feldwebel teljes eszközlistájának forrásai (statikus lista, külső appok, futár, szimulátor,
-    Faber, feladat-ügynök) — és a Pyramid-vita (11-23 este), a saját adatforrások keresője (11-29, Opus-prompt 05)."""
+    Faber, feladat-ügynök) — és a Pyramid-vita (11-23 este), a saját adatforrások keresője (11-29, Opus-prompt 05), a
+    homokozó (11-29, Opus-prompt 07/B)."""
     import adat_bekotes
     import dontes_szimulator
     import futar_kliens
+    import homokozo_bekotes
     import kulso_mcp
     from feldwebel import responder
     return ({t["function"]["name"] for t in responder.TOOLS} | set(kulso_mcp.SZERVEREK) | set(futar_kliens.MUVELETEK)
-            | {dontes_szimulator.ESZKOZ_NEV, "faber", "ugynok", "vita", adat_bekotes.ESZKOZ})
+            | {dontes_szimulator.ESZKOZ_NEV, "faber", "ugynok", "vita", adat_bekotes.ESZKOZ, homokozo_bekotes.ESZKOZ})
 
 
 def test_minden_korabbi_eszkoz_a_magban_vagy_pontosan_egy_kategoriaban():
@@ -492,3 +494,30 @@ def test_az_ugynok_hurka_is_kivonatol_es_a_szamlabol_fizet(monkeypatch):
     eredmeny = bizalom.adatblokk_belseje(eredmeny)
     assert eredmeny.startswith("[KIVONAT") and eredmeny.endswith("KIVONAT-SZÖVEG")
     assert szamla.usd == pytest.approx(0.0205) and szamla.hivasok == 3       # két modellhívás + az olvasó
+
+
+# ── 11-29 (Opus-prompt 07/B): a homokozó csak a szándékára töltődik elő, a tipikus kör nem drágul ───────────────
+
+#: a homokozó előtöltésének többlete (a definíció + az útmutató) — becsült token
+HOMOKOZO_TOBBLET = 900
+
+
+def _refek(kw) -> list[str]:
+    return [r["tool_name"] for m in kw["messages"] for b in m["content"] if b.get("type") == "tool_result"
+            and isinstance(b.get("content"), list) for r in b["content"] if r.get("type") == "tool_reference"]
+
+
+def test_a_homokozo_csak_szandekra_toltodik_elo_es_a_plafon_alatt(kor, monkeypatch):
+    futtat, _ = kor
+    szoveg = "https://github.com/googlecolab/google-colab-cli nézd meg, hasznosítható-e nálunk"
+    p, kw = futtat(szoveg)
+    assert "python_futtatas" in _refek(kw)
+    vele = becsles(kw)["teljes"]
+    monkeypatch.setattr(eszkoz_ut, "homokozo_szandek", lambda t: False)
+    p, kw = futtat(szoveg)
+    assert "python_futtatas" not in _refek(kw)
+    assert vele - becsles(kw)["teljes"] <= HOMOKOZO_TOBBLET, (vele, becsles(kw))
+    p, kw = futtat(TIPIKUS["forint"])
+    refs = [r["tool_name"] for m in kw["messages"] for b in m["content"] if b.get("type") == "tool_result"
+            and isinstance(b.get("content"), list) for r in b["content"] if r.get("type") == "tool_reference"]
+    assert "python_futtatas" not in refs

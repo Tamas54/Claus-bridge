@@ -1407,6 +1407,8 @@ async def api_allapot(request: Request):
         # 11-29 (Opus-prompt 05): a hibás adatforrások (bíbor jelvény) és a munkapad „Csatornák” kártyája
         "adat": await _gyorstar("adat_jelzes", _adat_jelzes_fv, {"hibas": 0, "elo": 0}),
         "csatornak": await _gyorstar("csatornak", _csatornak_fv, None),
+        # 11-29 (Opus-prompt 07/B): a homokozó mai futásai (a bal sáv számlálója)
+        "gep": await _gyorstar("gep_jelzes", _gep_jelzes_fv, {"ma": 0, "hibas": 0}),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1842,6 +1844,21 @@ async def api_adat(request: Request):
     return JSONResponse(await asyncio.to_thread(adat_bekotes.kabin_allapot))
 
 
+# ── A GÉP (2026-11-29, Opus-prompt 07/B, homokozo_bekotes.py) ─────────────────────────────────────────────────
+# A Bridge saját homokozójának parancsnaplója feladatonként (kör szerint): parancs, kilépési kód, kimenet, be/ki fájl.
+# A kimeneti fájl a meglévő /api/uploads/<id>/download úton jön le (belépve).
+
+def _gep_jelzes_fv():
+    import homokozo_bekotes
+    return homokozo_bekotes.kabin_jelzes()
+
+
+@_vedett
+async def api_gep(request: Request):
+    import homokozo_bekotes
+    return JSONResponse(await asyncio.to_thread(homokozo_bekotes.kabin_allapot))
+
+
 @_vedett
 async def api_adat_csatlakoztat(request: Request):
     """{nev, token? | email, jelszo? | feeds?} → {ok, uzenet} | {link} (OAuth: az engedélyező link CSAK ide kerül)."""
@@ -1915,6 +1932,7 @@ async def api_adat_visszahivas(request: Request):
 
 API_UTAK = [
     ("/api/ui/csatornak", ["GET"], api_csatornak),
+    ("/api/ui/gep", ["GET"], api_gep),
     ("/api/ui/adat", ["GET"], api_adat),
     ("/api/ui/adat/csatlakoztat", ["POST"], api_adat_csatlakoztat),
     ("/api/ui/adat/levalaszt", ["POST"], api_adat_levalaszt),

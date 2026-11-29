@@ -32,6 +32,9 @@ import eljaras_bekotes as _eljaras
 # SAJÁT ADATFORRÁSOK (2026-11-29, Opus-prompt 05): a `sajat_adat` eszköz (Drive, Notion, Obsidian… — adat_bekotes.py);
 # csak Claude-elsődlegességnél kínáljuk, és találattal a kör védett (mint a `tudasbazis`)
 import adat_bekotes as _adat
+# SAJÁT GÉP (2026-11-29, Opus-prompt 07/B): a `python_futtatas` a zárkában (homokozo_bekotes.py) — csak Claude-
+# elsődlegességnél kínáljuk; hálózat nélkül tervezet, a hálózatos futtatás kifelé hat (éles kapu + GEP_HALOZAT)
+import homokozo_bekotes as _gep
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -645,6 +648,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     # van az eszköz a készletben — `adat_bekotes.eszkoz_definiciok`)
     if _adat.ESZKOZ in elerheto and "memoria" not in kategoriak and eszkoz_ut.sajat_adat_szandek(text):
         kategoriak = list(kategoriak) + ["sajat_adat"]
+    # SAJÁT GÉP (07/B): repó-link, „futtasd le”, egy fájl, ami nem nyílik meg → a rejtett `homokozo` kategória (egy eszköz;
+    # a `gep` kategória betöltve már hozza)
+    if _gep.ESZKOZ in elerheto and "gep" not in kategoriak and eszkoz_ut.homokozo_szandek(text):
+        kategoriak = list(kategoriak) + ["homokozo"]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -1117,7 +1124,7 @@ async def _eszkozkeszlet() -> list:
     from feldwebel import eszkoz_ut
     import kivonat as _kivonat
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
-              + [FABER_DEF]
+              + _gep.eszkoz_definiciok() + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
 
@@ -1269,6 +1276,14 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # a Kommandant saját adatforrásai: csak Claude-modellnek (a kínai modell kimondott hibát kap — adat_bekotes)
         import asyncio as _aio
         return await _aio.to_thread(_adat.eszkoz, args or {}, modell=modell)
+    if name == _gep.ESZKOZ:
+        # SAJÁT GÉP (07/B): a kód a zárkában; kínai modell nem futtat (kimondott hiba), a hálózatos mód a saját kapuján
+
+        async def _studio_gep(eszkoz, parameterek):
+            return await kulso_mcp.hiv("studio", eszkoz, parameterek, max_kar=200_000)
+        return await _gep.hiv(args or {}, modell=modell, vedett=vedett, studio_hiv=_studio_gep,
+                              get_db=getattr(ctx, "get_db", None),
+                              hivo=_gep.HIVO_FELDWEBEL if kor else "hatter")   # kör nélkül: ügynök, Nachtschicht
     if futar_kliens.sajat_e(name):
         return await futar_kliens.hiv(name, args, get_db=ctx.get_db, modell=modell)
 

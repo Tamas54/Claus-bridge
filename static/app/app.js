@@ -90,10 +90,11 @@ const ms = (iso) => (iso ? Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1'))
 const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
 const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
   : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'bongeszo' ? 'bg'
-    : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : 'p');
+    : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp' : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
-const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat'];
+// GÉP (07/B): a Bridge saját homokozójának parancsnaplója
+const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -404,7 +405,15 @@ function balRajzol() {
   }, el('span', { class: 'jel' }, '⇄'), el('span', {}, 'Adatforrások'),
   ad.hibas ? el('span', { class: 'szamlalo sarga', title: `${ad.hibas} forrás szinkronja hibás: nézd meg` }, ad.hibas)
     : ad.elo ? el('span', { class: 'halk' }, String(ad.elo)) : null);
-  const elemek = [mtSor, bgSor, ejSor, adSor, el('button', {
+  // GÉP (11-29, Opus-prompt 07/B): a Bridge saját homokozója — mit futtatott, mi lett a kimenete, feladatonként
+  const gp = a.gep || {};
+  const gpSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'gep' ? ' aktiv' : ''}`,
+    title: 'A Bridge saját gépe: Python a zárkában, hálózat nélkül — parancs, kilépési kód, kimenet, fájlok feladatonként',
+    onclick: () => nezetValt({ tipus: 'gep' }),
+  }, el('span', { class: 'jel' }, '▸'), el('span', {}, 'Gép — parancsnapló'),
+  gp.ma ? el('span', { class: 'halk', title: `ma ${gp.ma} futás${gp.hibas ? `, ${gp.hibas} hibával` : ''}` }, String(gp.ma)) : null);
+  const elemek = [mtSor, bgSor, ejSor, adSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -646,6 +655,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'eljarasok') {
     ki = 'postalada'; cim = n.id ? `Eljárások · ${S.ejCim?.id === n.id ? S.ejCim.nev : n.id}` : 'Eljárások';
     al = 'útmutatók és megtanult eljárások — a modell csak a nevüket látja, a törzset akkor olvassa, amikor kell';
+  } else if (n.tipus === 'gep') {
+    ki = 'postalada'; cim = 'Gép — parancsnapló';
+    al = 'a Bridge saját homokozója · Python a zárkában, hálózat nélkül · feladatonként eldobható munkamappa';
   } else if (n.tipus === 'adat') {
     ki = 'postalada'; cim = 'Adatforrások';
     al = 'a saját külső szolgáltatásaid a Bridge keresőjében · a belépés titkosítva, a szinkron 30 percenként';
@@ -660,6 +672,7 @@ function fejlecRajzol() {
       : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓')
           : n.tipus === 'eljarasok' ? el('span', { class: 'avatar semleges' }, '§')
           : n.tipus === 'adat' ? el('span', { class: 'avatar semleges' }, '⇄')
+          : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
 }
@@ -968,6 +981,13 @@ async function tortenetBetolt({ csendes = false } = {}) {
     adatRajzol(m);
     return;
   }
+  if (n.tipus === 'gep') {
+    const m = await api('/api/ui/gep');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    gepRajzol(m);
+    return;
+  }
   if (n.tipus === 'mittettem') {
     const m = await api('/api/ui/mittettem');
     if (nezetKulcs() !== kulcs) return;
@@ -1039,6 +1059,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'eljarasok') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
       'Clausnak szóban is mondhatod: „ezt jegyezd meg így”. Amit itt átírsz és mentesz, azt ő többé nem írja felül.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'gep') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban mondd: „nézd meg ezt a repót: …”, „miért nem nyílik meg ez a pptx?” — itt látod, mit futtatott hozzá.'));
     S.ref.input = null;
     return;
   }
@@ -1845,6 +1871,7 @@ function nezetParam() {
   const v = new URLSearchParams(location.search).get('nezet');
   if (!v) return;
   if (v === 'adat') ir('kabin.nezet', { tipus: 'adat' });
+  if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
   history.replaceState(null, '', '/app/');
 }
 
@@ -2349,6 +2376,57 @@ function adForras(f) {
       hiany.map((h) => el('li', {}, el('b', {}, h.mi), ' — ', h.teendo))) : null,
     megj.length ? el('div', { class: 'halk' }, megj.map((h) => h.teendo).join(' ')) : null,
     urlap, gombok.childElementCount ? gombok : null);
+}
+
+// ── GÉP — PARANCSNAPLÓ (2026-11-29, Opus-prompt 07/B) ────────
+// A Bridge saját homokozója (homokozo_bekotes.py): feladatonként (kör szerint) a futások — parancs, kilépési kód,
+// kimenet, be- és kimeneti fájl (a kimenet a meglévő /api/uploads/<id>/download úton jön le). Ami a Kommandant döntése
+// (a hálózatos futtatás bekapcsolása), bíbor; a bukott futás az állapotszín (--problem), a feladat akkor jelölt, ha az
+// utolsó futása bukott.
+const GEP_HIVO = { feldwebel: 'Feldwebel', hatter: 'háttér (ügynök)' };
+const gepKb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((b || 0) / 1024))} KB`);
+const gepElsoSor = (kod) => String(kod || '').split('\n').find((x) => x.trim() && !x.trim().startsWith('#'))?.trim().slice(0, 90) || 'Python';
+function gepRajzol(m) {
+  const lap = el('div', { class: 'mt-lap gep-lap' });
+  const h = m.halozat || {}; const k = m.korlatok || {};
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'A Bridge saját gépe: Python a zárkában. '),
+    'Hálózat nélkül fut, a munkamappa feladatonként eldobható; kulcs, széf, adatbázis nem jut be. A repót, linket, fájlt a Bridge hozza be, a kész fájl feltöltés lesz — innen letölthető, Telegramra Claus küldi.',
+    el('div', { class: 'halk' }, `zárka: ${m.zarka?.elerheto ? `él (Landlock ABI ${m.zarka.abi})` : 'NEM elérhető — kód nem fut'} · ${k.ido_s || 45} s, ${k.mem_gb || 2} GB, legfeljebb ${k.ki_db || 8} kimeneti fájl · napló: ${m.tar || '?'}`)));
+  lap.append(h.engedett
+    ? el('div', { class: 'gep-halozat be' }, el('b', {}, 'Hálózatos futtatás: BE. '), 'A zárka a 443-as portra kapcsolódhat; minden ilyen futás előtt a bizalmi kapu kérdez. Saját fájl ilyenkor nem mehet be.')
+    : el('div', { class: 'szef-zarva gep-halozat' }, el('b', {}, 'Hálózatos futtatás: KI — a te döntésed. '),
+      `Bekapcsolni két lépés: éles bizalmi kapu (BIZALOM_MOD=el; most: ${h.kapu_nev || h.kapu || '?'}) és ${h.valtozo || 'GEP_HALOZAT'}=1. Addig a gép csak hálózat nélkül fut — ez a mai munkához elég.`));
+  if (m.hiba) lap.append(el('div', { class: 'ad-allapot hiba' }, `A napló nem olvasható: ${m.hiba}`));
+  const fl = m.feladatok || [];
+  if (!fl.length) lap.append(el('div', { class: 'ures' }, 'Még nem futott semmi. Ha Claus a gépén dolgozik, itt látod: mit futtatott, és mi lett a kimenete.'));
+  lap.append(el('div', { class: 'gep-lista' }, fl.map(gepFeladat)));
+  S.ref.atirat.replaceChildren(lap);
+}
+function gepFeladat(f) {
+  const cim = f.feladat || f.futasok?.[0]?.cel || 'Feladat';
+  const utolso = f.futasok?.[f.futasok.length - 1];
+  return el('section', { class: `gep-feladat${utolso && utolso.kilepes !== 0 ? ' hibas' : ''}` },
+    el('div', { class: 'gep-fej' }, el('b', {}, cim),
+      el('span', { class: 'halk' }, `${GEP_HIVO[f.hivo] || f.hivo || '?'} · ${relativ(f.ido)} · ${f.futasok.length} futás${f.hibas ? ` · ${f.hibas} hibával` : ''}`)),
+    f.futasok.map((x, i) => gepFutas(x, i === f.futasok.length - 1)));
+}
+function gepFutas(x, nyitva) {
+  const ok = x.kilepes === 0;
+  const allapot = x.idotullepes ? 'időtúllépés' : ok ? 'kilépés 0' : `kilépés ${x.kilepes ?? '?'}`;
+  const fajlSor = (cimke, lista, link) => (lista?.length ? el('div', { class: 'gep-fajlok' }, el('span', { class: 'gep-cimke' }, cimke),
+    lista.map((f) => (link && f.upload_id
+      ? el('a', { class: 'chip gep-le', href: `/api/uploads/${f.upload_id}/download`, download: f.nev, title: `letöltés: ${f.nev}` }, `⤓ ${f.nev} · ${gepKb(f.meret)}`)
+      : el('span', { class: 'chip', title: f.forras || '' }, `${f.nev} · ${gepKb(f.meret)}`)))) : null);
+  return el('details', { class: `gep-futas${ok ? '' : ' hibas'}`, open: nyitva || null },
+    el('summary', {}, el('span', { class: `gep-allapot ${ok ? 'kesz' : 'hiba'}` }, allapot),
+      el('span', { class: 'gep-mit' }, x.cel || gepElsoSor(x.kod)),
+      el('span', { class: 'halk' }, `${x.ido_s ?? '?'} s${x.halozat ? ' · hálózattal' : ''} · ${oraPerc(x.ido)}`)),
+    fajlSor('Be', x.be, false), fajlSor('Ki', x.ki, true),
+    el('div', { class: 'gep-cimke' }, 'Parancs'), el('pre', { class: 'gep-pre' }, x.kod || ''),
+    el('div', { class: 'gep-cimke' }, 'Kimenet'), el('pre', { class: 'gep-pre' }, x.stdout || '(üres)'),
+    x.stderr ? [el('div', { class: 'gep-cimke' }, 'Hibakimenet'), el('pre', { class: 'gep-pre hiba' }, x.stderr)] : null,
+    x.ki_kihagyva?.length ? el('div', { class: 'halk' }, `Kimaradt (túl nagy vagy túl sok): ${x.ki_kihagyva.join(', ')}`) : null);
 }
 
 // ── CSATORNÁK KÁRTYA (2026-11-29, Opus-prompt 05) ─────────────
