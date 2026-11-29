@@ -89,9 +89,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ms = (iso) => (iso ? Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1')) : 0);
 const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
 const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
-  : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'szef' ? 'sz' : n.tipus === 'bongeszo' ? 'bg' : 'p');
-// SZÉF ÉS BÖNGÉSZŐ (11-29, Opus-prompt 03): saját lapok, nem beszélgetés — a frissítés nem rajzolja újra őket
-const LAP_NEZET = ['szef', 'bongeszo'];
+  : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'szef' ? 'sz' : n.tipus === 'bongeszo' ? 'bg'
+    : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : 'p');
+// SZÉF ÉS BÖNGÉSZŐ (11-29, Opus-prompt 03), ELJÁRÁSOK (04): saját lapok, nem beszélgetés — a frissítés nem rajzolja újra őket
+const LAP_NEZET = ['szef', 'bongeszo', 'eljarasok'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -387,7 +388,16 @@ function balRajzol() {
     title: 'A Bridge böngészője: átveheted, ha rád vár', onclick: () => nezetValt({ tipus: 'bongeszo' }),
   }, el('span', { class: 'jel' }, '▣'), el('span', {}, 'Böngésző'),
   bgVar ? el('span', { class: 'szamlalo sarga', title: 'rád vár: vedd át' }, bgVar) : null);
-  const elemek = [mtSor, szSor, bgSor, el('button', {
+  // ELJÁRÁSOK (11-29, Opus-prompt 04): a jóváhagyásra váró felfedezett eljárás és az elavult bíbor számlálóval
+  const ej = a.eljarasok || {};
+  const ejVar = (ej.var || 0) + (ej.elavult || 0);
+  const ejSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'eljarasok' ? ' aktiv' : ''}`,
+    title: 'Útmutatók és a Bridge megtanult eljárásai: megnézed, átírod, jóváhagyod', onclick: () => nezetValt({ tipus: 'eljarasok' }),
+  }, el('span', { class: 'jel' }, '§'), el('span', {}, 'Eljárások'),
+  ejVar ? el('span', { class: 'szamlalo sarga', title: `${ej.var || 0} jóváhagyásra vár · ${ej.elavult || 0} elavult` }, ejVar)
+    : ej.tanult ? el('span', { class: 'halk' }, String(ej.tanult)) : null);
+  const elemek = [mtSor, szSor, bgSor, ejSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -629,6 +639,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'bongeszo') {
     ki = 'postalada'; cim = 'Böngésző';
     al = 'a Bridge böngészője — ha rád vár, itt átveszed, aztán visszaadod';
+  } else if (n.tipus === 'eljarasok') {
+    ki = 'postalada'; cim = n.id ? `Eljárások · ${S.ejCim?.id === n.id ? S.ejCim.nev : n.id}` : 'Eljárások';
+    al = 'útmutatók és megtanult eljárások — a modell csak a nevüket látja, a törzset akkor olvassa, amikor kell';
   } else if (n.tipus === 'mittettem') {
     ki = 'postalada'; cim = 'Mit tettem';
     al = `a kifelé ható lépéseim, és amiért megtettem · bizalmi kapu: ${S.adat?.bizalom?.mod_nev || '…'}`;
@@ -639,6 +652,7 @@ function fejlecRajzol() {
     n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#')
       : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓')
         : n.tipus === 'szef' ? el('span', { class: 'avatar semleges' }, '🔑')
+          : n.tipus === 'eljarasok' ? el('span', { class: 'avatar semleges' }, '§')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
 }
@@ -940,6 +954,13 @@ async function tortenetBetolt({ csendes = false } = {}) {
     bongeszoRajzol(m, n.id);
     return;
   }
+  if (n.tipus === 'eljarasok') {
+    const m = await api(n.id ? `/api/ui/eljaras?nev=${encodeURIComponent(n.id)}` : '/api/ui/eljarasok');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    if (n.id) eljarasReszletRajzol(m); else eljarasokRajzol(m);
+    return;
+  }
   if (n.tipus === 'mittettem') {
     const m = await api('/api/ui/mittettem');
     if (nezetKulcs() !== kulcs) return;
@@ -1005,6 +1026,12 @@ function szerkesztoEpit() {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' }, n.tipus === 'szef'
       ? 'Jelszót itt sem mutatok: csak felvenni és törölni lehet. Belépést Clausnak mondj: „lépj be a … oldalra”.'
       : 'Amíg nálad van a böngésző, Claus nem lép. Ha kész vagy: „Visszaadom”.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'eljarasok') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban is mondhatod: „ezt jegyezd meg így”. Amit itt átírsz és mentesz, azt ő többé nem írja felül.'));
     S.ref.input = null;
     return;
   }
@@ -1614,6 +1641,128 @@ function mitTettemRajzol(m) {
   S.ref.atirat.replaceChildren(el('div', { class: 'mt-lap' }, fej,
     sorok.length ? sorok : el('div', { class: 'atirat-ures' }, el('b', {}, 'Még nincs kifelé ható lépés a naplóban.'),
       'Ami ide kerül: levél, fájlküldés, naptárbejegyzés, poszt, belépés — és mindegyik mellett a szavad.')));
+}
+
+// ── ELJÁRÁSOK (11-29, Opus-prompt 04) ─────────────────────────
+// A lista: a jóváhagyásra váró felfedezett eljárások (bíbor kártya), a megtanult eljárások (az elavult bíbor jellel) és az
+// útmutatók (a mérés szerint kimaradtak jelölve). Kattintásra a törzs: a megtanult szerkeszthető (a mentésed zárolja
+// Claus elől), az előző verzió visszaállítható, törölhető; az útmutató csak olvasható; a jelöltet jóváhagyod vagy elveted.
+const ejNezet = (id) => nezetValt({ tipus: 'eljarasok', id });
+const ejIdo = (t) => (t ? relativ(new Date(t * 1000).toISOString()) : '—');
+
+function eljarasokRajzol(m) {
+  const lap = el('div', { class: 'mt-lap ej-lap' });
+  const tanultak = m.tanultak || [];
+  const ut = m.utmutatok || [];
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'A Bridge két helyről tudja, hogyan kell: kézzel írt útmutatókból és a saját feljegyzéseiből. '),
+    'A modell csak a nevüket látja; a törzset akkor olvassa be, amikor a feladat illik rá. A feljegyzés útmutatás, nem engedély.',
+    el('div', { class: 'halk' }, `${tanultak.length} megtanult · ${ut.filter((u) => !u.kimaradt).length} útmutató él · `
+      + `${ut.filter((u) => u.kimaradt).length} útmutató kimaradt (a mérés szerint nem javított)`)));
+  const jel = m.jeloltek || [];
+  if (jel.length) {
+    lap.append(el('h3', { class: 'szef-cim ej-var-cim' }, `Jóváhagyásra vár (${jel.length})`),
+      el('div', { class: 'ej-jeloltek' }, jel.map((j) => el('div', { class: 'ej-jelolt' },
+        el('div', { class: 'ej-jelolt-fej' }, el('b', {}, j.nev), el('span', { class: 'halk' }, `${j.gyakorisag} körben, ${Math.round((j.atlag_siker || 0) * 100)}% sikerrel`)),
+        el('div', {}, j.leiras),
+        el('div', { class: 'ej-eszkozsor' }, (j.eszkozsor || []).map((e) => el('span', { class: 'chip' }, e))),
+        el('div', { class: 'gomb-sor' },
+          el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => ejNezet(j.id) }, 'Megnézem és döntök →'))))));
+  }
+  const tanultSorok = tanultak.map((e) => el('button', { class: `ej-sor${e.elavult ? ' elavult' : ''}`, type: 'button', onclick: () => ejNezet(e.nev) },
+    el('div', { class: 'szef-nev' }, el('b', {}, e.nev), el('span', { class: 'halk' }, e.leiras)),
+    e.elavult ? el('span', { class: 'chip ej-elavult', title: 'egymás után többször nem sikerült: javítsd vagy állítsd vissza' }, 'elavult') : null,
+    e.kommandant_szerkesztette ? el('span', { class: 'chip', title: 'a te szerkesztésed: Claus nem írja felül' }, 'a tiéd') : null,
+    el('span', { class: 'halk' }, `${e.hasznalat}× · ${ejIdo(e.hasznalva || e.modositva)}`)));
+  lap.append(el('h3', { class: 'szef-cim' }, 'Megtanult eljárások'),
+    tanultSorok.length ? el('div', { class: 'szef-lista' }, tanultSorok)
+      : el('div', { class: 'ures' }, 'Még nincs. Claus egy többlépéses, kerülőutas feladat után maga jegyez fel egyet.'));
+  const utSor = (u) => el('button', { class: `ej-sor${u.kimaradt ? ' kimaradt' : ''}`, type: 'button', onclick: () => ejNezet(u.nev) },
+    el('div', { class: 'szef-nev' }, el('b', {}, u.nev), el('span', { class: 'halk' }, u.leiras)),
+    u.kimaradt ? el('span', { class: 'chip', title: u.kimaradt }, 'kimaradt') : null);
+  const elo = ut.filter((u) => !u.kimaradt);
+  const ki = ut.filter((u) => u.kimaradt);
+  lap.append(el('h3', { class: 'szef-cim' }, 'Útmutatók'),
+    elo.length ? el('div', { class: 'szef-lista' }, elo.map(utSor)) : el('div', { class: 'ures' }, 'Nincs élő útmutató.'));
+  if (ki.length) lap.append(el('details', { class: 'ej-kimaradt' }, el('summary', { class: 'szef-cim' }, `Kimaradt útmutatók (${ki.length}) — a mérésen nem javítottak, a modell nem látja őket`),
+    el('div', { class: 'szef-lista' }, ki.map(utSor))));
+  S.ref.atirat.replaceChildren(lap);
+}
+
+function eljarasReszletRajzol(d) {
+  const lap = el('div', { class: 'mt-lap ej-lap' });
+  lap.append(el('div', { class: 'gomb-sor ej-vissza' }, el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => ejNezet(null) }, '← Vissza a listához')));
+  if (d.hiba) { lap.append(el('div', { class: 'ures' }, d.hiba)); S.ref.atirat.replaceChildren(lap); return; }
+  if (d.fajta === 'utmutato') {
+    lap.append(el('div', { class: 'mt-bevezeto' }, el('b', {}, `${d.nev} — útmutató. `), d.leiras,
+      d.kimaradt ? el('div', { class: 'ej-figyel' }, el('b', {}, 'Kimaradt: '), d.kimaradt) : el('div', { class: 'halk' }, 'Kézzel írt, a repóban él: itt csak olvasható.')),
+    el('pre', { class: 'ej-torzs' }, d.torzs || ''));
+    S.ref.atirat.replaceChildren(lap);
+    return;
+  }
+  const jelolt = d.fajta === 'jelolt';
+  if (S.ejCim?.id !== S.nezet.id || S.ejCim?.nev !== d.nev) { S.ejCim = { id: S.nezet.id, nev: d.nev }; fejlecRajzol(); }
+  const leiras = el('input', { name: 'leiras', maxlength: '200', value: d.leiras || '' });
+  const nevMezo = el('input', { name: 'nev', maxlength: '60', value: d.nev || '', readonly: !jelolt, spellcheck: 'false' });
+  const torzs = el('textarea', { name: 'torzs', rows: '16', spellcheck: 'false' });
+  torzs.value = d.torzs || '';
+  if (jelolt) {
+    lap.append(el('div', { class: 'ej-figyel' }, el('b', {}, 'Felfedezett eljárás — a te döntésedre vár. '),
+      `Ez az eszközsor ${d.gyakorisag} körben ismétlődött, ${Math.round((d.atlag_siker || 0) * 100)}% sikerrel: `,
+      (d.eszkozsor || []).join(' → '), '. A szöveget egy Sonnet-lépés írta a példákból; csak a te igenedre mentem el.'));
+  } else if (d.elavult) {
+    lap.append(el('div', { class: 'ej-figyel' }, el('b', {}, 'Elavult. '), `${d.kudarc_sor} kör egymás után nem sikerült vele, ezért kikerült a katalógusból. Javítsd, vagy állítsd vissza az előző verziót.`));
+  }
+  if (!jelolt) lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'Megtanult eljárás'), ` · ${d.hasznalat}× használva · utoljára ${ejIdo(d.hasznalva)} · módosítva ${ejIdo(d.modositva)}`,
+    d.kommandant_szerkesztette ? el('div', { class: 'halk' }, 'A te szerkesztésed: Claus nem írja felül.') : null,
+    d.forras ? el('div', { class: 'halk' }, `Ebből a feladatból született: ${d.forras}`) : null));
+  const f = el('form', { class: 'urlap szef-urlap ej-urlap', autocomplete: 'off' },
+    el('label', { class: 'urlap-mezo' }, 'Név (kisbetű, kötőjel)', nevMezo),
+    el('label', { class: 'urlap-mezo' }, 'Egysoros leírás (ezt is csak akkor látja a modell, ha a listát kéri)', leiras),
+    el('label', { class: 'urlap-mezo' }, 'A törzs: mikor, lépések, buktatók, ellenőrzés', torzs));
+  const gombok = el('div', { class: 'gomb-sor' });
+  if (jelolt) {
+    gombok.append(
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: async (ev) => {
+        ev.target.disabled = true;
+        try { await api('/api/ui/eljaras/jelolt', { method: 'POST', body: { id: d.id, igen: false } }); ertesit('Elvetve — 8 hétig nem ajánlom újra.'); ejNezet(null); } catch (e) { ev.target.disabled = false; hibaKezel(e); }
+      } }, 'Elvetem'),
+      el('button', { class: 'gomb gomb-fo', type: 'submit' }, 'Jóváhagyom és elmentem'));
+  } else {
+    if (d.regi && d.regi.length) gombok.append(el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: async (ev) => {
+      if (!confirm('Visszaállítod az előző verziót? A mostani a korábbiak közé kerül.')) return;
+      ev.target.disabled = true;
+      try { await api('/api/ui/eljaras/visszaallit', { method: 'POST', body: { nev: d.nev } }); ertesit('Visszaállítva.'); tortenetBetolt().catch(hibaKezel); } catch (e) { ev.target.disabled = false; hibaKezel(e); }
+    } }, 'Előző verzió visszaállítása'));
+    gombok.append(el('button', { class: 'gomb gomb-kicsi gomb-vesz', type: 'button', onclick: async (ev) => {
+      if (!confirm(`Törlöd a(z) „${d.nev}” eljárást? Nem vonható vissza.`)) return;
+      ev.target.disabled = true;
+      try { await api('/api/ui/eljaras/torol', { method: 'POST', body: { nev: d.nev } }); ertesit('Törölve.'); ejNezet(null); } catch (e) { ev.target.disabled = false; hibaKezel(e); }
+    } }, 'Törlés'), el('button', { class: 'gomb gomb-fo', type: 'submit' }, 'Mentés'));
+  }
+  f.append(gombok);
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      if (jelolt) {
+        await api('/api/ui/eljaras/jelolt', { method: 'POST', body: { id: d.id, igen: true, nev: nevMezo.value.trim(), leiras: leiras.value.trim(), torzs: torzs.value } });
+        ertesit('Elmentve az eljárások közé.');
+        ejNezet(nevMezo.value.trim());
+      } else {
+        await api('/api/ui/eljaras/ment', { method: 'POST', body: { nev: d.nev, leiras: leiras.value.trim(), torzs: torzs.value } });
+        ertesit('Elmentve. Ez most a te szerkesztésed: Claus nem írja felül.');
+        tortenetBetolt().catch(hibaKezel);
+      }
+    } catch (e) { hibaKezel(e); }
+  });
+  lap.append(f);
+  if (!jelolt && d.regi && d.regi.length) {
+    lap.append(el('h3', { class: 'szef-cim' }, `Korábbi verziók (${d.regi.length})`),
+      ...d.regi.map((v, i) => el('details', { class: 'ej-verzio' }, el('summary', {}, `${i + 1}. · ${ejIdo(v.modositva)} · ${v.leiras || ''}`),
+        el('pre', { class: 'ej-torzs' }, v.torzs || ''))));
+  }
+  S.ref.atirat.replaceChildren(lap);
 }
 
 // ── SZÉF (11-29, Opus-prompt 03) ──────────────────────────────

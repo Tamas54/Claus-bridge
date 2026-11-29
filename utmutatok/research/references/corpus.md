@@ -4,6 +4,6 @@ Create a manifest before analysis: source ID, origin, retrieval date, document d
 
 For each claim, record its source ID and page, section or row. Separate extraction from interpretation. Preserve the source text needed to check a conclusion, within the applicable access and quotation limits. Do not copy unrelated private material into the report.
 
-Use a coverage table with pending, read, unreadable and excluded states. An OCR failure or missing attachment is a coverage gap. Summaries from one batch must not become primary evidence for the next batch.
+Use a coverage table with pending, read, unreadable and excluded states. An OCR failure or missing attachment is a coverage gap. Summaries from one batch must not become primary evidence for the next batch. A large file on the Kommandant's machine arrives from `helyi_fajl` as a map of its chapters; read it chapter by chapter with `eredmeny_lapoz`, and say how far you read.
 
 When ranking patterns, state the counting unit. A row, workflow, poster, account, execution and task are different units. Reposts and several comments from one person do not establish independent demand. Keep reported results, requested tasks, product examples and inferred patterns separate. Report what the selected sample supports and what it cannot establish.

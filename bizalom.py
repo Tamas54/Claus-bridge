@@ -270,6 +270,9 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     "studio": lambda a: _kulso_osztaly("studio", a),
     "kulso_eszkoz": lambda a: _kulso_osztaly(str(a.get("szerver") or a.get("server") or ""), a),
     SZABALY_ESZKOZ: lambda a: "olvas" if str(a.get("muvelet") or "lista") == "lista" else "beallit",
+    # 11-29 (Opus-prompt 04, eljaras_bekotes.py): a megtanult eljárás a Bridge SAJÁT feljegyzése (a kabin Eljárások
+    # lapján a Kommandant elé kerül), kifelé nem hat → tervezet. Az eljárás szövegét a kapu nem látja: engedélyt nem ad.
+    "eljaras": lambda a: "olvas" if str(a.get("muvelet") or "lista") in ("lista", "olvas") else "tervezet",
 }
 
 
@@ -427,6 +430,8 @@ BELSO_EREDMENY = frozenset({
     "send_file_email", "faber", "ugynok", "schedule_recipe", "create_recipe", "export_task", "telegram_fajl",
     "gep_allapot", "dontes_szimulator", "gmail_tervezet", "studio_dokumentum", "studio_diasor", "utasit",
     SZABALY_ESZKOZ, "create_calendar_event",
+    # az `eljaras` maga jelöli: az útmutató megbízható szöveg, a megtanult eljárás saját adatblokkban (eljaras.adatkent)
+    "eljaras",
 })
 
 

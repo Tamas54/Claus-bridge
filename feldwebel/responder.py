@@ -26,6 +26,9 @@ from feldwebel import jovahagyas as _jovahagyas
 import bizalom as _bizalom
 # ÜGYINTÉZŐ BÖNGÉSZŐ (2026-11-29, Opus-prompt 03): `bongeszo` + `belepes`; a lépés osztályát a kód adja a kapu előtt
 import ugyintezes as _ugyintezes
+# ELJÁRÁSOK (2026-11-29, Opus-prompt 04): az `eljaras` eszköz (útmutatók + megtanult eljárások), a kör eljárás-állapota,
+# az előtöltés LLM nélkül, a kör végi visszamérés és mentés (eljaras_bekotes.py)
+import eljaras_bekotes as _eljaras
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -302,6 +305,9 @@ TOOLS = [
     # ── Ügyintéző böngésző + széf (2026-11-29, Opus-prompt 03, ugyintezes.py) — halasztva, az `ugyintezes` kategóriában
     _ugyintezes.BONGESZO_DEF,
     _ugyintezes.BELEPES_DEF,
+    # ── Eljárások (2026-11-29, Opus-prompt 04, eljaras_bekotes.py) — halasztva: a `memoria` kategóriában, és a rejtett
+    # `eljaras` kategóriában, amit a kód tölt elő (a stabil előtag nem nő)
+    _eljaras.ELJARAS_DEF,
 ]
 
 # Tools that need confirmation before execution
@@ -512,6 +518,23 @@ def _build_system_prompt(ctx, query: str = "") -> str:
 # ── Main respond function (agent loop) ────────────────────────────
 
 
+def _eljaras_kor(fv):
+    """Az ELJÁRÁS-KÖR burka (2026-11-29, Opus-prompt 04, eljaras_bekotes.py): a Feldwebel körét a Kommandant üzenete
+    indítja — írhat eljárást. A kör végén a beolvasott eljárások visszamérése és a feljegyzett (vagy a kerülőút miatti
+    tartalék) mentés, csak jó nyomú körből, háttérben: a válasz nem vár rájuk. A belső függvény forrása változatlan
+    (`functools.wraps`: a huzalozás-tesztek azt olvassák)."""
+    import functools
+
+    @functools.wraps(fv)
+    async def burok(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
+        with _eljaras.kor(irhat=True, forras=text, cel="feldwebel", kor_adat={"chat_id": chat_id}) as ek:
+            valasz = await fv(text, chat_id, agent_id)
+            _eljaras.zar(ek, valasz)
+            return valasz
+    return burok
+
+
+@_eljaras_kor
 async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     """
     Generate a response with native tool use.
@@ -602,7 +625,22 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     kategoriak = eszkoz_ut.szandek(text, elozo)
     if strat.aktiv:      # a 12 nyelvű kép (Echolot), a számok (makró) és a Kommandant korábbi gondolatai (tudásbázis)
         kategoriak = [k for k in eszkoz_ut.KATEGORIAK if k in set(kategoriak) | set(_strat.ELOTOLTES)]
+    # ELJÁRÁS (04): ha a kérdéshez útmutató vagy megtanult eljárás illik, a Kommandant kimondja („a szokott módon”),
+    # vagy javít — a rejtett `eljaras` kategória is előtöltődik (LLM nélkül; csak a NEVEK, és `irhat` körben a mentési
+    # szabály). Megtanult név csak Claude-körbe kerül: ha a kör Claude-dal megy, attól védett (csak Claude).
+    ek = _eljaras.aktiv()
+    if ek is not None and _eljaras.ESZKOZ in elerheto:
+        elozo_kerdes = next((str(m["content"]) for m in reversed(history[:-1]) if m["role"] == "user"), "")
+        if _eljaras.kell_elotoltes(text, elozo_kerdes=elozo_kerdes, k=ek):
+            if _eljaras.van_tanult_nev(ek):
+                if claude_kor:
+                    vedett = True
+                else:
+                    ek.illok = [x for x in ek.illok if x["fajta"] != "tanult"]
+            kategoriak = list(kategoriak) + [_eljaras.REJTETT]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
+    if _eljaras.REJTETT in betoltve:
+        _eljaras.elotolt(elotoltes, ek)
     messages += elotoltes
     #: a hurok kivonat-tára: a nagy eszközeredmény teljes szövege ebben a körben lapozható (kivonat.py)
     tar = _kivonat.EredmenyTar()
@@ -706,7 +744,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                 return await tar.feldolgoz(fn_name, fn_args, result, feladat=text), None, result
 
             eredmenyek = await asyncio.gather(*(_egy(n, a) for _, n, a in hivasok))
-            for (tc_id, fn_name, _), (result, hivatkozas, teljes) in zip(hivasok, eredmenyek):
+            for (tc_id, fn_name, fn_args_), (result, hivatkozas, teljes) in zip(hivasok, eredmenyek):
+                if ek is not None and fn_name not in (eszkoz_ut.BETOLTO_NEV, _kivonat.LAPOZ_NEV):
+                    ek.lepes(fn_name, fn_args_, teljes)     # ELJÁRÁS (04): a kör végi tartalékhoz (kerülőút?)
                 tool_msg = {"role": "tool", "tool_call_id": tc_id, "content": result
                             if fn_name == eszkoz_ut.BETOLTO_NEV else _bizalom.eszkoz_eredmeny(fn_name, result)}
                 if fn_name == eszkoz_ut.BETOLTO_NEV:
@@ -716,8 +756,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                     valodi_eredmeny += 1
                 messages.append(tool_msg)
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or (
-                        fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor):
+                        fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
+                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
+            # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
+            if valodi_eredmeny >= 2:
+                messages += _eljaras.tobblepes(ek, elerheto, betoltve)
             continue
 
         # Case B: Text-based tool calls (DeepSeek DSML or Kimi markers)
@@ -1194,6 +1238,13 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         return _bizalom.szabaly_eszkoz(args or {}, bk)
     if name == "faber":
         return _faber_uzen(args or {}, ctx)
+    if name == _eljaras.ESZKOZ:
+        # a megtanult eljárás a Kommandant munkájából született: kínai modellnek nem megy (mint a tudásbázis)
+        if modell and not futar_kliens.claude_modell(modell):
+            return json.dumps({"error": "az eljárástár csak Claude-modellnek nyílik (a Kommandant munkájából született)"},
+                              ensure_ascii=False)
+        import asyncio as _aio       # a függvény később helyben is importálja az `asyncio`-t (UnboundLocalError)
+        return await _aio.to_thread(_eljaras.eszkoz, args or {})
     if name in _ugyintezes.ESZKOZOK:
         return await _ugyintezes.hiv(name, args or {}, kor=kor)
     if name == "ugynok":

@@ -272,6 +272,19 @@ def heti_jelentes(*, nyomtar=None, tar=None, most: float | None = None) -> str:
         return URES_JELENTES
 
 
+def eljaras_jeloltek(*, nyomtar=None, most: float | None = None) -> list:
+    """A heti eljárás-felfedezés bemenete (11-29, Opus-prompt 04: `eljaras_bekotes.heti_jeloltek`): az utolsó
+    `tanulo.ABLAK_NAP` nap ismétlődő, sikeres eszközsorai (`tanulo.eljaras_jeloltek`), a példakérdésekkel. A példák
+    CSAK a Sonnet-kitöltőhöz mennek (Claude, a vázlat kitöltéséhez); a kabin kártyájába és a jelentésbe nem kerülnek.
+    Hibánál üres lista. SOHA nem dob."""
+    most = time.time() if most is None else most
+    try:
+        return tanulo.eljaras_jeloltek(_nyomtar(nyomtar).listaz(tol=most - tanulo.ABLAK_NAP * NAP_S))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("tanulo_bekotes: az eljárás-jelöltek nem olvashatók (%s)", type(e).__name__)
+        return []
+
+
 # ══ 3. A KABIN „TANULÓ” KÁRTYÁJA ════════════════════════════════════════════════════════════════════════════════
 
 _GYORSTAR: dict = {}            # (nyomtár, tár) azonosító → (idő, állapot)

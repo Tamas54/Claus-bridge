@@ -1,15 +1,19 @@
 ---
 name: data-and-spreadsheets
 description: Clean tables, reconcile exports, analyze data and create reliable spreadsheets or import files. Use for CSV, XLSX, reports, charts and data transfers. Use business-finance for accounting decisions.
+kulcsszavak: !adattisztit, !adatimport, kimutatas, osszesito, importal, munkafuzet, duplikal, oszlop
+disable-model-invocation: true
+kimaradt: a mérésen nem javított (a célon nem javít eleget (+0.000, a mérce +0.020))
+meres: 2026-11-29, A=1.0, B=1.0, olvasta 3/3
 ---
 
 # Data and spreadsheets
 
-Inspect the schema, delimiter, encoding, sheet names, row count and date formats. Read a small sample before choosing types. Keep identifiers and leading zeros as text. Determine locale before parsing decimal separators or ambiguous dates.
+Read the source first: a CSV or JSON on the Kommandant's machine with `helyi_fajl`, an attachment with `read_gmail_attachment`, a Studio file with `studio`. Inspect the schema, delimiter, encoding, sheet names, row count and date formats. Read a small sample before choosing types. Keep identifiers and leading zeros as text. Determine locale before parsing decimal separators or ambiguous dates.
 
-Keep the original data unchanged. State the row key, duplicate rule, join cardinality and treatment of missing values. A many-to-many join can multiply money or event counts. Check unmatched keys and before/after counts. Do not fill missing facts with plausible values.
+Keep the original data unchanged. State the row key, duplicate rule, join cardinality and treatment of missing values. A many-to-many join can multiply money or event counts. Check unmatched keys and before/after counts. Do not fill missing facts with plausible values. Official statistics come from `makronom`, not from memory.
 
-Separate raw data, transformations and results when the workbook needs to be reviewed. Use formulas where the user expects recalculation. A formula string without a calculated value can appear blank in another application. Check how the target program calculates the final file.
+Separate raw data, transformations and results when the workbook needs to be reviewed. Build the workbook in `studio` and hand over the edit_url. Use formulas where the Kommandant expects recalculation. A formula string without a calculated value can appear blank in another application. Check the final file in the Studio preview (`files` preview).
 
 Reconcile totals and units. Distinguish elapsed time from clock time, percentages from points, and current balance from period activity. Label chart axes and periods. A trend needs comparable coverage and a consistent denominator.
 

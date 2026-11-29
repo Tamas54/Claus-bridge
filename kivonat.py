@@ -90,7 +90,10 @@ ROVID_ELSO_KAR = 1_500
 KIVETEL = frozenset({"eszkoztar", "eredmeny_lapoz", "ugynok", "faber", "dontes_szimulator",
                      # 11-29 (03): a böngésző pillanatképe a számozott elemek VÁLASZTÓIVAL kell (a modell ezekből
                      # kattint); kivonatolva elveszne — a méretét a `bongeszo_illeszto` maga tartja keretben
-                     "bongeszo"})
+                     "bongeszo",
+                     # 11-29 (04): az útmutató és a megtanult eljárás SZÓ SZERINT kell (a lépései, a buktatói); a mérete
+                     # korlátos (törzs ≤ 6000, a katalógus ~6000 karakter — eljaras.TORZS_MAX)
+                     "eljaras"})
 OLVASO_CEL = "kivonat/kinyeres"
 
 LAPOZ_NEV = "eredmeny_lapoz"

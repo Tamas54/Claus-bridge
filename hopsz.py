@@ -428,13 +428,38 @@ class Kor:
             hiany = next((x for x in leletek if x.tipus == "hiany"), None)
             if hiany is None:
                 return None
+            # 11-29 (Opus-prompt 04): ELŐBB AZ ELJÁRÁS, AZTÁN A KÓD. Ha a kérdésre illik egy megtanult eljárás, amit a
+            # kör nem olvasott, a Faber-kérelem kimarad (a következő hasonló kérdésnél az előtöltés felajánlja). Ha a kör
+            # olvasta, és a hiány mégis megmaradt, az eljárás nem volt elég: a kérelem megy, ezzel a megjegyzéssel.
+            probalt = self.probalt(vedett=vedett)
+            aj = _eljaras_ajanlas(self.feladat)
+            if aj is not None and not aj["olvasva"]:
+                logger.info("HOPSZ hiány (%s · %s), de van rá megtanult eljárás (%s): előbb az, kód nem készül",
+                            self.forras, hiany.eszkoz, aj["nev"])
+                try:
+                    import nyom
+                    nyom.jel("hopsz_eljaras", aj["nev"])
+                except Exception:  # noqa: BLE001
+                    pass
+                return None
+            if aj is not None:
+                probalt = _vag(f"{probalt} A megtanult eljárás ({aj['nev']}) nem volt elég.", PROBALT_MAX + 80)
             if vedett:
                 hiany.hiba = _vedett_hiba(hiany.hiba)
-            return jelez(hiany, feladat=_vag(kitakar(self.feladat), FELADAT_MAX) or "—",
-                         probalt=self.probalt(vedett=vedett), most=most)
+            return jelez(hiany, feladat=_vag(kitakar(self.feladat), FELADAT_MAX) or "—", probalt=probalt, most=most)
         except Exception as e:  # noqa: BLE001 — a riasztó hibája sosem állíthatja meg az ügynököt
             logger.warning("hopsz: a kör vége hibával (%s: %s)", type(e).__name__, str(e)[:200])
             return None
+
+
+def _eljaras_ajanlas(feladat: str) -> dict | None:
+    """A kérdésre illő megtanult eljárás (`eljaras_bekotes.hopsz_ajanlas`) — a modul hiánya vagy hibája: None."""
+    try:
+        import eljaras_bekotes
+        return eljaras_bekotes.hopsz_ajanlas(feladat)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("hopsz: az eljárás-ajánlás nem futott: %s", e)
+        return None
 
 
 # ══ A KAPU ÉS A KÜLDÉS ═══════════════════════════════════════════════════

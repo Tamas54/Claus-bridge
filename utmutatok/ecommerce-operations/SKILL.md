@@ -1,6 +1,10 @@
 ---
 name: ecommerce-operations
 description: Maintain seller catalogs, inventory, orders and marketplace listings. Use for product publication, stock synchronization, fulfilment exceptions and store reports. Use shopping for a buyer's task.
+kulcsszavak: !termekkatalog, webshop, webaruhaz, keszlet, termeklap, cikkszam, eladoi, rendelesek
+disable-model-invocation: true
+kimaradt: a mérésen nem javított (a célon nem javít eleget (+0.000, a mérce +0.020))
+meres: 2026-11-29, A=1.0, B=1.0, olvasta 3/3
 ---
 
 # Ecommerce operations
@@ -15,6 +19,6 @@ For inventory, distinguish on-hand, reserved, available and incoming units. Prev
 
 For orders, match payment, fulfilment, shipment and cancellation states. A paid order may already have been dispatched. Check parcel and line-item quantities before replacements or cancellations. An order can have partial fulfilment or refunds.
 
-Before a broad update, prepare a preview of the full target set with proposed changes and rejected records. Check the account, scope and mappings across that set. Also validate a representative record, including a product with variants, before applying the changes. Stop when the mapping or target state differs. After authorized writes, read the product or order in the destination. Report records changed and exceptions. A browser crash is not evidence of a permission problem or a completed publication.
+Before a broad update, prepare a preview of the full target set with proposed changes and rejected records, as a `studio` table. Check the account, scope and mappings across that set. Also validate a representative record, including a product with variants, before applying the changes. Stop when the mapping or target state differs. A change on a seller site through `bongeszo` is an outward step: the trust gate and the Kommandant's explicit yes decide. After approved writes, read the product or order in the destination. Report records changed and exceptions. A browser crash is not evidence of a permission problem or a completed publication.
 
 For catalog or stock synchronization across systems, read [references/catalog-sync.md](references/catalog-sync.md).

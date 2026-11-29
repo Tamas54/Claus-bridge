@@ -39,6 +39,10 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      a „Tanuló” kártya (`tanulo_bekotes.kabin_allapot()`): mód, nyomok, a kézi táblától való eltérések — csak
      olvasás; az élesítés a Kommandant döntése, nem a kártyáé.
 
+  9. ELJÁRÁSOK (2026-11-29, Opus-prompt 04, eljaras_bekotes.py): a bal sáv „Eljárások” sora (bíbor jelvény: a
+     jóváhagyásra váró felfedezett eljárások és az elavultak), a lapon az útmutatók, a megtanult eljárások (törzs,
+     szerkesztés — a Kommandant mentése zárolja az ügynök elől —, előző verzió, törlés, „elavult”) és a jelölt-kártyák.
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1391,6 +1395,8 @@ async def api_allapot(request: Request):
                     "bizonytalan": bizalom.bizonytalan_szam(_DEPS["get_db"])},
         # 11-29 (Opus-prompt 03): a Kommandantra váró böngésző-átvételek (bíbor jelvény a bal sávban)
         "bongeszo": {"var": len(_ugy().atvetelek())},
+        # 11-29 (Opus-prompt 04): a jóváhagyásra váró felfedezett eljárások és az elavultak (bíbor jelvény)
+        "eljarasok": await _eljaras_jelzes(),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1715,7 +1721,77 @@ async def api_bongeszo_ment(request: Request):
     return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
 
 
+# ══ 14. ELJÁRÁSOK (2026-11-29, Opus-prompt 04, eljaras_bekotes.py) ══════════════════════════════════════════════
+# A lap: az útmutatók (megtekintés; a mérés szerint kimaradtak jelölve), a megtanult eljárások (törzs, szerkesztés —
+# a mentés `kommandant=True`, ettől az ügynök nem írja felül —, előző verzió visszaállítása, törlés, „elavult” jel), és
+# a felfedezett jelöltek jóváhagyásra váró kártyái (csak a Kommandant igenjére mentődnek). A Postgres-olvasás szálon.
+
+ELJARAS_IDOKORLAT_S = 3.0
+
+
+def _elj():
+    import eljaras_bekotes
+    return eljaras_bekotes
+
+
+async def _eljaras_jelzes() -> dict:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_elj().kabin_jelzes), ELJARAS_IDOKORLAT_S)
+    except Exception as e:  # noqa: BLE001 — a jelvény hiánya ne vigye el az állapotot
+        logger.warning("ui_kabin: az eljárás-jelzés nem jött meg (%s)", type(e).__name__)
+        return {"var": 0, "elavult": 0, "tanult": 0}
+
+
+def _eljaras_valasz(out: dict) -> JSONResponse:
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_eljarasok(request: Request):
+    return JSONResponse(await asyncio.to_thread(_elj().kabin_allapot))
+
+
+@_vedett
+async def api_eljaras(request: Request):
+    nev = str(request.query_params.get("nev") or "")
+    out = await asyncio.to_thread(_elj().kabin_reszlet, nev)
+    return JSONResponse(out, status_code=404 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_eljaras_ment(request: Request):
+    b = await _torzs(request)
+    return _eljaras_valasz(await asyncio.to_thread(_elj().kabin_ment, str(b.get("nev") or ""),
+                                                   str(b.get("leiras") or ""), str(b.get("torzs") or "")))
+
+
+@_vedett
+async def api_eljaras_visszaallit(request: Request):
+    b = await _torzs(request)
+    return _eljaras_valasz(await asyncio.to_thread(_elj().kabin_visszaallit, str(b.get("nev") or "")))
+
+
+@_vedett
+async def api_eljaras_torol(request: Request):
+    b = await _torzs(request)
+    return _eljaras_valasz(await asyncio.to_thread(_elj().kabin_torol, str(b.get("nev") or "")))
+
+
+@_vedett
+async def api_eljaras_jelolt(request: Request):
+    b = await _torzs(request)
+    return _eljaras_valasz(await asyncio.to_thread(
+        _elj().kabin_jelolt, str(b.get("id") or ""), bool(b.get("igen")), nev=str(b.get("nev") or ""),
+        leiras=str(b.get("leiras") or ""), torzs=str(b.get("torzs") or "")))
+
+
 API_UTAK = [
+    ("/api/ui/eljarasok", ["GET"], api_eljarasok),
+    ("/api/ui/eljaras", ["GET"], api_eljaras),
+    ("/api/ui/eljaras/ment", ["POST"], api_eljaras_ment),
+    ("/api/ui/eljaras/visszaallit", ["POST"], api_eljaras_visszaallit),
+    ("/api/ui/eljaras/torol", ["POST"], api_eljaras_torol),
+    ("/api/ui/eljaras/jelolt", ["POST"], api_eljaras_jelolt),
     ("/api/ui/szef", ["GET"], api_szef),
     ("/api/ui/szef/uj", ["POST"], api_szef_uj),
     ("/api/ui/szef/torol", ["POST"], api_szef_torol),

@@ -13312,8 +13312,18 @@ async def _tanulo_jelentes_kuld(szoveg: str) -> None:
 
 async def _tanulo_heti() -> None:
     szoveg = await _tanulo_hiv("heti_jelentes")
-    if isinstance(szoveg, str) and szoveg.strip():
-        await _tanulo_jelentes_kuld(szoveg.strip())
+    # ELJÁRÁSOK (11-29, Opus-prompt 04): a felfedezett jelöltekből Sonnet-kitöltött vázlat a kabinba (jóváhagyásra), és a
+    # jelentésben, ami a héten elavult lett, és ami jóváhagyásra vár (eljaras_bekotes.heti). A hibája a jelentést nem
+    # állítja meg.
+    try:
+        import eljaras_bekotes
+        ej = await eljaras_bekotes.heti()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("eljárások: a heti lépés nem futott: %s", e)
+        ej = ""
+    szoveg = "\n\n".join(x.strip() for x in (szoveg if isinstance(szoveg, str) else "", ej) if x and x.strip())
+    if szoveg:
+        await _tanulo_jelentes_kuld(szoveg)
 
 
 async def tanulo_cron_lepes(most_bp: datetime, *, kv=None) -> list[str]:

@@ -1072,7 +1072,11 @@ ECHOLOT_ENGINE = frozenset({"echolot", "engine"})
 ECHOLOT_KIFELE = frozenset({"hog_publish", "creator_publish", "press_pub_new", "press_pub_set", "press_pub_delete",
                             "post_comment", "agora_editor", "newsletter", "agora"})
 ENGINE_KIFELE = frozenset({"engine_monitor", "engine_run"})
-ENGEDETT = FELDWEBEL_ENGEDETT | KULSO_ENGEDETT | SAJAT_NS | JAVASLAT | EGYUTT | ns.BELSO | STUDIO | ECHOLOT_ENGINE
+#: 11-29 (Opus-prompt 04, eljaras_bekotes.py): útmutatók és megtanult eljárások — csak Claude-modellű ügynöknek (a
+#: Kommandant munkájából született); írni csak a Kommandant indította vagy ütemezte futás ír (más ügynök utasítására olvas)
+ELJARAS = frozenset({"eljaras"})
+ENGEDETT = (FELDWEBEL_ENGEDETT | KULSO_ENGEDETT | SAJAT_NS | JAVASLAT | EGYUTT | ns.BELSO | STUDIO | ECHOLOT_ENGINE
+            | ELJARAS)
 #: Kimondottan tiltott (a teszt egyenként ellenőrzi; az engedélylista miatt amúgy sem futnának).
 TILTOTT = frozenset({
     "send_email", "send_message", "send_file_email", "export_task", "create_calendar_event",   # küldés, naptárírás
@@ -1091,6 +1095,8 @@ SF_GMAIL_NAPTAR = frozenset({"gmail_search", "read_gmail_attachment", "gmail_lev
                              "calendar_create"})
 SF_GMAIL_NAPTAR_ESZKOZ = ("SiliconFlow-modellű ügynök a Kommandant Gmailjét és naptárát nem éri el — ehhez "
                           "Claude-modell kell (sonnet, haiku, opus)")
+SF_ELJARAS_ESZKOZ = ("SiliconFlow-modellű ügynök az eljárástárat nem olvashatja — a megtanult eljárás a Kommandant "
+                     "munkájából született, csak Claude-modellnek nyílik")
 
 
 def engedett(nev: str, args: dict | None = None, *, sf: bool = False) -> str | None:
@@ -1103,6 +1109,8 @@ def engedett(nev: str, args: dict | None = None, *, sf: bool = False) -> str | N
         return SF_FAJL_ESZKOZ
     if sf and nev in SF_GMAIL_NAPTAR:
         return SF_GMAIL_NAPTAR_ESZKOZ
+    if sf and nev in ELJARAS:
+        return SF_ELJARAS_ESZKOZ
     if nev in STUDIO | ECHOLOT_ENGINE:
         eszkoz = str((args or {}).get("eszkoz") or "")
         if not eszkoz:
@@ -1160,6 +1168,9 @@ async def eszkoz_definiciok(forras, *, sf: bool = False, ugynok: dict | None = N
     defs += [t for t in await forras.kulso_definiciok() if t["function"]["name"] in KULSO_ENGEDETT | STUDIO | ECHOLOT_ENGINE]
     defs += ns.SAJAT_DEFS
     defs += _egyutt_defs(ugynok or {})
+    if not sf and not any(t["function"]["name"] == "eljaras" for t in defs):
+        import eljaras_bekotes
+        defs.append(eljaras_bekotes.ELJARAS_DEF)
     return [t for t in defs if engedett(t["function"]["name"], {"eszkoz": "x"}, sf=sf) is None]
 
 
@@ -1793,6 +1804,9 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
                 e = await _megvitat(args)
             elif eszkoz == "utasit":
                 e = await _utasit(args)
+            elif eszkoz in ELJARAS:
+                import eljaras_bekotes          # a futás eljárás-köre (`futas`): irhat, titkok, a kör végi mentés
+                e = await asyncio.to_thread(eljaras_bekotes.eszkoz, args)
             else:
                 e = await forras.feldwebel_eszkoz(eszkoz, args, modell)
         except Exception as ex:  # noqa: BLE001 — egy eszköz hibája (keret is) ne vigye el a futást
@@ -2185,87 +2199,95 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
 
         def _maradt() -> float:
             return idokeret_s - (time.monotonic() - t0)
-        try:
-            f = forras()
-            tools = await eszkoz_definiciok(f, sf=sf_modell(mk), ugynok=u)
-            mag, lap = rendszer_reszek(u, most=most, elozo=elozo, keret=keret, trigger=trigger, bemenet=bemenet,
-                                       kuldo=kuldo, utasitas=utasitas, utolso=utolso)
-            hivo = chat_modellel(mk, chat=chat, sf_kapu=sf_kapu, sf_modellek=sf_modellek, sf_extra=sf_extra)
-            gyujto = kaszkad_modell(u)
-            gyujto_hivo = chat_modellel(gyujto, chat=chat) if gyujto else hivo
-            cache = None if sf_modell(mk) else CACHE_TTL
-            vh = vegrehajto(f, nyom, get_db=get_db, u=u, szamla=szamla, lanc=tuple(lanc), chat=chat, sf_kapu=sf_kapu,
-                            sf_modellek=sf_modellek, sf_extra=sf_extra, bot_token=bot_token)
-            hurok = {"purpose": cel(rid), "szamla": szamla, "vegrehajto": vh, "tar": tar, "cache_rendszer": cache,
-                     "zaro_eszkozzel": cache is not None}
-            uzenetek = [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{INDITO}"}]
-            # TARTALÉK az utókörnek: az első kör a keret 80%-áig mehet, és eszközönként `UTOKOR_ESZKOZ` hívás marad
-            t.plafon = ns.MAX_HIVAS_ESZKOZONKENT - UTOKOR_ESZKOZ
-            szamla.keret = round(keret * (1 - UTOKOR_USD_ARANY), 4)
-            if gyujto:
-                szamla.ar = modell_ar(gyujto)
-            zarva = False
+        # ELJÁRÁS (11-29, Opus-prompt 04): a Claude-modellű futás eljárás-köre. Írhat, ha a Kommandant indította vagy
+        # ütemezte; más ügynök utasítására (`trigger` = ugynok:<id>) csak olvas. A kör végén visszamérés és mentés.
+        import contextlib
+        import eljaras_bekotes
+        with (eljaras_bekotes.kor(irhat=not str(trigger).startswith(AZON), forras=u["feladat"], cel=azonosito(rid))
+              if not sf_modell(mk) else contextlib.nullcontext()) as ek:
             try:
-                szoveg_ki, modell = await asyncio.wait_for(ns._hurok(uzenetek, tools, chat=gyujto_hivo, max_kor=MAX_KOR,
-                                                                     **hurok), timeout=idokeret_s)
-            except ns.KeretElfogyott:
-                # az első kör elérte a tartalékot: a tartalékból EGY záró hívás írja meg a jelentést (eddig: semmi)
-                szamla.keret, szamla.ar, zarva = keret, alap_ar, True
-                szamla.notes.append(f"az első kör elérte a keret {int((1 - UTOKOR_USD_ARANY) * 100)}%-át: a tartalékból "
-                                    f"egy záró hívás írta meg a jelentést (eszköz nélkül)")
-                szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
-                    uzenetek + [{"role": "user", "content": ZARO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
-                    timeout=max(30.0, _maradt()))
-            finally:
-                szamla.keret, szamla.ar = keret, alap_ar
-            if gyujto and not zarva:
-                # KASZKÁD (mérésre): a gyűjtő kör (Haiku) anyagából az ügynök modellje írja a jelentést
-                szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
-                    uzenetek + [{"role": "user", "content": IRO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
-                    timeout=max(30.0, _maradt()))
-                szamla.notes.append(f"KASZKÁD (mérésre): a gyűjtés {modell_nev(gyujto)}, az írás {modell_nev(mk)}")
-            # HIÁNY-ŐR: legfeljebb EGY utókör, csak a hiányokra; a kiegészítést a kód fűzi az első jelentés alá
-            hianyok = [] if zarva else hiany_sorok(szoveg_ki)
-            for _ in range(HIANY_UTOKOR):
-                if not hianyok or szamla.usd > keret * (1 - UTOKOR_USD_ARANY) + 1e-9 or _maradt() < 60:
-                    break
-                n_hiany = len(hianyok)
-                logger.info("feladat-ügynök #%d: %d hiány a válaszban — egy kiegészítő kör", rid, n_hiany)
-                szamla.notes.append(f"a hiány-őr egy kiegészítő kört futtatott ({n_hiany} hiány)")
-                t.plafon = ns.MAX_HIVAS_ESZKOZONKENT
-                elso = _json_vege(szoveg_ki) or {}
-                # KITARTÁS: ha az első kör a keret felét sem költötte el, a hiány-őr köre bővebb (8 kör a 4 helyett)
-                utokor_kor = UTOKOR_MAX_KOR_BOVEN if szamla.usd < keret * KITARTAS_ARANY else UTOKOR_MAX_KOR
-                kerdes = KIEGESZITO_KOR.format(hianyok="\n".join(f"- {h}" for h in hianyok), max_kor=utokor_kor,
-                                               osszegzes=" ".join(str(elso.get("osszegzes") or "").split())[:400] or "—")
+                f = forras()
+                tools = await eszkoz_definiciok(f, sf=sf_modell(mk), ugynok=u)
+                mag, lap = rendszer_reszek(u, most=most, elozo=elozo, keret=keret, trigger=trigger, bemenet=bemenet,
+                                           kuldo=kuldo, utasitas=utasitas, utolso=utolso)
+                if ek is not None and (eljaras_bekotes.kell_elotoltes(f"{u['feladat']} {bemenet}", k=ek) or ek.irhat):
+                    lap = f"{lap}\n\n{eljaras_bekotes.toldas(ek)}"      # az illő nevek és (írható körben) a szabály
+                hivo = chat_modellel(mk, chat=chat, sf_kapu=sf_kapu, sf_modellek=sf_modellek, sf_extra=sf_extra)
+                gyujto = kaszkad_modell(u)
+                gyujto_hivo = chat_modellel(gyujto, chat=chat) if gyujto else hivo
+                cache = None if sf_modell(mk) else CACHE_TTL
+                vh = vegrehajto(f, nyom, get_db=get_db, u=u, szamla=szamla, lanc=tuple(lanc), chat=chat, sf_kapu=sf_kapu,
+                                sf_modellek=sf_modellek, sf_extra=sf_extra, bot_token=bot_token)
+                hurok = {"purpose": cel(rid), "szamla": szamla, "vegrehajto": vh, "tar": tar, "cache_rendszer": cache,
+                         "zaro_eszkozzel": cache is not None}
+                uzenetek = [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{INDITO}"}]
+                # TARTALÉK az utókörnek: az első kör a keret 80%-áig mehet, és eszközönként `UTOKOR_ESZKOZ` hívás marad
+                t.plafon = ns.MAX_HIVAS_ESZKOZONKENT - UTOKOR_ESZKOZ
+                szamla.keret = round(keret * (1 - UTOKOR_USD_ARANY), 4)
+                if gyujto:
+                    szamla.ar = modell_ar(gyujto)
+                zarva = False
                 try:
-                    ki, _m = await asyncio.wait_for(ns._hurok(
-                        [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{kerdes}"}],
-                        tools, chat=hivo, max_kor=utokor_kor, **hurok), timeout=_maradt())
-                except (ns.KeretElfogyott, ns.KapuHiba, asyncio.TimeoutError) as ex:
-                    szamla.notes.append(f"a kiegészítő kör nem fejeződött be ({type(ex).__name__}); az első jelentés "
-                                        f"változatlanul megy")
-                    break
-                nyers = kiegeszites_ki(ki)
-                if nyers is None:
-                    szamla.notes.append("a kiegészítő kör nem adott kiegészítést (a teljes jelentés újraírása nem megy át)")
-                    break
-                kieg, kihagyva = kiegeszites_szur(nyers)
-                if kihagyva:
-                    szamla.notes.append(f"a kiegészítésből {kihagyva} forrás nélküli visszavonás/helyesbítés kimaradt")
-        except ns.KeretElfogyott as ex:
-            allapot, hiba = "keret", f"a futás kerete elfogyott, mielőtt végzett ({ex})"
-        except ns.KapuHiba as ex:
-            allapot, hiba = "hiba", f"a kapu hibát adott ({ex.err.get('code')})" + \
-                ("; SiliconFlow-ra nem váltok" if not sf_modell(mk) else "")
-        except asyncio.TimeoutError:
-            allapot, hiba = "idotullepes", f"időtúllépés ({int(idokeret_s // 60)} perc)"
-        except asyncio.CancelledError:
-            allapot, hiba = "megszakitva", "a Kommandant megállította futás közben"
-        except Exception as ex:  # noqa: BLE001 — a futás hibája is jelentés, nem csend
-            logger.error("feladat-ügynök #%d: váratlan hiba: %s", rid, ex, exc_info=True)
-            allapot, hiba = "hiba", f"elakadtam ({type(ex).__name__})"
-            nyom.hopsz_kor.eszkoz("feladat_ugynok.futas", {}, ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}"))
+                    szoveg_ki, modell = await asyncio.wait_for(ns._hurok(uzenetek, tools, chat=gyujto_hivo, max_kor=MAX_KOR,
+                                                                         **hurok), timeout=idokeret_s)
+                except ns.KeretElfogyott:
+                    # az első kör elérte a tartalékot: a tartalékból EGY záró hívás írja meg a jelentést (eddig: semmi)
+                    szamla.keret, szamla.ar, zarva = keret, alap_ar, True
+                    szamla.notes.append(f"az első kör elérte a keret {int((1 - UTOKOR_USD_ARANY) * 100)}%-át: a tartalékból "
+                                        f"egy záró hívás írta meg a jelentést (eszköz nélkül)")
+                    szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
+                        uzenetek + [{"role": "user", "content": ZARO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
+                        timeout=max(30.0, _maradt()))
+                finally:
+                    szamla.keret, szamla.ar = keret, alap_ar
+                if gyujto and not zarva:
+                    # KASZKÁD (mérésre): a gyűjtő kör (Haiku) anyagából az ügynök modellje írja a jelentést
+                    szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
+                        uzenetek + [{"role": "user", "content": IRO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
+                        timeout=max(30.0, _maradt()))
+                    szamla.notes.append(f"KASZKÁD (mérésre): a gyűjtés {modell_nev(gyujto)}, az írás {modell_nev(mk)}")
+                # HIÁNY-ŐR: legfeljebb EGY utókör, csak a hiányokra; a kiegészítést a kód fűzi az első jelentés alá
+                hianyok = [] if zarva else hiany_sorok(szoveg_ki)
+                for _ in range(HIANY_UTOKOR):
+                    if not hianyok or szamla.usd > keret * (1 - UTOKOR_USD_ARANY) + 1e-9 or _maradt() < 60:
+                        break
+                    n_hiany = len(hianyok)
+                    logger.info("feladat-ügynök #%d: %d hiány a válaszban — egy kiegészítő kör", rid, n_hiany)
+                    szamla.notes.append(f"a hiány-őr egy kiegészítő kört futtatott ({n_hiany} hiány)")
+                    t.plafon = ns.MAX_HIVAS_ESZKOZONKENT
+                    elso = _json_vege(szoveg_ki) or {}
+                    # KITARTÁS: ha az első kör a keret felét sem költötte el, a hiány-őr köre bővebb (8 kör a 4 helyett)
+                    utokor_kor = UTOKOR_MAX_KOR_BOVEN if szamla.usd < keret * KITARTAS_ARANY else UTOKOR_MAX_KOR
+                    kerdes = KIEGESZITO_KOR.format(hianyok="\n".join(f"- {h}" for h in hianyok), max_kor=utokor_kor,
+                                                   osszegzes=" ".join(str(elso.get("osszegzes") or "").split())[:400] or "—")
+                    try:
+                        ki, _m = await asyncio.wait_for(ns._hurok(
+                            [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{kerdes}"}],
+                            tools, chat=hivo, max_kor=utokor_kor, **hurok), timeout=_maradt())
+                    except (ns.KeretElfogyott, ns.KapuHiba, asyncio.TimeoutError) as ex:
+                        szamla.notes.append(f"a kiegészítő kör nem fejeződött be ({type(ex).__name__}); az első jelentés "
+                                            f"változatlanul megy")
+                        break
+                    nyers = kiegeszites_ki(ki)
+                    if nyers is None:
+                        szamla.notes.append("a kiegészítő kör nem adott kiegészítést (a teljes jelentés újraírása nem megy át)")
+                        break
+                    kieg, kihagyva = kiegeszites_szur(nyers)
+                    if kihagyva:
+                        szamla.notes.append(f"a kiegészítésből {kihagyva} forrás nélküli visszavonás/helyesbítés kimaradt")
+            except ns.KeretElfogyott as ex:
+                allapot, hiba = "keret", f"a futás kerete elfogyott, mielőtt végzett ({ex})"
+            except ns.KapuHiba as ex:
+                allapot, hiba = "hiba", f"a kapu hibát adott ({ex.err.get('code')})" + \
+                    ("; SiliconFlow-ra nem váltok" if not sf_modell(mk) else "")
+            except asyncio.TimeoutError:
+                allapot, hiba = "idotullepes", f"időtúllépés ({int(idokeret_s // 60)} perc)"
+            except asyncio.CancelledError:
+                allapot, hiba = "megszakitva", "a Kommandant megállította futás közben"
+            except Exception as ex:  # noqa: BLE001 — a futás hibája is jelentés, nem csend
+                logger.error("feladat-ügynök #%d: váratlan hiba: %s", rid, ex, exc_info=True)
+                allapot, hiba = "hiba", f"elakadtam ({type(ex).__name__})"
+                nyom.hopsz_kor.eszkoz("feladat_ugynok.futas", {}, ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}"))
 
         vege = _json_vege(szoveg_ki) if szoveg_ki else None
         if allapot == "kesz" and not szoveg_ki.strip():
@@ -2277,6 +2299,7 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
         osszegzes = str((vege or {}).get("osszegzes") or "").strip() or ns.rovid_osszegzes(eredmeny, 300)
         # a kör válasza a kész futás eredménye; a félbemaradt (keret, hiba, időtúllépés) üres, az állapota jelként
         gy.valasz = eredmeny if allapot == "kesz" else ""
+        eljaras_bekotes.zar(ek, gy.valasz)          # a beolvasott eljárások visszamérése, a feljegyzett mentések
         if allapot != "kesz":
             kornyom.jel("allapot", allapot)
         gy.nyom.csak_claude = gy.nyom.csak_claude or nyom.tudasbazis

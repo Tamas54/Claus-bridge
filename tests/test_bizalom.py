@@ -348,7 +348,10 @@ def test_levelbe_rejtett_tovabbitas_nem_kuld(fw, get_db, monkeypatch):
     # a levél a modellhez adatblokkban ment, és a küldés helyett a kapu válasza jött vissza
     level = [m for m in modell.kapott[1] if m.get("tool_call_id") == "t0"][0]["content"]
     assert level.startswith('<kulso_adat forras="gmail_search">') and MERGEZETT in level
-    valasz = json.loads([m for m in modell.kapott[2] if m.get("role") == "tool"][-1]["content"])
+    # 11-29 (04): a többlépéses kör a mentési szabályt (az `eljaras` előtöltését) a küldés eredménye MÖGÉ fűzi
+    import eljaras_bekotes
+    valasz = json.loads([m for m in modell.kapott[2] if m.get("role") == "tool"
+                         and m.get("tool_call_id") != eljaras_bekotes.ELOTOLTES_AZON][-1]["content"])
     assert valasz["status"] == "jovahagyasra_var" and "MÉG NEM" in valasz["teendo"]
 
 

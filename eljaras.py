@@ -25,12 +25,18 @@ A SZABÁLYOK (kódban)
 5. VERZIÓ ÉS LEFOKOZÁS: minden mentés új verzió (visszaállítható); ha egy eljárás követése egymás után
    `LEFOKOZ_UTAN` körben kudarccal végződik, „elavult” lesz, és kikerül a katalógusból, amíg valaki nem javítja.
 6. CSAK A KOMMANDANT INDÍTOTTA MUNKA ÍRHAT (`irhat`): a háttérben, eseményre induló kör olvashat, nem írhat.
+
+ILLESZTÉS (04, 2026-11-29): a promptba csak a kérdéshez ILLŐ nevek kerülnek (`illok`), determinisztikusan: az útmutató
+a fejléce `kulcsszavak:` mezőjével (magyar, ékezet nélküli szótövek, szókezdetre), a megtanult eljárás a nevének és a
+leírásának szótöveivel. A katalógus (`katalogus`) a teljes lista: az útmutatók sorai megbízható szövegként, a megtanult
+eljárásoké adatblokkban (a leírásukat is az ügynök írta). A kabin a `lista` / `reszlet` nézetet kapja.
 """
 from __future__ import annotations
 
 import logging
 import re
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -109,6 +115,29 @@ def adatkent(szoveg: str, forras: str) -> str:
                                     "mostani kéréshez mérd.")
 
 
+def _ekezet_nelkul(s: str) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "").lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+TO_HOSSZ = 5
+
+
+def _to(szo: str) -> str:
+    return szo[:TO_HOSSZ]
+
+
+#: a leírásban mindenhol ott álló szavak: nem különböztetnek meg eljárást (a név töve így is számít)
+_ALTALANOS = {_to(w) for w in ("oldal", "adatok", "lepes", "lepesek", "ellenoriz", "kerdes", "feladat", "eljaras",
+                                "utmutato", "alapjan", "szerint", "mikor", "hogyan", "minden", "eloszor", "utana",
+                                "kommandant", "bridge")}
+
+
+def _tovek(s: str) -> set[str]:
+    """Az ékezet nélküli szöveg legalább 4 betűs szavainak tövei (az első `TO_HOSSZ` betű)."""
+    return {_to(w) for w in re.findall(r"[a-z0-9]{4,}", s)}
+
+
 # ══ 2. ÚTMUTATÓK (kézzel írt, megbízható) ═══════════════════════════════════════════════════════════════════════
 
 def _fejlec(szoveg: str) -> tuple[dict, str]:
@@ -126,8 +155,10 @@ def _fejlec(szoveg: str) -> tuple[dict, str]:
     return meta, resz[1].lstrip("\n")
 
 
-def utmutatok(mappa: Path | None = None) -> dict[str, dict]:
-    """név → {leiras, ut}. Rejtett mappa, szimbolikus link és érvénytelen fejléc kimarad (naplózva)."""
+def utmutatok(mappa: Path | None = None, *, kimaradtak: bool = False) -> dict[str, dict]:
+    """név → {leiras, ut, kulcsszavak}. Rejtett mappa, szimbolikus link és érvénytelen fejléc kimarad (naplózva). A
+    `disable-model-invocation: true` útmutató (pl. a mérés szerint nem javított) a modellnek nem létezik; a kabin
+    (`kimaradtak=True`) azt is látja, a `kimaradt` mezőben az okkal (a fejléc `kimaradt:` mezője)."""
     mappa = mappa or UTMUTATO_MAPPA
     ki: dict[str, dict] = {}
     if not mappa.is_dir():
@@ -140,9 +171,15 @@ def utmutatok(mappa: Path | None = None) -> dict[str, dict]:
         if meta.get("name") != d.name or not meta.get("description"):
             logger.warning("eljaras: az útmutató fejléce hibás, kimarad: %s", d.name)
             continue
-        if str(meta.get("disable-model-invocation", "")).lower() == "true":
+        tiltva = str(meta.get("disable-model-invocation", "")).lower() == "true"
+        if tiltva and not kimaradtak:
             continue
-        ki[d.name] = {"leiras": meta["description"], "ut": f}
+        ki[d.name] = {"leiras": meta["description"], "ut": f,
+                      "kulcsszavak": [k for k in (_ekezet_nelkul(x).strip() for x in
+                                                  str(meta.get("kulcsszavak") or "").split(","))
+                                      if len(k.lstrip("!")) >= 4]}
+        if tiltva:
+            ki[d.name]["kimaradt"] = meta.get("kimaradt") or "kikapcsolva"
     return ki
 
 
@@ -176,6 +213,12 @@ class Eljaras:
     kommandant_szerkesztette: bool = False
     forras: str = ""                    # melyik feladatból született (a feladat szövege, tisztítva, rövidítve)
     regi: list[dict] = field(default_factory=list)   # korábbi verziók: {torzs, leiras, modositva}
+    elavult_ido: float = 0.0            # mikor lett elavult (a heti jelentés megnevezi)
+
+    @classmethod
+    def szotarbol(cls, d: dict) -> "Eljaras":
+        """A tárolt dokumentumból; az ismeretlen mező (egy újabb változat mezője) nem dönti el a betöltést."""
+        return cls(**{k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__})
 
     def sor(self) -> dict:
         return {"nev": self.nev, "leiras": self.leiras}
@@ -192,20 +235,64 @@ class Eljarastar:
         self.atiro = atiro          # opcionális: (nyers törzs) → általánosított törzs; modell is lehet
 
     def _mind(self) -> dict[str, Eljaras]:
-        return {n: Eljaras(**d) for n, d in (self.tar.olvas(self.KULCS) or {}).items()}
+        return {n: Eljaras.szotarbol(d) for n, d in (self.tar.olvas(self.KULCS) or {}).items()}
 
     def _ment(self, mind: dict[str, Eljaras]) -> None:
         self.tar.ir(self.KULCS, {n: asdict(e) for n, e in mind.items()})
 
     # ── olvasás ──
     def katalogus(self) -> str:
-        """A promptba kerülő lista: útmutatók és élő megtanult eljárások, soronként `név: leírás`."""
+        """A teljes lista (az `eljaras lista` eredménye): az útmutatók `név: leírás` sorai, és az élő megtanult
+        eljárások ADATBLOKKBAN (a leírásukat is az ügynök írta, egy weboldal is alakíthatta)."""
         sorok = [f"- {n}: {m['leiras']}" for n, m in utmutatok(self.mappa).items()]
         tanult = [e for e in self._mind().values() if not e.elavult]
         if tanult:
-            sorok.append("Megtanult eljárások (saját feljegyzés):")
-            sorok += [f"- {e.nev}: {e.leiras}" for e in sorted(tanult, key=lambda e: e.nev)]
+            sorok.append(adatkent("\n".join(f"- {e.nev}: {e.leiras}" for e in sorted(tanult, key=lambda e: e.nev)),
+                                  "megtanult eljárások"))
         return "\n".join(sorok)
+
+    def nevek(self) -> list[str]:
+        """Az élő (nem elavult) megtanult eljárások neve."""
+        return sorted(n for n, e in self._mind().items() if not e.elavult)
+
+    def illok(self, szoveg: str, *, n: int = 3) -> list[dict]:
+        """A kérdéshez illő útmutatók és megtanult eljárások, LLM nélkül: `[{nev, fajta, pont}]`, legfeljebb `n`.
+        Útmutató: legalább KÉT `kulcsszavak`-beli tő szókezdetre, vagy egy `!`-lel jelölt (nagyon jellemző) tő — egy
+        hétköznapi szó („megbeszélés”) egymagában nem tölt be útmutatót. Megtanult eljárás: a nevének legalább egy töve
+        ÉS összesen legalább két tő (név + leírás) a kérdésben. A megtanult (konkrétabb) elöl."""
+        s = _ekezet_nelkul(szoveg)
+        if not s.strip():
+            return []
+        kerdes = _tovek(s)
+        ki = []
+        for nev, e in self._mind().items():
+            if e.elavult:
+                continue
+            nevtovek = {_to(r) for r in nev.split("-") if len(r) >= 4}
+            leirastovek = _tovek(_ekezet_nelkul(e.leiras)) - _ALTALANOS
+            nt = len(nevtovek & kerdes)
+            ossz = len((nevtovek | leirastovek) & kerdes)
+            if nt >= 1 and ossz >= 2:
+                ki.append({"nev": nev, "fajta": "tanult", "pont": 2 * nt + ossz})
+        for nev, m in utmutatok(self.mappa).items():
+            hit = [k for k in m.get("kulcsszavak") or [] if re.search(r"(?<![a-z0-9])" + re.escape(k.lstrip("!")), s)]
+            if len(hit) >= 2 or any(k.startswith("!") for k in hit):
+                ki.append({"nev": nev, "fajta": "utmutato", "pont": len(hit)})
+        ki.sort(key=lambda x: (x["fajta"] != "tanult", -x["pont"], x["nev"]))
+        return ki[:n]
+
+    def lista(self) -> list[dict]:
+        """A kabin nézete: minden megtanult eljárás (az elavult is), a törzs nélkül."""
+        return [{"nev": e.nev, "leiras": e.leiras, "hasznalat": e.hasznalat, "hasznalva": e.hasznalva,
+                 "letrehozva": e.letrehozva, "modositva": e.modositva, "elavult": e.elavult,
+                 "elavult_ido": e.elavult_ido, "kudarc_sor": e.kudarc_sor,
+                 "kommandant_szerkesztette": e.kommandant_szerkesztette, "verziok": len(e.regi), "forras": e.forras}
+                for e in sorted(self._mind().values(), key=lambda e: (-(e.hasznalva or e.letrehozva), e.nev))]
+
+    def reszlet(self, nev: str) -> dict | None:
+        """Egy megtanult eljárás a kabinnak: a törzs és a korábbi verziók (a Kommandant nézete — nem a modellé)."""
+        e = self._mind().get(nev)
+        return None if e is None else asdict(e)
 
     def olvas(self, nev: str, fajl: str = "", *, most: float | None = None) -> str:
         """Útmutató (megbízható szövegként) vagy megtanult eljárás (adatként). Az olvasás használatnak számít."""
@@ -220,12 +307,20 @@ class Eljarastar:
         return adatkent(e.torzs, e.forras or e.nev)
 
     # ── írás ──
-    def _ellenoriz(self, nev: str, leiras: str, torzs: str, titkok) -> tuple[str, str]:
+    def elokeszit(self, nev: str, leiras: str, torzs: str, *, titkok=(), kommandant: bool = False) -> tuple[str, str]:
+        """A mentés ELŐZETES ellenőrzése (az ügynök azonnal megtudja, mi a baj): név, foglalt név, a Kommandant zárja,
+        tisztítás, hossz. → a tisztított (leírás, törzs). Az átíró (modell) ezt a tisztított törzset kapja."""
+        regi = self._mind().get(nev)
+        if regi is not None and regi.kommandant_szerkesztette and not kommandant:
+            raise KommandantSzerkesztette("ezt az eljárást a Kommandant szerkesztette: előbb kérdezd meg")
+        return self._ellenoriz(nev, leiras, torzs, titkok, atirva=False)
+
+    def _ellenoriz(self, nev: str, leiras: str, torzs: str, titkok, *, atirva: bool = True) -> tuple[str, str]:
         if not _NEV.match(nev or "") or len(nev) > 60:
             raise EljarasElutasit("a név kisbetűs, kötőjeles legyen (pl. mav-jegy-visszavaltas)")
         if nev in utmutatok(self.mappa):
             raise EljarasElutasit("ez a név egy beépített útmutatóé")
-        if self.atiro is not None:
+        if atirva and self.atiro is not None:
             torzs = self.atiro(tisztit(torzs, titkok=titkok))
         torzs, leiras = tisztit(torzs, titkok=titkok).strip(), tisztit(leiras, titkok=titkok).strip()
         if not torzs or not leiras:
@@ -292,7 +387,7 @@ class Eljarastar:
         return True
 
     # ── visszamérés ──
-    def eredmeny(self, nev: str, siker: bool) -> bool:
+    def eredmeny(self, nev: str, siker: bool, *, most: float | None = None) -> bool:
         """A kör vége: az eljárást követő kör sikerült-e. Igaz, ha ettől lett elavult (a hívó szólhat róla)."""
         mind = self._mind()
         e = mind.get(nev)
@@ -301,8 +396,10 @@ class Eljarastar:
         e.kudarc_sor = 0 if siker else e.kudarc_sor + 1
         lett = (not e.elavult) and e.kudarc_sor >= LEFOKOZ_UTAN
         e.elavult = e.elavult or lett
+        if lett:
+            e.elavult_ido = most or time.time()
         if siker:
-            e.elavult = False
+            e.elavult, e.elavult_ido = False, 0.0
         self._ment(mind)
         return lett
 

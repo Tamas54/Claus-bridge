@@ -686,3 +686,40 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .bg-jelzes { font-size: 12px; min-height: 1em; }
 .bg-sugo { font-size: 12px; }
 @media (max-width: 720px) { .bg-ter { display: none; } .bg-bevitel .gomb-fo { width: 100%; } }
+
+/* ── ELJÁRÁSOK (2026-11-29, Opus-prompt 04). Színt csak tokenből: ami a Kommandant döntésére vár (felfedezett jelölt,
+   elavult eljárás), bíbor (--needs); az elsődleges gomb arany (.gomb-fo). ─────────────────────────────────────────── */
+.ej-var-cim { color: var(--needs); }
+.ej-jeloltek { display: grid; gap: 8px; }
+.ej-jelolt { display: grid; gap: 6px; background: var(--card); border-radius: var(--radius); padding: 10px 12px;
+  box-shadow: inset 3px 0 0 var(--needs), var(--shadow); line-height: 1.45; }
+.ej-jelolt-fej { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ej-jelolt-fej b { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.ej-jelolt .gomb-sor, .ej-urlap .gomb-sor, .ej-vissza { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.ej-vissza { justify-content: flex-start; margin-bottom: 10px; }
+.ej-eszkozsor { display: flex; gap: 4px; flex-wrap: wrap; }
+.ej-sor { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%; padding: 8px 12px; border: 0;
+  border-bottom: 1px solid var(--hair-2); background: transparent; color: var(--ink); font: inherit; text-align: left;
+  cursor: pointer; }
+.ej-sor:last-child { border-bottom: 0; }
+.ej-sor:hover { background: var(--hover); }
+.ej-sor:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ej-sor .szef-nev b { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.ej-sor.elavult { box-shadow: inset 3px 0 0 var(--needs); }
+.ej-sor.kimaradt { color: var(--ink-3); }
+.chip.ej-elavult { background: var(--needs-soft); color: var(--needs); }
+.ej-figyel { background: var(--needs-soft); color: var(--ink); border-left: 3px solid var(--needs); border-radius: var(--radius-sm);
+  padding: 10px 12px; margin: 0 0 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.ej-figyel b { color: var(--needs); }
+.mt-bevezeto .ej-figyel { margin: 8px 0 0; }
+.ej-torzs { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 12px 14px; margin: 0; font: 13px/1.55 var(--font); color: var(--ink); }
+.ej-urlap textarea { min-height: 280px; font: 13px/1.5 var(--mono); }
+.ej-urlap input[readonly] { color: var(--ink-3); }
+.ej-verzio { margin: 6px 0; }
+.ej-verzio summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; padding: 4px 2px; }
+.ej-verzio .ej-torzs { margin-top: 6px; }
+.ej-kimaradt { margin-top: 6px; }
+.ej-kimaradt > summary { cursor: pointer; list-style: none; }
+.ej-kimaradt > summary::before { content: "▸ "; }
+.ej-kimaradt[open] > summary::before { content: "▾ "; }

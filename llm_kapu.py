@@ -1428,11 +1428,12 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
 
 
 async def strukturalt(system: str, szoveg: str, sema, *, szint: str = "olcso", max_tokens: int = 300,
-                      purpose: str = ""):
+                      purpose: str = "", effort: str | None = None):
     """`(pydantic-objektum | None, error | None)`. Rövid osztályozó hívás sémára kötött kimenettel.
 
     Az olcsó szinten (Haiku 5.5, effort `low`) a gondolkodást kikapcsoljuk — ott ez engedett, és egy osztályozáshoz
-    nem kell: így a válasz pár tucat token."""
+    nem kell: így a válasz pár tucat token. `effort`: a szint alapja helyett (11-29, 04: a mérés Opus-bírája
+    `medium`-mal — a szint modellje marad, csak a gondolkodás mélysége más)."""
     if not elerheto():
         return None, {"code": "nincs_kulcs", "message": "nincs ANTHROPIC_API_KEY"}
     if keret_kimerult():
@@ -1440,7 +1441,7 @@ async def strukturalt(system: str, szoveg: str, sema, *, szint: str = "olcso", m
     cfg = SZINTEK[szint]
     kw = {"model": cfg["modell"], "max_tokens": max_tokens, "system": system,
           "messages": [{"role": "user", "content": szoveg}],
-          "output_config": {"effort": cfg["effort"]}, "output_format": sema}
+          "output_config": {"effort": effort or cfg["effort"]}, "output_format": sema}
     if szint == "olcso":
         kw["thinking"] = {"type": "disabled"}
     try:

@@ -202,6 +202,10 @@ class Munkamenet:
             if t and t not in self._titkok:
                 self._titkok.append(t)
 
+    def titkok(self) -> list[str]:
+        """A munkamenet titkai (másolat) — a megtanult eljárás maszkolásához (eljaras_bekotes.kor_titkai)."""
+        return list(self._titkok)
+
     def maszk(self, szoveg) -> str:
         return szef.maszkol(str(szoveg if szoveg is not None else ""), self._titkok)
 
