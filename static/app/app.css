@@ -806,3 +806,51 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
   border-radius: var(--radius-sm); padding: 8px 10px; }
 .sz-helyi.kerdes b { color: var(--needs); }
 .urlap-mezo[hidden] { display: none; }
+
+/* ── ELŐKÉSZÍTÉS (2026-11-29, Opus-prompt 08/A). Színt csak tokenből: ami a Kommandant döntésére vár (a még meg nem
+   nyitott ügy, a munkapadon váró javaslat, a várakozó értesítés, a csendes órák kérdése), bíbor (--needs); az
+   elsődleges gomb — „Megnyitom” — arany (.gomb-fo, --accent). Az árnyékfutás jelzése a „dolgozik” színe (--working). ── */
+.ek-lista { display: grid; gap: 10px; }
+.ek-ugy { display: grid; gap: 8px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 12px 14px; line-height: 1.45; min-width: 0; }
+.ek-ugy.var { box-shadow: inset 3px 0 0 var(--needs), var(--shadow); }
+.ek-ugy.lezarva, .ek-ugy.elvetve { color: var(--ink-2); box-shadow: inset 3px 0 0 var(--hair), var(--shadow); }
+.ek-fej { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.ek-szam { font: 600 12px/1.4 var(--mono); color: var(--ink-3); }
+.ek-ugy.var .ek-szam { color: var(--needs); }
+.ek-ido { margin-left: auto; font-size: 12px; }
+.ek-megall { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.ek-ugy.lezarva .ek-megall, .ek-ugy.elvetve .ek-megall { color: var(--ink-2); }
+.ek-biz { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.ek-biz a.chip { text-decoration: none; color: var(--link); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.ek-biz a.chip:hover { background: var(--hover); }
+.chip.ek-hatarido { background: var(--card-2); color: var(--ink); font-weight: 600; }
+.chip.ek-surgos { background: var(--needs-soft); color: var(--needs); font-weight: 600; }
+.chip.ek-hiba { background: var(--needs-soft); color: var(--needs); }
+.ek-teendo { font-size: 12.5px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--card-2);
+  border-left: 3px solid var(--hair); overflow-wrap: anywhere; line-height: 1.5; }
+.ek-teendo.var { background: var(--needs-soft); border-left-color: var(--needs); }
+.ek-teendo.var b { color: var(--needs); }
+.ek-ert { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.ek-ert.var { color: var(--needs); }
+.ek-tervezet > summary { cursor: pointer; list-style: none; color: var(--ink-2); font-size: 12.5px; padding: 2px 0; }
+.ek-tervezet > summary::before { content: "▸ "; color: var(--ink-3); }
+.ek-tervezet[open] > summary::before { content: "▾ "; }
+.ek-md { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-2); color: var(--ink); border-radius: var(--radius-sm);
+  padding: 10px 12px; margin-top: 6px; font-size: 13.5px; line-height: 1.55; }
+.ek-md .cim { font-weight: 650; }        /* inline: a pre-wrap a sortörést már adja, a blokk kétszer törne */
+.ek-ugy .gomb-sor { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.ek-sav { background: var(--working-soft); color: var(--ink); border-left: 3px solid var(--working); border-radius: var(--radius-sm);
+  padding: 10px 12px; margin: 0 0 14px; line-height: 1.5; }
+.ek-sav b { color: var(--working); }
+.ek-csendes { margin: 0 0 12px; }
+.ek-meres { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.ek-stat { background: var(--card); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 8px 10px; min-width: 0; }
+.ek-stat b { display: block; font: 650 18px/1.2 var(--font); color: var(--ink); }
+.ek-stat span { font-size: 11.5px; color: var(--ink-3); }
+.ek-stat.var b { color: var(--needs); }
+.ek-forrasok { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+.ek-zart { margin-top: 14px; }
+.ek-zart > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 4px 2px; }
+.ek-zart .ek-lista { margin-top: 8px; }

@@ -54,6 +54,11 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      felvétele (a token és az URL csak titkosítva a tárba), eszköz olvasónak jelölése, eszközlista frissítése,
      leválasztás. A Kommandant keze: a Bridge a beszélgetésben csak linket ad ide (`/app/?nezet=szolgaltatasok`).
 
+  12. ELŐKÉSZÍTÉS (2026-11-29, Opus-prompt 08/A, elokeszites.py): a bal sáv „Előkészítés” lapja — az ügyek (a kész
+     tervezet, a bizonyíték linkjei, határidő, állapot, a teendő a kapu ítéletével), a mód, a keret, a csendes órák, a
+     mérés. Gombok: „Megnyitom” (arany), „Halaszd”, „Nem kell”, „Kevesebb ilyet”, „Kész”. A döntésre váró (nyitott,
+     még meg nem nyitott) ügy bíbor számláló. Az értesítés linkje ide visz (`/app/?nezet=elokeszites&ugy=<id>`).
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1418,6 +1423,8 @@ async def api_allapot(request: Request):
         "gep": await _gyorstar("gep_jelzes", _gep_jelzes_fv, {"ma": 0, "hibas": 0}),
         # 11-29 (Opus-prompt 07/C): a felvett szolgáltatások száma és a hibásak (a bal sáv számlálója)
         "szolgaltatasok": await _gyorstar("mcp_jelzes", _mcp_jelzes_fv, {"db": 0, "hibas": 0}),
+        # 11-29 (Opus-prompt 08/A): a döntésre váró előkészített ügyek (bíbor számláló a bal sávban)
+        "elokeszites": await _gyorstar("elokeszites_jelzes", _elokeszites_jelzes_fv, {"var": 0, "nyitott": 0}),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1853,6 +1860,29 @@ async def api_adat(request: Request):
     return JSONResponse(await asyncio.to_thread(adat_bekotes.kabin_allapot))
 
 
+# ── ELŐKÉSZÍTÉS (2026-11-29, Opus-prompt 08/A, elokeszites.py) ────────────────────────────────────────────────
+# Az ügyek a kabinban gyűlnek; a Kommandant itt dönt róluk (a döntés a nyomba is megy: megnyitás +1, elvetés −1).
+
+def _elokeszites_jelzes_fv():
+    import elokeszites
+    return elokeszites.kabin_jelzes()
+
+
+@_vedett
+async def api_elokeszites(request: Request):
+    import elokeszites
+    return JSONResponse(await asyncio.to_thread(elokeszites.kabin_allapot))
+
+
+@_vedett
+async def api_elokeszites_dont(request: Request):
+    import elokeszites
+    b = await _torzs(request)
+    out = await asyncio.to_thread(elokeszites.dont, b.get("id") or "", str(b.get("muvelet") or ""))
+    _GYORS.pop("elokeszites_jelzes", None)
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
 # ── A GÉP (2026-11-29, Opus-prompt 07/B, homokozo_bekotes.py) ─────────────────────────────────────────────────
 # A Bridge saját homokozójának parancsnaplója feladatonként (kör szerint): parancs, kilépési kód, kimenet, be/ki fájl.
 # A kimeneti fájl a meglévő /api/uploads/<id>/download úton jön le (belépve).
@@ -1990,6 +2020,8 @@ async def api_adat_visszahivas(request: Request):
 
 
 API_UTAK = [
+    ("/api/ui/elokeszites", ["GET"], api_elokeszites),
+    ("/api/ui/elokeszites/dont", ["POST"], api_elokeszites_dont),
     ("/api/ui/mcp", ["GET"], api_mcp),
     ("/api/ui/mcp/felvesz", ["POST"], api_mcp_felvesz),
     ("/api/ui/mcp/olvaso", ["POST"], api_mcp_olvaso),

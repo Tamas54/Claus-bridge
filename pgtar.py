@@ -62,13 +62,19 @@ def kapcsolat(cel_dsn: str = ""):
 
 
 def sema(k, nev: str, ddl: str) -> None:
-    """A `ddl` folyamatonként és adatbázisonként egyszer fut. A DDL idempotens legyen (IF NOT EXISTS)."""
+    """A `ddl` folyamatonként és adatbázisonként egyszer fut. A DDL idempotens legyen (IF NOT EXISTS), és a hívó
+    tranzakciójának ELEJÉN fusson (minden hívó így teszi).
+
+    11-29 (08/A, mérve az eldobható PG-n): a DDL azonnal véglegesítődik, és csak UTÁNA kerül a „kész” készletbe. Előtte
+    a jel a véglegesítés előtt állt be: egy második szál első használata kihagyta a DDL-t, és a még nem látható táblába
+    futott (`UndefinedTable`)."""
     kulcs = (k.info.dsn, nev)
     if kulcs in _SEMA_KESZ:
         return
     with _ZAR:
         if kulcs not in _SEMA_KESZ:
             k.execute(ddl)
+            k.commit()
             _SEMA_KESZ.add(kulcs)
 
 

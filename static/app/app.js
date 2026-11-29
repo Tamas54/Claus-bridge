@@ -91,11 +91,12 @@ const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
 const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
   : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'bongeszo' ? 'bg'
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp'
-      : n.tipus === 'szolgaltatasok' ? 'sz' : 'p');
+      : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
-// GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek
-const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok'];
+// GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek;
+// ELŐKÉSZÍTÉS (08/A): a napközben előre elkészített ügyek
+const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -424,7 +425,16 @@ function balRajzol() {
     onclick: () => nezetValt({ tipus: 'gep' }),
   }, el('span', { class: 'jel' }, '▸'), el('span', {}, 'Gép — parancsnapló'),
   gp.ma ? el('span', { class: 'halk', title: `ma ${gp.ma} futás${gp.hibas ? `, ${gp.hibas} hibával` : ''}` }, String(gp.ma)) : null);
-  const elemek = [mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
+  // ELŐKÉSZÍTÉS (11-29, Opus-prompt 08/A): amit napközben előre megcsináltam; a még meg nem nyitott ügy bíbor számlálóval
+  const ek = a.elokeszites || {};
+  const ekSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'elokeszites' ? ' aktiv' : ''}`,
+    title: 'Amit napközben előre megcsináltam a leveleidből, a naptáradból és a feladataidból — kifelé semmit nem tettem',
+    onclick: () => nezetValt({ tipus: 'elokeszites' }),
+  }, el('span', { class: 'jel' }, '✎'), el('span', {}, 'Előkészítés'),
+  ek.var ? el('span', { class: 'szamlalo sarga', title: `${ek.var} előkészített ügy vár rád` }, ek.var)
+    : ek.nyitott ? el('span', { class: 'halk' }, String(ek.nyitott)) : null);
+  const elemek = [ekSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -675,6 +685,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'adat') {
     ki = 'postalada'; cim = 'Adatforrások';
     al = 'a saját külső szolgáltatásaid a Bridge keresőjében · a belépés titkosítva, a szinkron 30 percenként';
+  } else if (n.tipus === 'elokeszites') {
+    ki = 'postalada'; cim = 'Előkészítés';
+    al = 'amit napközben, változásra előre megcsináltam · kifelé semmit nem teszek: ami küldést kívánna, javaslat lesz';
   } else if (n.tipus === 'mittettem') {
     ki = 'postalada'; cim = 'Mit tettem';
     al = `a kifelé ható lépéseim, és amiért megtettem · bizalmi kapu: ${S.adat?.bizalom?.mod_nev || '…'}`;
@@ -686,6 +699,7 @@ function fejlecRajzol() {
       : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓')
           : n.tipus === 'eljarasok' ? el('span', { class: 'avatar semleges' }, '§')
           : n.tipus === 'adat' ? el('span', { class: 'avatar semleges' }, '⇄')
+          : n.tipus === 'elokeszites' ? el('span', { class: 'avatar semleges' }, '✎')
           : n.tipus === 'szolgaltatasok' ? el('span', { class: 'avatar semleges' }, '⊕')
           : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
@@ -996,6 +1010,13 @@ async function tortenetBetolt({ csendes = false } = {}) {
     adatRajzol(m);
     return;
   }
+  if (n.tipus === 'elokeszites') {
+    const m = await api('/api/ui/elokeszites');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    elokeszitesRajzol(m, n.id);
+    return;
+  }
   if (n.tipus === 'szolgaltatasok') {
     const m = await api('/api/ui/mcp');
     if (nezetKulcs() !== kulcs) return;
@@ -1093,6 +1114,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'szolgaltatasok') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
       'Clausnak szóban mondd: „kösd be a Linear-t” — linket ad ide. Az URL-t és a tokent csak itt írd be, a csetbe ne.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'elokeszites') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban is mondhatod: „#E12 halaszd holnapig”, „#E12 nem kell”, „kevesebb ilyet #E12”, „mutasd az #E12-t”.'));
     S.ref.input = null;
     return;
   }
@@ -1900,6 +1927,11 @@ function nezetParam() {
   if (!v) return;
   if (v === 'adat') ir('kabin.nezet', { tipus: 'adat' });
   if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
+  // 11-29 (08/A): az előkészítés értesítésének linkje (`?nezet=elokeszites&ugy=12`) — az ügy nyitva, a lap tetején
+  if (v === 'elokeszites') {
+    const ugy = (new URLSearchParams(location.search).get('ugy') || '').replace(/\D/g, '').slice(0, 8);
+    ir('kabin.nezet', ugy ? { tipus: 'elokeszites', id: ugy } : { tipus: 'elokeszites' });
+  }
   // 11-29 (07/C): „kösd be az X-et” → a Bridge linkje ide visz; a név csak a megjelenő név mezőjébe (URL soha)
   if (v === 'szolgaltatasok') {
     ir('kabin.nezet', { tipus: 'szolgaltatasok' });
@@ -2410,6 +2442,118 @@ function adForras(f) {
       hiany.map((h) => el('li', {}, el('b', {}, h.mi), ' — ', h.teendo))) : null,
     megj.length ? el('div', { class: 'halk' }, megj.map((h) => h.teendo).join(' ')) : null,
     urlap, gombok.childElementCount ? gombok : null);
+}
+
+// ── ELŐKÉSZÍTÉS (2026-11-29, Opus-prompt 08/A) ────────────────
+// A Bridge napközbeni előkészítése (elokeszites.py): változásra fut, és ahol nyitott teendőt talál, annak a kész munkája
+// itt gyűlik — tervezet, bizonyíték (linkkel), határidő, állapot; ha kifelé hatna, a teendő a bizalmi kapu ítéletével
+// (magától semmi nem fut le). Ami a Kommandant döntésére vár (a még meg nem nyitott ügy, a munkapadon váró javaslat, a
+// csendes órák kérdése), bíbor (--needs); az elsődleges gomb — „Megnyitom” — arany (.gomb-fo, --accent).
+const EK_DONTES = { kerdez: 'kérdezne tőled', fut: 'futna (állandó utasítás fedi)', elutasit: 'elutasítaná', biro: 'a bíró döntené' };
+const ekIdo = (iso) => (iso ? new Date(ms(iso)).toLocaleString('hu-HU', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+function elokeszitesRajzol(m, kertId) {
+  const lap = el('div', { class: 'mt-lap ek-lap' });
+  const k = m.keret || {};
+  const cs = m.csendes || {};
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'Amit napközben előre megcsináltam. '),
+    'Ha a leveleidben, a naptáradban, a saját adatforrásaidban vagy a feladataidban valami változik, megnézem, van-e belőle teendőd — és ha van, a kész munka itt vár. Kifelé semmit nem teszek: ami küldést kívánna, abból javaslat lesz.',
+    el('div', { class: 'halk' }, `mód: ${m.mod_nev} · e hónap $${(k.usd || 0).toFixed(2)} / $${(k.keret || 5).toFixed(0)}`
+      + (k.foglalt ? ` (+$${k.foglalt.toFixed(2)} folyamatban)` : '') + ` · függőben: ${m.fuggo || 0} tétel · bizalmi kapu: ${m.bizalom_nev || m.bizalom}`)));
+  if (m.mod === 'arnyek') {
+    lap.append(el('div', { class: 'ek-sav' }, el('b', {}, 'Árnyékfutás. '),
+      'Értesítést nem küldök: az ügyek itt gyűlnek, és mindegyiken látod, mit küldtem volna. Egy hét után te döntesz az élesítésről (ELOKESZITES=el).'));
+  }
+  if (!cs.beallitva) {
+    lap.append(el('div', { class: 'szef-zarva' }, el('b', {}, 'A csendes óráid még nincsenek megadva — a te döntésed. '),
+      'Amíg nincsenek, éles módban sem küldök értesítést; a kabinban minden ugyanígy vár. Megadása: ELOKESZITES_CSENDES=ÓÓ:PP-ÓÓ:PP.'));
+  } else {
+    lap.append(el('div', { class: 'halk ek-csendes' }, `csendes órák: ${cs.ertek}${cs.most ? ' · most csend van: az értesítés és az új felmérés vár' : ''}`));
+  }
+  lap.append(ekMeres(m.meres || {}));
+  lap.append(el('div', { class: 'ek-forrasok' }, (m.forrasok || []).map((f) => el('span', {
+    class: `chip${f.hiba && !f.nincs ? ' ek-hiba' : ''}`, title: f.hiba || `${f.periodus_perc} percenként nézem, modell nélkül`,
+  }, `${f.cim}: ${f.nincs ? 'nincs bekötve' : f.hiba ? 'hiba' : f.utolso_siker ? `nézve ${relativ(f.utolso_siker)}` : 'első nézésre vár'}`))));
+  const ugyek = m.ugyek || [];
+  const elo = ugyek.filter((u) => u.allapot === 'nyitott' || u.allapot === 'halasztva');
+  const zart = ugyek.filter((u) => u.allapot === 'lezarva' || u.allapot === 'elvetve');
+  if (!elo.length) lap.append(el('div', { class: 'ures' }, 'Most nincs nyitott előkészített ügy. Ha egy levélből, eseményből vagy feladatból teendőd lesz, itt találod a kész munkát.'));
+  lap.append(el('div', { class: 'ek-lista' }, elo.map((u) => ekUgy(u, String(u.id) === String(kertId || '')))));
+  if (zart.length) {
+    lap.append(el('details', { class: 'ek-zart', open: zart.some((u) => String(u.id) === String(kertId || '')) || null },
+      el('summary', {}, `Lezárt és elvetett (${zart.length})`),
+      el('div', { class: 'ek-lista' }, zart.map((u) => ekUgy(u, String(u.id) === String(kertId || ''))))));
+  }
+  S.ref.atirat.replaceChildren(lap);
+  if (kertId) lap.querySelector(`[data-ugy="${CSS.escape(String(kertId))}"]`)?.scrollIntoView({ block: 'start' });
+}
+function ekMeres(me) {
+  const stat = (ertek, cimke, var_ = false) => el('div', { class: `ek-stat${var_ ? ' var' : ''}` }, el('b', {}, String(ertek)), el('span', {}, cimke));
+  return el('div', {},
+    el('div', { class: 'ek-meres' },
+      stat(me.keszult || 0, `ügy készült (${me.nap || 14} nap)`), stat(me.megnyitott || 0, 'megnyitottad'),
+      stat(me.elvetett || 0, 'nem kellett', me.javitando), stat(`${Math.round((me.elvetesi_arany || 0) * 100)}%`, 'elvetési arány', me.javitando),
+      stat(`$${(me.usd || 0).toFixed(2)}`, `${me.hivasok || 0} modellhívás`), stat(me.utolso_ora_hivasok || 0, 'hívás az elmúlt órában')),
+    me.javitando ? el('div', { class: 'ej-figyel' }, el('b', {}, 'Javítandó: '),
+      'két hét után az előkészítések több mint fele nem kellett. A szűrőt és a megfigyelő promptját javítom; az új változat csak a tanuló kapujának igenjével marad.') : null,
+    me.valtozas ? el('div', { class: 'halk' }, `A promptváltás ítélete (${me.valtozas.cel}): ${me.valtozas.ok ? 'marad' : 'nem marad'} — ${me.valtozas.indok}`) : null);
+}
+function ekUgy(u, nyitva) {
+  const terv = el('details', { class: 'ek-tervezet', open: nyitva || null }, el('summary', {}, 'A kész munka'),
+    el('div', { class: 'ek-md', html: md(u.tervezet || '') }));
+  const kartya = el('section', { class: `ek-ugy ${u.allapot}${u.var_dontesre ? ' var' : ''}`, 'data-ugy': String(u.id) });
+  const gombok = el('div', { class: 'gomb-sor' });
+  if (u.allapot === 'nyitott' || u.allapot === 'halasztva') {
+    gombok.append(
+      el('button', { class: 'gomb gomb-fo', type: 'button', title: 'A kész munka itt nyílik meg', onclick: (ev) => {
+        terv.open = true;
+        terv.scrollIntoView({ block: 'nearest' });
+        if (!u.megnyitva) { u.megnyitva = true; kartya.classList.remove('var'); ekKuld(u.id, 'megnyit', ev.currentTarget, { csendes: true }); }
+      } }, 'Megnyitom'),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Holnap újra elém kerül', onclick: (ev) => ekKuld(u.id, 'halaszt', ev.currentTarget) }, 'Halaszd'),
+      el('button', { class: 'gomb gomb-kicsi gomb-vesz', type: 'button', title: 'Lezárom; csak valóban új fejleményre hozom vissza', onclick: (ev) => ekKuld(u.id, 'elvet', ev.currentTarget) }, 'Nem kell'),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Ebből a fajtából kevesebbet készítek elő (az ügy nyitva marad)', onclick: (ev) => ekKuld(u.id, 'kevesebb', ev.currentTarget) }, 'Kevesebb ilyet'),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Elintézted: lezárom', onclick: (ev) => ekKuld(u.id, 'lezar', ev.currentTarget) }, 'Kész'));
+  } else {
+    gombok.append(el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: (ev) => ekKuld(u.id, 'ujranyit', ev.currentTarget) }, 'Újranyitom'));
+  }
+  const t = u.teendo;
+  const teendo = t ? el('div', { class: `ek-teendo${t.draft_id ? ' var' : ''}` },
+    el('b', {}, `Teendő: ${t.muvelet_nev}${t.cimzett ? ` → ${t.cimzett}` : ''}. `),
+    t.miert ? `${t.miert} ` : '',
+    t.draft_id ? el('span', {}, `Javaslat a munkapadon (#${t.draft_id}): ott döntesz, magától nem fut le.`)
+      : t.dontes ? el('span', { class: 'halk' }, `${t.arnyek ? 'A bizalmi kapu árnyékban ' : 'A bizalmi kapu '}${EK_DONTES[t.dontes] || t.dontes}${t.indok ? ` — ${t.indok}` : ''}. Nem futott le.`)
+        : el('span', { class: 'halk' }, 'Még a kapu előtt. Nem futott le.'),
+    t.hiba ? el('span', { class: 'halk' }, ` ${t.hiba}`) : null) : null;
+  const e = u.ertesites || {};
+  // a DOM `append` a null-t „null” szövegként írná ki: a hiányzó részek kimaradnak
+  kartya.append(...[
+    el('div', { class: 'ek-fej' }, el('span', { class: 'ek-szam' }, `#E${u.id}`), el('b', {}, u.cim),
+      el('span', { class: 'chip' }, u.fajta_nev), u.surgos ? el('span', { class: 'chip ek-surgos' }, 'sürgős') : null,
+      u.hatarido ? el('span', { class: 'chip ek-hatarido', title: 'a forrás szerinti határidő' }, `határidő: ${ekIdo(u.hatarido)}`) : null,
+      u.allapot !== 'nyitott' ? el('span', { class: 'chip' }, u.allapot === 'halasztva' && u.halasztva_ig ? `halasztva ${ekIdo(u.halasztva_ig)}-ig` : u.allapot_nev) : null,
+      el('span', { class: 'halk ek-ido' }, relativ(u.frissitve))),
+    el('div', { class: 'ek-megall' }, u.megallapitas),
+    (u.bizonyitek || []).length ? el('div', { class: 'ek-biz' }, el('span', { class: 'halk' }, 'Bizonyíték:'),
+      u.bizonyitek.map((b) => (b.link
+        ? el('a', { class: 'chip', href: b.link, target: '_blank', rel: 'noopener noreferrer', title: `${b.forras_nev}: megnyitás` }, `${b.forras_nev} · ${b.cim || b.id}`)
+        : el('span', { class: 'chip' }, `${b.forras_nev} · ${b.cim || b.id}`)))) : null,
+    teendo,
+    el('div', { class: `ek-ert${e.allapot === 'var' || e.allapot === 'bizonytalan' ? ' var' : ''}`, title: e.elonezet || '' },
+      e.szoveg || '', e.ido ? ` · ${relativ(e.ido)}` : ''),
+    terv, gombok].filter(Boolean));
+  return kartya;
+}
+async function ekKuld(id, muvelet, gomb, { csendes = false } = {}) {
+  if (gomb) gomb.disabled = true;
+  try {
+    const j = await api('/api/ui/elokeszites/dont', { method: 'POST', body: { id, muvelet } });
+    if (!csendes) {
+      ertesit(j?.uzenet || 'Rendben.');
+      tortenetBetolt().catch(hibaKezel);
+    }
+    frissit({}).catch(() => {});
+  } catch (e) { hibaKezel(e); } finally { if (gomb) gomb.disabled = false; }
 }
 
 // ── GÉP — PARANCSNAPLÓ (2026-11-29, Opus-prompt 07/B) ────────
