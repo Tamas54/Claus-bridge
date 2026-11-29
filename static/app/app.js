@@ -1494,21 +1494,28 @@ function feladatReszletek(j, nyitott, vazlat) {
     nodes.push(el('div', { class: 'feladat-kapcs' }, 'Ez a hozzászólásod folytatása ennek: ',
       el('button', { class: 'link-gomb', onclick: () => feladatNyit(j.elozmeny_feladat.id) }, `← #${j.elozmeny_feladat.id} ${j.elozmeny_feladat.cim}`)));
   }
+  // 11-29, a Kommandant: „nekem ott kéne ahol meg akarom nézni kattintásra … a dokumentumot azóta is keresem”:
+  // az eredmény ITT olvasható (lent, legfelül), a letöltés csak másolat — beszédes fájlnévvel, és megmondja, hova került
+  const fajlnev = `bridge-feladat-${j.id}-${String(j.cim || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`;
+  const letoltve = (nev) => () => ertesit(`Letöltve: ${nev} — a böngésző Letöltések mappájában találod (Ctrl+J megnyitja a listát).`);
   const gombok = el('div', { class: 'kartya-gombok feladat-gombok' });
-  if (j.export) gombok.append(el('a', { class: 'gomb gomb-fo gomb-kicsi', href: j.export, download: '' }, 'Word (DOCX) letöltése'));
-  for (const f of j.fajlok || []) gombok.append(el('a', { class: 'gomb gomb-kicsi', href: f.url, download: '' }, `${f.nev} · ${String(f.formatum).toUpperCase()}`));
-  if (gombok.childNodes.length) nodes.push(gombok);
+  if (j.export) gombok.append(el('a', { class: 'gomb gomb-kicsi', href: j.export, download: `${fajlnev}.docx`, onclick: letoltve(`${fajlnev}.docx`) }, 'Másolat Wordben (letöltés)'));
+  for (const f of j.fajlok || []) {
+    const nev = `${fajlnev}.${String(f.formatum).toLowerCase()}`;
+    gombok.append(el('a', { class: 'gomb gomb-kicsi', href: f.url, download: nev, onclick: letoltve(nev) }, `${f.nev} · ${String(f.formatum).toUpperCase()} (letöltés)`));
+  }
   if (j.hozzaszolas) nodes.push(resz('A hozzászólásod', el('div', { class: 'feladat-szoveg feladat-hozzaszolas' }, j.hozzaszolas)));
+  const sz = j.szintezis;
+  nodes.push(resz(sz ? 'Az eredmény' : 'Összefoglaló', sz
+    ? [el('div', { class: 'feladat-meta' }, sz.modell ? el('span', { class: 'modell', title: 'a szintézist író modell' }, sz.modell) : el('span', {}, sz.szerep || ''),
+      sz.hibakod ? allapotChip(sz.hibakod, 'hiba') : null, el('span', {}, oraPerc(sz.ido))),
+    el('div', { class: 'feladat-szoveg eredmeny-lap', html: md(sz.szoveg || '') })]
+    : el('div', { class: 'ures' }, j.fajta === 'fut' ? 'Még készül — ha kész, itt lesz (az ablak magától frissül).' : 'Nem készült összefoglaló.')));
+  if (gombok.childNodes.length) nodes.push(gombok);
   nodes.push(resz('A feladat', el('div', { class: 'feladat-szoveg', html: md(j.leiras || '(nincs leírás)') }),
     j.kontextus ? el('details', { class: 'feladat-kontextus', 'data-kulcs': 'kontextus', open: nyit('kontextus', false) },
       el('summary', {}, `Amit kontextusként kaptak (${j.kontextus.length.toLocaleString('hu-HU')} karakter)`),
       el('div', { class: 'feladat-szoveg' }, j.kontextus)) : null));
-  const sz = j.szintezis;
-  nodes.push(resz('Összefoglaló', sz
-    ? [el('div', { class: 'feladat-meta' }, sz.modell ? el('span', { class: 'modell', title: 'a szintézist író modell' }, sz.modell) : el('span', {}, sz.szerep || ''),
-      sz.hibakod ? allapotChip(sz.hibakod, 'hiba') : null, el('span', {}, oraPerc(sz.ido))),
-    el('div', { class: 'feladat-szoveg', html: md(sz.szoveg || '') })]
-    : el('div', { class: 'ures' }, j.fajta === 'fut' ? 'Még készül — ha kész, itt lesz (az ablak magától frissül).' : 'Nem készült összefoglaló.')));
   const valaszok = (j.valaszok || []).map((v, i) => {
     const kulcs = `v:${v.ugynok}:${i}`;
     return el('details', { class: 'feladat-valasz', 'data-kulcs': kulcs, open: nyit(kulcs, !sz) },
