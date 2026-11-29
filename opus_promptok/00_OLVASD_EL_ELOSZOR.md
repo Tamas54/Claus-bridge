@@ -61,6 +61,9 @@ A szám a sorrend. Egy munkamenet egy promptot visz végig.
 - **A minőségből nem adunk le.** A tanuló alapból `arnyek` módban fut; az élesítés a Kommandant döntése a jelentés alapján.
 - **Egy feladat = egy ügynök.** Ne indíts párhuzamos alügynököket ugyanarra; a gépen egyszerre 1–2 nehéz folyamat.
 - **Hiba esetén javíts, ne csak jelents:** ok → javítás → teszt. Minden valós hibából regressziós teszt lesz.
+- **Kabin-felület: a „solidus” skin szerint** (`feat/kabin-skin` ág, `static/app/app.css` fejléce). Színt csak
+  tokenből (`var(--…)`) használj, hogy a világos és a sötét téma is működjön; ami a Kommandant döntésére vár, bíbor
+  (`--needs`), az elsődleges gomb arany (`--accent`). Új lapot előbb helyi előnézetben nézz meg mindkét témában.
 - **A Kommandant felé magyarul, röviden, kijelentő módban.** Kódban a meglévő magyar névadást kövesd.
 
 ## Tesztelés
