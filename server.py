@@ -86,6 +86,8 @@ import piac_elteres
 # FELADAT-ÜGYNÖKÖK (2026-11-23): névvel ellátott, a Kommandant által indított munkások (receptként, Claude-on)
 import feladat_ugynok
 import cimzett
+# LEUTNANT (2026-11-30): a Kommandant hadnagya — állandó ügynök a Feldwebel gépezetével, csak Claude (Sonnet)
+import leutnant
 import twitter_poszt
 # OPERATION HOG a Bridge-ből (2026-11-23): X-poszt → Echolot hog_prepare → Sonnet ír → a Kommandant jóváhagyja → oldal + tweet
 import hog
@@ -1923,6 +1925,11 @@ async def api_messages(request):
             mentioned = [a for a in ("kimi", "deepseek", "glm5") if f"@{a}" in msg_text]
             if mentioned:
                 _trigger_agent_replies(msg_id, body["sender"], body["message"], mentioned)
+        # LEUTNANT (11-30): az @leutnant említésre a Leutnant válaszol (Claude, háttérkörben, a küldőnek). A futár
+        # válasza (idegen szöveg is lehet benne) és a Leutnant saját sora nem indítja.
+        if (FELDWEBEL_ENABLED and f"@{leutnant.KULCS}" in str(body.get("message", "")).lower()
+                and body.get("sender") not in (futar_kliens.FELADO, leutnant.KULCS)):
+            _trigger_agent_replies(msg_id, body["sender"], body["message"], [leutnant.KULCS])
 
         return JSONResponse({"status": "sent", "message_id": msg_id})
     else:
@@ -1955,9 +1962,34 @@ def _trigger_agent_replies(original_msg_id: int, sender: str, message: str, agen
     (`modell=`). Eddig közvetlen SiliconFlow-POST volt, státusz nélkül: a 402-es hibatörzsből „(nincs válasz)” lett."""
 
     async def _reply(agent_id):
+        if agent_id == leutnant.KULCS:
+            # LEUTNANT (11-30): a háttérköre maga nyit nyomot (`leutnant/mention`, csak Claude); a Pyramid-tárba nem ír
+            await _leutnant_valasz()
+            return
         # A NYOM (01): minden megszólított ügynök válasza egy kör (a `gather` feladatai külön kontextusban futnak).
         with nyom.kor(f"mention/{agent_id}", message, beszelgetes=f"uzenet:{original_msg_id}") as _gy:
             await _reply_kor(agent_id, _gy)
+
+    async def _leutnant_valasz():
+        try:
+            e = await leutnant.feladat(f"{sender} üzenete:\n\n{leutnant.tiszta_szoveg(message)}", forras="mention",
+                                       beszelgetes=f"uzenet:{original_msg_id}", kerdes=message)
+            content = (f"(nincs válasz — {e.hiba})" if e.hiba else leutnant.szoveg_jegyzetekkel(e))
+            conn = get_db()
+            try:
+                conn.execute(
+                    "INSERT INTO messages (timestamp, sender, recipient, subject, message, priority, thread_id, reply_to) "
+                    "VALUES (?, ?, ?, ?, ?, 'normal', ?, ?)",
+                    (now(), leutnant.KULCS, sender, f"Re: @{leutnant.KULCS} válasz"
+                     + (f" · modell={e.modell}" if e.modell and not e.hiba else "")
+                     + (" · eszközök=" + ",".join(dict.fromkeys(e.eszkozok)) if e.eszkozok else ""),
+                     content, original_msg_id, original_msg_id))
+                conn.commit()
+            finally:
+                conn.close()
+            logger.info("Leutnant replied to message #%d (%s)", original_msg_id, "hiba" if e.hiba else "kész")
+        except Exception as e:  # noqa: BLE001
+            logger.error("Leutnant mention-reply failed: %s", e)
 
     async def _reply_kor(agent_id, _gy):
         try:
@@ -3477,6 +3509,8 @@ async def ai_query(model: str, prompt: str, system_prompt: str = "", temperature
             or 'kimi3' (moonshotai/Kimi-K3 — NEHÉZ feladatokra, feladat-súly
             szerint váltva a 'kimi'-vel; DRÁGA: $15/M output, mandatory
             thinking — csak ha a mély reasoning tényleg kell)
+            or 'leutnant' (11-30: a Kommandant hadnagya, Claude Sonnet a Feldwebel eszközeivel — tudásbázist,
+            levelet, naptárt is kaphat; csak Claude, SiliconFlow-ra soha)
             or full model ID
         prompt: The user message / question
         system_prompt: Optional system instruction (default: Claus sub-agent)
@@ -3538,6 +3572,14 @@ async def ai_query(model: str, prompt: str, system_prompt: str = "", temperature
     denied = _enforce(caller, "ai_query")
     if denied:
         return denied
+    if model in llm_kapu.CSAK_CLAUDE_UGYNOKOK:
+        # LEUTNANT (11-30): `ai_query(model="leutnant")` a Leutnant háttérkörében (Claude Sonnet, a Feldwebel
+        # eszközeivel) — SiliconFlow-ra soha; a hívó rendszerszövege a feladat utasítása, nem a Leutnant szabályai helyett
+        _e = await leutnant.feladat(prompt, forras="ai_query", utasitas=system_prompt, kerdes=prompt)
+        if _e.hiba:
+            return json.dumps({"error": f"Leutnant: {_e.hiba}", "model": leutnant.modell()}, ensure_ascii=False)
+        return json.dumps({"model": _e.modell or leutnant.modell(), "response": leutnant.szoveg_jegyzetekkel(_e),
+                           "agent": leutnant.KULCS, "tools": _e.eszkozok, "pyramid": False}, ensure_ascii=False)
     if not (SILICONFLOW_API_KEY or llm_kapu.elerheto()):
         return json.dumps({"error": "SILICONFLOW_API_KEY not set"})
 
@@ -8907,6 +8949,10 @@ async def _run_agent_with_tools(model_id: str, messages: list, max_rounds: int =
     # látta (nincs `ERROR:` prefix). A hibás futás sikeresnek látszott, és a
     # hibaszöveg mehetett ki briefként. A 2026-08-30-i tipizált hiba hozta
     # felszínre — pontosan azért, mert a szolgáltató üzenetét már nem dobjuk el.
+    if model_id in llm_kapu.CSAK_CLAUDE_UGYNOKOK:
+        # LEUTNANT (11-30): a dispatch (`ai_task` agent_tasks, recept `cron_model="leutnant"`) a Leutnant Claude-os
+        # útján megy — a Feldwebel gépezetével, saját háttérkörben; SiliconFlow-ra soha
+        return await leutnant.uzenetekbol(messages, forras="dispatch")
     model_id = SILICONFLOW_MODELS.get(model_id, model_id)
     model_extra = _model_extra(model_id)
     model_can_use_tools = _model_supports_tools(model_id)
@@ -9199,8 +9245,11 @@ def _ai_task_kor(fut, cel: str, task_id: int, title: str, description: str):
 
 async def _execute_ai_task(task_id: int, title: str, description: str, context: str, assigned_by: str,
                             deep_research: bool = False, deep_thinking: bool = False,
-                            output_format: str = ""):
-    """Background execution of a multi-agent AI task. Agents run in PARALLEL."""
+                            output_format: str = "", leutnanttal: bool = False):
+    """Background execution of a multi-agent AI task. Agents run in PARALLEL.
+
+    `leutnanttal` (11-30): a három rizsrakéta mellett a Leutnant is dolgozik (Claude, a saját háttérkörében) — alapból
+    NEM (költség). Ha a munkája a szintézisbe kerül, a szintézis is csak Claude-é (`leutnant.SZINTEZIS_JEL`)."""
     # A feladat hívás-számlája (11-23, task #594): az ügynökök és a szintézis minden modellhívása ide könyvel, a
     # végösszeg a szintézis végére kerül. A korutin saját kontextusa (a `gather` gyerekei öröklik), nem szivárog ki.
     _feladat_szamla = llm_kapu.Szamla(llm_kapu.HIVAS_SZAMLA.get())
@@ -9541,9 +9590,20 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
                 logger.error("AI task #%d %s failed: %s", task_id, agent_name, e)
                 return  # Non-timeout errors don't retry
 
+    async def _leutnant_resz():
+        """LEUTNANT (11-30): ugyanaz a feladat a Leutnant háttérkörében; az eredménye a többi ügynöké mellé kerül."""
+        e = await leutnant.feladat(task_prompt, forras="broadcast", beszelgetes=f"ai_task:{task_id}", kerdes=title)
+        conn.execute(
+            "INSERT INTO ai_task_results (task_id, agent, role, content, error_code, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
+            (task_id, leutnant.KULCS, f"{leutnant.NEV} — {leutnant.LEIRAS}",
+             f"ERROR: Leutnant — {e.hiba}" if e.hiba else leutnant.szoveg_jegyzetekkel(e),
+             "leutnant_hiba" if e.hiba else "", now()))
+        conn.commit()
+
     # Run all agents IN PARALLEL
     await asyncio.gather(
-        *[_run_single_agent(name, mid, rdesc, mt, ut) for name, (mid, rdesc, mt, ut) in roles.items()]
+        *[_run_single_agent(name, mid, rdesc, mt, ut) for name, (mid, rdesc, mt, ut) in roles.items()],
+        *([_leutnant_resz()] if leutnanttal else [])
     )
 
     # Synthesis by Kimi — preprocessor classifies each agent result so the
@@ -9624,6 +9684,8 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
                 + SYNTHESIS_NO_TOOLS_DIRECTIVE
             )
             parts = "\n\n".join(usable_blocks)
+            if any(b.startswith(f"[{a}]:") for b in usable_blocks for a in llm_kapu.CSAK_CLAUDE_UGYNOKOK):
+                parts += leutnant.SZINTEZIS_JEL      # 11-30: a Leutnant munkája SiliconFlow-ra nem megy
             messages = [
                 {"role": "system", "content": system},
                 {"role": "user", "content": f"FELADAT: {title}\n\nAGENT EREDMÉNYEK:\n{parts}"},
@@ -9692,12 +9754,18 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
 @mcp.tool()
 async def ai_task(title: str, description: str, context: str = "", file_id: int = 0, assigned_by: str = "unknown",
                   agent_tasks: str = "", deep_research: bool = False, deep_thinking: bool = False,
-                  output_format: str = "", news_context: str = "", data_context: str = "") -> str:
+                  output_format: str = "", news_context: str = "", data_context: str = "",
+                  leutnanttal: bool = False) -> str:
     """Create and execute a multi-agent AI task. Kimi, DeepSeek, and GLM-5.2 work on it, then a synthesis is generated.
 
     Two modes:
     1. **Broadcast** (default): All agents get the same task.
     2. **Dispatch** (agent_tasks): Each agent gets a DIFFERENT task — parallel execution.
+
+    LEUTNANT (2026-11-30): a Kommandant hadnagya, Claude Sonnettel (a Feldwebel eszközeivel; tudásbázist, levelet,
+    naptárt is kaphat). Dispatch-módban az `agent_tasks` kulcsa lehet `"leutnant"` is — a hívás a Leutnant Claude-os
+    útján megy, SiliconFlow-ra soha. Broadcast-módban alapból NEM dolgozik (költség); `leutnanttal=True` kéri a három
+    mellé.
 
     Args:
         title: Short task title
@@ -9719,6 +9787,8 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
             it. Default is reasoning_effort=medium for DeepSeek. Turn this on
             for hard logic, multi-step deduction, mathematical proofs.
             ~3-5x slower for DeepSeek. Combinable with deep_research.
+        leutnanttal: Broadcast-módban a Leutnant (Claude Sonnet) is dolgozzon a három ügynök mellett (alap: nem).
+            Ha az ő munkája a szintézisbe kerül, a szintézis is csak Claude-é.
         output_format: Empty for normal text response (default), or
             "docx" / "xlsx" / "pptx". Each agent then writes its content
             in a structured markdown the Bridge renders into a real Office
@@ -9778,6 +9848,12 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
             parsed_agent_tasks = json.loads(agent_tasks) if isinstance(agent_tasks, str) else agent_tasks
         except (json.JSONDecodeError, TypeError):
             return json.dumps({"error": "agent_tasks must be valid JSON"})
+        if (isinstance(parsed_agent_tasks, dict) and not PYRAMID_ENABLED
+                and any(a in llm_kapu.CSAK_CLAUDE_UGYNOKOK for a in parsed_agent_tasks)):
+            # 11-30: Pyramid nélkül a dispatch broadcastra esne — a Leutnantnak szánt (személyes) feladat a három
+            # SiliconFlow-ügynökhöz menne. Inkább kimondott hiba.
+            return json.dumps({"error": "a Leutnant feladatkiosztásához a dispatch-mód kell (PYRAMID_ENABLED) — "
+                                        "broadcastra nem engedem, mert az a SiliconFlow-ügynököké"}, ensure_ascii=False)
 
     conn = get_db()
     ts = now()
@@ -9826,6 +9902,11 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
         async def _call_agent(model, prompt, system_prompt, max_tokens, temperature):
             """Wrapper with web search — handles both JSON and text-based tool calls."""
             import httpx, re
+            if model in llm_kapu.CSAK_CLAUDE_UGYNOKOK:
+                # LEUTNANT (11-30): az eszköz nélkül kért feladat is a Leutnant Claude-os útján (SiliconFlow soha)
+                return {"response": await leutnant.uzenetekbol(
+                    [{"role": "system", "content": system_prompt or ""}, {"role": "user", "content": prompt}],
+                    forras="dispatch"), "tokens": {"prompt": 0, "completion": 0}}
             model_id = SILICONFLOW_MODELS.get(model, model)
             # PROMPT LAYER 1 — globál szabályok (CONTEXT-BOUND, NUMERIC FORMAT,
             # NYELVI INTEGRITÁS, stb.) prepend a system_prompt ELEJÉRE.
@@ -10144,6 +10225,8 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                                      task_id, len(results))
                         return
                     synthesis_input = "\n\n---\n\n".join(parts)
+                    if any(f"=== [{a}]" in synthesis_input for a in llm_kapu.CSAK_CLAUDE_UGYNOKOK):
+                        synthesis_input += leutnant.SZINTEZIS_JEL    # 11-30: a Leutnant munkája SiliconFlow-ra nem megy
                     if rejected:
                         synthesis_input += (
                             "\n\n---\n\nFIGYELEM — AZ ALÁBBI AL-AGENTEK NEM ADTAK ÉRTÉKELHETŐ "
@@ -10242,13 +10325,14 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
             loop.run_until_complete(_execute_ai_task(
                 task_id, title, description, context[:10000], assigned_by,
                 deep_research=deep_research, deep_thinking=deep_thinking,
-                output_format=output_format,
+                output_format=output_format, leutnanttal=bool(leutnanttal),
             ))
             loop.close()
         _run = _ai_task_kor(_run, "ai_task/broadcast", task_id, title, description)   # a NYOM köre (01)
         threading.Thread(target=_run, daemon=True).start()
 
-        return json.dumps({"status": "task_created", "task_id": task_id, "message": "Kimi + DeepSeek + GLM-5.2 dolgoznak rajta. Eredmény a dashboardon."})
+        return json.dumps({"status": "task_created", "task_id": task_id, "message": "Kimi + DeepSeek + GLM-5.2"
+                           + (" + Leutnant" if leutnanttal else "") + " dolgoznak rajta. Eredmény a dashboardon."})
 
 
 @mcp.custom_route("/api/upload", methods=["POST"])
@@ -12169,6 +12253,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         # A felismerő modellhívása nem a kör válasza: a nyomba nem kerül (`_nyom_szunet`).
         with _nyom_szunet():
             _sz = None if (melleklet.van_melleklet(text) or _cim in cimzett.LLM_UGYNOKOK or _cim == "feldwebel"
+                           or _cim in cimzett.CLAUDE_UGYNOKOK
                            or twitter_poszt.kifejezett(text) is not None
                            or (hog.szandek(text) and _cim != "faber")) \
                 else await faber_relay.szandek(text, feldwebel_kerdezett=_feldwebel_kerdezett(chat_id)
@@ -12223,6 +12308,23 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
 
     # 3. Check for explicit agent mentions (@kimi, @glm5)
     text_lower = text.lower()
+
+    # 3/A. LEUTNANT (2026-11-30): „Leutnant, …”, „Hadnagy, …”, „@leutnant …” — a Kommandant hadnagya a Feldwebel
+    # gépezetével, saját előzménnyel, CSAK Claude-dal (Sonnet). A nyom célja `leutnant/telegram` (a kör már csak-Claude).
+    if _cim == leutnant.KULCS or (_cim is None and f"@{leutnant.KULCS}" in text_lower):
+        from html import escape as html_escape
+        _kor_ut(leutnant.CEL_BESZELGETES)
+        if not FELDWEBEL_ENABLED:       # a Leutnant a Feldwebel gépezetével fut — nélküle nem megy más modellhez
+            await _telegram_push(f"{cimzett.fejlec(leutnant.KULCS)} — nem érhető el: a Feldwebel-gépezet ki van "
+                                 f"kapcsolva (FELDWEBEL_ENABLED).")
+            return
+        try:
+            _kor_valasz(await leutnant.respond(text, chat_id))
+        except Exception as e:  # noqa: BLE001
+            logger.error("Leutnant responder error: %s", e)
+            await _telegram_push(f"{cimzett.fejlec(leutnant.KULCS)} — hiba: {html_escape(str(e)[:500])}")
+        return
+
     mentioned = [a for a in ("kimi", "deepseek", "glm5") if f"@{a}" in text_lower]
     if not mentioned and _cim in cimzett.LLM_UGYNOKOK:
         mentioned = [_cim]                       # szabad szöveges megszólítás („Kimi, …”)
@@ -13040,6 +13142,10 @@ def _ui_ugynokok() -> dict:
                      "megjegyzes": None if TELEGRAM_BOT_TOKEN else "nincs Telegram-token: a továbbítás nem megy"}}
     for _a in ("kimi", "deepseek", "glm5"):
         out[_a] = {"elerheto": PYRAMID_ENABLED and _llm, "modell": SILICONFLOW_MODELS.get(_a), "megjegyzes": _megj}
+    # LEUTNANT (11-30): csak Claude — Anthropic-kulcs nélkül (vagy kimerült havi kerettel) nem válaszol, nem vált
+    _lt_hiany = leutnant.hiany() if FELDWEBEL_ENABLED else "a Feldwebel-gépezet ki van kapcsolva"
+    out[leutnant.KULCS] = {"elerheto": _lt_hiany is None, "modell": leutnant.modell(),
+                           "megjegyzes": "csak Claude" if _lt_hiany is None else f"{_lt_hiany} — csak Claude-on fut"}
     return out
 
 
@@ -13090,6 +13196,8 @@ def _ui_ai_task_modell(ugynok: str, mod: str) -> str | None:
     """A kabin „Közös feladatok” részletnézetéhez: melyik modellt hívta az `ai_task` ennél az ügynöknél.
     `mod`: "dispatch" (a `SILICONFLOW_MODELS` aliasa, ahogy a `_run_agent_with_tools` feloldja), különben a broadcast
     és a szintézis modellje (`AI_TASK_MODELLEK`). A tényleges helyettesítést a válasz végi kapu-jegyzet mondja ki."""
+    if ugynok == leutnant.KULCS:
+        return leutnant.modell()          # 11-30: a Leutnant mindkét módban Claude Sonnet
     if mod == "dispatch":
         return SILICONFLOW_MODELS.get(ugynok) or (ugynok if "/" in ugynok else None)
     return AI_TASK_MODELLEK.get(ugynok)

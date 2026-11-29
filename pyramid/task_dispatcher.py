@@ -6,6 +6,15 @@ from pyramid.governance import store_result
 
 logger = logging.getLogger(__name__)
 
+#: CSAK-CLAUDE ügynökök (11-30, a Leutnant — llm_kapu.CSAK_CLAUDE_UGYNOKOK): a Pyramid-kontextus (a SiliconFlow-
+#: ügynökök identitása, közös memória, RAG) helyett a hívó saját rendszerszövegét kapják (a Leutnant a saját magját
+#: hozza), és az eredményük NEM kerül a közös Pyramid-tárba — azt a SiliconFlow-ügynökök kontextusa olvassa, a
+#: Leutnant munkája pedig személyes adatot hordozhat.
+try:
+    from llm_kapu import CSAK_CLAUDE_UGYNOKOK
+except ImportError:  # pragma: no cover — önálló pyramid-használat
+    CSAK_CLAUDE_UGYNOKOK = ("leutnant",)
+
 
 # Ugyanaz a lista, mint a server.py TEXT_MARKER_TOKENS-e: azok a szövegdarabok,
 # amikkel egy modell a tool-hívását TARTALOMKÉNT írja ki a rendes `tool_calls`
@@ -136,7 +145,8 @@ async def dispatch_parallel_tasks(
     """
 
     async def run_single_agent(agent_id: str, task: dict) -> tuple:
-        full_system_prompt = build_agent_context(
+        csak_claude = agent_id in CSAK_CLAUDE_UGYNOKOK
+        full_system_prompt = (task.get("system_prompt") or "") if csak_claude else build_agent_context(
             agent_id=agent_id,
             custom_system_prompt=task.get("system_prompt"),
             include_shared_memory=True,
@@ -200,7 +210,7 @@ async def dispatch_parallel_tasks(
                 "tools": had_tools,
             }
 
-        if result and "response" in result:
+        if result and "response" in result and not csak_claude:
             store_result(
                 content=result["response"],
                 agent_id=agent_id,

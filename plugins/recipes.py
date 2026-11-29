@@ -881,12 +881,14 @@ def register_tools(app, deps):
         """Execute a recipe via ai_task — results appear on the dashboard, web search enabled.
 
         Single-agent (default): model='kimi', 'deepseek', or 'glm5' — fast, one agent works.
+        model='leutnant' (11-30): a Leutnant (Claude Sonnet, a Feldwebel eszközeivel) — csak Claude, SiliconFlow soha;
+        a recept személyes adatot (levél, naptár) is kaphat.
         Multi-agent: model='all' — all 3 agents work in parallel + synthesis. Slower but thorough.
 
         Args:
             name: Recipe name to execute
             context: Optional extra context to append to the prompt
-            model: 'kimi', 'deepseek', 'glm5' for single agent, or 'all' for multi-agent broadcast
+            model: 'kimi', 'deepseek', 'glm5', 'leutnant' for single agent, or 'all' for multi-agent broadcast
             caller: Who triggered the execution
             deep_research: Multi-round web_search loop with `[forrás N]` citations + URL list.
                 Use for press review / fact-checking. ~3-5x slower per agent.
@@ -1231,7 +1233,8 @@ def register_tools(app, deps):
             required_tools: New tool list as JSON (empty = keep current)
             enabled: Enable/disable the recipe
             cron_schedule: Cron expression e.g. '0 7 * * *' (empty = keep current, 'none' = remove)
-            cron_model: Which agent for cron: kimi/deepseek/glm5/all (empty = keep current)
+            cron_model: Which agent for cron: kimi/deepseek/glm5/leutnant/all (empty = keep current).
+                'leutnant' = Claude Sonnet (csak Claude; a reggeli brief leveleit és naptárát is kaphatja).
             cron_enabled: Enable/disable cron scheduling
             cron_delivery: Where to send results: dashboard/telegram/both (empty = keep current)
             cron_deep_research: When the cron triggers, run with deep_research=True

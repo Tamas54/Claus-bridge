@@ -219,6 +219,10 @@ SZINT_TABLA = (
     ("nachtschicht", "a Nachtschicht munkája (`nachtschicht/…`): háttéranyag, levéltervezet, beadványvázlat", "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
+    # 11-30, LEUTNANT (leutnant.py): a Kommandant hadnagya, állandó ügynök általános feladatokra. A Kommandant: „a Sonnet
+    # okos ám, lehet azt is használni … lehetne még egy állandó ügynök mondjuk Sonnettel”. Minden köre csak Claude.
+    ("leutnant", "a Leutnant köre (`leutnant/…`): a Kommandant hadnagya, a Feldwebel gépezetével — mindig Sonnet",
+     "kozep"),
     # 11-24, STRATÉGIAI MÓD (strategiai.py): a Kommandant vezérkari beszélgetőtársa — helyzetkép, értékelés, változatok,
     # álláspont, kérdés; a reggeli nyitó és a havi pontozás is. A Kommandant: „A STRATÉGIAI LÁTÁSMÓD” a mi előnyünk.
     ("strategiai", "a stratégiai mód (`…/strategiai/…`): helyzetértékelés, álláspont, vita a Kommandanttal, a reggeli "
@@ -318,11 +322,29 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: volna vissza — a levéllel együtt. Jel nélkül is személyesek.
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract")
 
+#: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
+#: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
+#: `agent_with_tools/leutnant/round0`, `bridge/mention/leutnant`), vagy a kért „modell” ő maga, a kérés CSAK az
+#: Anthropicé: a közös tölcsér (`server.sf_chat`) kiesésnél is hibát ad, SiliconFlow-ra nem küldi.
+CSAK_CLAUDE_UGYNOKOK = ("leutnant",)
+
+
+def csak_claude_ugynok(payload: dict | None, purpose: str = "") -> bool:
+    """A kérés egy csak-Claude ügynöké-e (`CSAK_CLAUDE_UGYNOKOK`): a cél egy szava vagy a kért modell. Sosem dob."""
+    try:
+        if purpose and any(u in str(purpose).lower().split("/") for u in CSAK_CLAUDE_UGYNOKOK):
+            return True
+        return str((payload or {}).get("model") or "").lower() in CSAK_CLAUDE_UGYNOKOK
+    except Exception:  # noqa: BLE001
+        return False
+
 
 def szemelyes(payload: dict, purpose: str = "") -> bool:
     """Személyes-e a kérés: a célja a `SZEMELYES_CELOK` egyike, vagy az üzenetei közt van a `SZEMELYES_JEL` (szöveg
-    vagy tartalomrész). Sosem dob."""
+    vagy tartalomrész), vagy csak-Claude ügynöké (`csak_claude_ugynok`: a Leutnant). Sosem dob."""
     if purpose and any(str(purpose).startswith(c) for c in SZEMELYES_CELOK):
+        return True
+    if csak_claude_ugynok(payload, purpose):
         return True
     try:
         for m in (payload or {}).get("messages") or []:
@@ -401,6 +423,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "nachtschicht_terv" if cel.startswith("nachtschicht/terv") else "nachtschicht"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
+    elif cel.startswith("leutnant/"):          # a cél bármely szava („dispatch”, „brief”…) előtt: a Leutnant Sonnet
+        szabaly = "leutnant"
     elif "strategiai" in cel.split("/"):
         szabaly = "strategiai"
     elif any(c in cel for c in OKOS_CELOK):
@@ -1744,6 +1768,14 @@ async def kapun(payload: dict, *, purpose: str = "", sf_elso: bool = False, sf_k
         if sf_elso:
             return await _KAPU(payload, purpose=purpose, sf_elso=True)
         return await _KAPU(payload, purpose=purpose)
+    if csak_claude_ugynok(payload, purpose):
+        # 11-30: bejegyzett kapu nélkül is: a csak-Claude ügynök (a Leutnant) kérése a közvetlen SiliconFlow-útra nem
+        # mehet — Claude, vagy kimondott hiba
+        if not elerheto():
+            return None, {"code": "szemelyes_adat", "provider": "anthropic",
+                          "message": "személyes adat: csak Claude kaphatja, és most nincs Anthropic-kulcs — "
+                                     "SiliconFlow-ra nem küldöm"}, []
+        return await chat(payload, purpose=purpose)
     return await _kozvetlen_sf(payload, sf_kulcs=sf_kulcs, sf_alap=sf_alap, timeout=timeout)
 
 

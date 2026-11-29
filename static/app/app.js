@@ -5,7 +5,8 @@
 // `ai_task` feladatai beszédes állapottal (melyik ügynök válaszolt már, készül-e az összefoglaló); kattintásra a leírás,
 // a válaszok a modellel, az összefoglaló, a DOCX — és a „Szólj bele” mező, amiből folytató feladat indul.
 //
-// Bal sáv: az ügynökök (Claus/Feldwebel a fő asszisztens, Kimi, DeepSeek, GLM, Faber) állapottal, alattuk a
+// Bal sáv: az ügynökök (Claus/Feldwebel a fő asszisztens, a Leutnant — 11-30, a Kommandant hadnagya, Claude Sonnet —,
+// Kimi, DeepSeek, GLM, Faber) állapottal, alattuk a
 // FELADAT-ÜGYNÖKÖK (11-23: a Kommandant saját, névvel ellátott munkásai — „+ Új ügynök”, saját ablak a futásokkal, a
 // költéssel és a Futtasd most / Leállít / Újraindít / Megszüntet gombokkal), alatta a beszélgetések (postaláda,
 // viták). Közép: beszélgetés a választott ügynökkel — gépelésjelző, élő
@@ -19,6 +20,7 @@ import { diktalas } from './diktalas.js';
 
 const UGYNOK = {
   feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
+  leutnant: { betu: 'L', szin: '#a9d36b', rovid: 'Leutnant' },
   kimi: { betu: 'K', szin: '#b3a2f2', rovid: 'Kimi' },
   deepseek: { betu: 'D', szin: '#86acf5', rovid: 'DeepSeek' },
   glm5: { betu: 'G', szin: '#66cfa2', rovid: 'GLM' },
@@ -28,6 +30,7 @@ const UGYNOK = {
 const BESZELO_JEL = { 'cli-claus': { betu: '🖥', szin: '#aab3cc', rovid: 'Claus · a gépen' } };
 const HELYKITOLTO = {
   feldwebel: 'Írj Clausnak, vagy mondd el a mikrofonnal…',
+  leutnant: 'Adj feladatot a Leutnantnak…',
   kimi: 'Kérdezd Kimit…',
   deepseek: 'Kérdezd DeepSeeket…',
   glm5: 'Kérdezd GLM-et…',
@@ -656,6 +659,7 @@ function fejlecRajzol() {
     ki = n.id; cim = u.nev;
     al = fut ? 'dolgozik…' : u.elerheto ? `elérhető${u.megjegyzes ? ` · ${u.megjegyzes}` : ''}` : `nem elérhető${u.megjegyzes ? ` · ${u.megjegyzes}` : ''}`;
     if (n.id === 'feldwebel') al += ' · közös a Telegrammal';
+    if (n.id === 'leutnant') al += ' · Telegramon: „Leutnant, …”';
   } else if (n.tipus === 'vita') {
     ki = 'vita'; cim = S.vita ? `Vita #${S.vita.id} · ${S.vita.cim}` : `Vita #${n.id}`;
     al = !S.vita ? '' : S.vita.pyramid ? `Pyramid-vita · ${S.vita.pyramid.allapot_szoveg} · indította: ${S.vita.ki}`

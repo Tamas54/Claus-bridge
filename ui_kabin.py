@@ -86,6 +86,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 import bizalom
+import cimzett
 import faber_relay
 import feladat_ugynok
 import kimenet as kimenet_mod
@@ -119,12 +120,17 @@ FAJLOK = {
 #: A felület ügynökei: azonosító → (név, szerep). A `feldwebel` a fő asszisztens (a Telegram-agy).
 UGYNOKOK = {
     "feldwebel": ("Claus · Feldwebel", "fő asszisztens — Telegrammal közös"),
+    # 11-30: a Kommandant hadnagya (leutnant.py) — a Feldwebel gépezetével, saját előzménnyel, csak Claude (Sonnet)
+    "leutnant": ("Leutnant", "hadnagy, általános feladatokra · Sonnet"),
     "kimi": ("Kimi", "kutató, elemző · 256k"),
     "deepseek": ("DeepSeek", "gyors gondolkodás, kritikus"),
     "glm5": ("GLM-5.3", "kódoló, eszközhasználó"),
     "faber": ("Faber", "tanít: új képesség a saját alkalmazásainkba"),
 }
 LLM_UGYNOKOK = ("kimi", "deepseek", "glm5")
+#: Ezeknek az ablakában a Kommandant szövege megszólítással megy az asszisztenshez (`@kimi …`, `@leutnant …`): a
+#: szerver erről ismeri fel, kinek szól, és a kabin előzménye is erről teszi a saját ablakába.
+CIMZETT_ABLAKOK = LLM_UGYNOKOK + tuple(cimzett.CLAUDE_UGYNOKOK)
 #: Ezek köre az asszisztensen át fut, és nyomot hagy (`nyom.kor`): a válaszukra jár 👍 / 👎. A Faber-ablak köre a
 #: Fabernek továbbít, nem válaszol — nincs mit minősíteni.
 JELEZHETO_UGYNOKOK = tuple(u for u in UGYNOKOK if u != "faber")
@@ -479,7 +485,7 @@ def _kartya_kifele(c: dict) -> dict:
 
 _SUBJ_MODELL = re.compile(r"modell=([^\s·]+)")
 _SUBJ_ESZKOZ = re.compile(r"eszközök=([^\s·]+)")
-_SZOVEG_EMLITES = re.compile(r"@(kimi|deepseek|glm5)\b", re.I)
+_SZOVEG_EMLITES = re.compile(r"@(kimi|deepseek|glm5|leutnant)\b", re.I)
 
 
 def _subject_nyom(subject: str) -> tuple[str | None, list[str]]:
@@ -569,6 +575,8 @@ def _osztalyoz(r, relay: dict) -> list[tuple[str, dict]]:
     if s == "kommandant" and rc == "bridge" and subj.startswith(("Telegram:", "Web:")):
         csat = "web" if subj.startswith("Web:") else "telegram"
         emlitett = sorted({m.lower() for m in _SZOVEG_EMLITES.findall(msg)})
+        if not emlitett and cimzett.cimzett(msg) in cimzett.CLAUDE_UGYNOKOK:
+            emlitett = [cimzett.cimzett(msg)]        # „Leutnant, …” / „Hadnagy, …” Telegramról (11-30)
         tetel = {**alap, "ki": "kommandant", "tipus": "uzenet", "csatorna": csat}
         if emlitett:
             return [(u, {**tetel, "szoveg": _SZOVEG_EMLITES.sub("", msg).strip() or msg}) for u in emlitett]
@@ -580,6 +588,10 @@ def _osztalyoz(r, relay: dict) -> list[tuple[str, dict]]:
     if rc == "kommandant" and s in LLM_UGYNOKOK and subj.startswith("Re: @"):
         modell, _ = _subject_nyom(subj)
         return [(s, {**alap, "ki": s, "tipus": "uzenet", "szoveg": msg, "modell": modell})]
+    if rc == "kommandant" and s in cimzett.CLAUDE_UGYNOKOK:
+        # a Leutnant válasza (Telegram, kabin, és a Kommandantnak szóló @-említés) a saját ablakában (11-30)
+        modell, eszk = _subject_nyom(subj)
+        return [(s, {**alap, "ki": s, "tipus": "uzenet", "szoveg": msg, "modell": modell, "eszkozok": eszk})]
     if rc == "kommandant" and s == "faber":
         d = _json(msg)
         if subj == "faber:kapu":
@@ -675,7 +687,7 @@ def _utolsok(conn, k_faber: bytes | None) -> tuple[dict, int]:
 #: A beszélő-fej: opcionális ikon (cimzett.fejlec, 11-22), <b>NÉV</b>, opcionális „· modell” a sor végéig, opcionális „—”.
 _FEJ = re.compile(r"^\s*(?:[^\s<]{1,4}\s+)?<b>([^<]{1,40})</b>[ \t]*(?:·[^\n—]*)?\s*(—\s*)?")
 _BESZELOK = {"FELDWEBEL": "feldwebel", "FELDWEBEL DEBUG": "feldwebel", "KIMI": "kimi", "DEEPSEEK": "deepseek",
-             "GLM5": "glm5", "GLM": "glm5", "BRIDGE": "feldwebel"}
+             "GLM5": "glm5", "GLM": "glm5", "BRIDGE": "feldwebel", "LEUTNANT": "leutnant", "LEUTNANT DEBUG": "leutnant"}
 
 
 def tg_szoveg(tg_html: str, alap_ki: str) -> dict:
@@ -731,7 +743,7 @@ async def _kor_fut(kor: dict) -> None:
             await _faber_kor(kor["szoveg"], k)
         else:
             szoveg = kor["szoveg"]
-            if kor["ugynok"] in LLM_UGYNOKOK and f"@{kor['ugynok']}" not in szoveg.lower():
+            if kor["ugynok"] in CIMZETT_ABLAKOK and f"@{kor['ugynok']}" not in szoveg.lower():
                 szoveg = f"@{kor['ugynok']} {szoveg}"
             await _DEPS["asszisztens"](szoveg, k, "web")
         kor["allapot"] = "kesz"
@@ -1039,7 +1051,7 @@ DISPATCH_SZEREP = "Pyramid dispatch"
 AUTOMATIZMUS_SZEREP = "automatizmus (modell nélküli lépés)"
 FAJL_SZEREP = "📎 Generált fájl"
 MEGAKADT_S = 3 * 3600
-AI_TASK_NEV = {"kimi": "Kimi", "deepseek": "DeepSeek", "glm5": "GLM", SZINTEZIS: "Összefoglaló",
+AI_TASK_NEV = {"kimi": "Kimi", "deepseek": "DeepSeek", "glm5": "GLM", "leutnant": "Leutnant", SZINTEZIS: "Összefoglaló",
                "automatizmus": "Automatizmus (modell nélkül)"}
 _HIBA_ELEJE = ("ERROR:", "TIMEOUT", "(no response)")
 _FAJL_RE = re.compile(r"file_id=(\d+), formátum=(\w+)")

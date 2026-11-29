@@ -81,8 +81,10 @@ CLAUDE_POSTAK = frozenset({"cli-claus", "web-claus"})
 #: sender = recipient = 'ugynok:<id>'; az ügynök olvashat tudásbázist), és (11-27) a Claude-példányok postája
 #: (`CLAUDE_POSTAK`: oda tudásbázis-tartalmú körből is megy üzenet, és a válaszuk is hordozhat ilyet). A
 #: SiliconFlow-ügynökök kontextusépítője és a DeepSeek-formázású reggeli összefoglaló ezeket SOHA nem veszi fel.
-SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus', 'web-claus') "
-                  "AND recipient NOT IN ('futar', 'futar-valasz', 'nachtschicht', 'faber', 'cli-claus', 'web-claus') "
+#: 11-30: a Leutnant (leutnant.py, csak Claude) sorai is — a válasza levelet, naptárt, tudásbázist hordozhat.
+SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', 'leutnant') "
+                  "AND recipient NOT IN ('futar', 'futar-valasz', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', "
+                  "'leutnant') "
                   "AND sender NOT LIKE 'ugynok:%' AND recipient NOT LIKE 'ugynok:%')")
 #: A tudas.py -f választéka (a gépen a kozos.FORRASOK; a futár az ottani lista szerint ellenőriz).
 FORRASOK = ("jegyzet", "atirat", "doksi", "commit", "cm_kerdes", "cm_osszegzes", "cm_megfigyeles", "bridge_memoria",

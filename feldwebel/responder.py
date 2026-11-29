@@ -9,6 +9,7 @@ calendar_poll, send_email, create_task). Results are fed back for final response
 import asyncio
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from html import escape as html_escape
 
@@ -241,7 +242,7 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "Recipe neve"},
             "cron_schedule": {"type": "string", "description": "Cron: '0 7 * * *' (7:00 minden nap), '0 8 * * 1' (hétfő 8:00), '30 17 * * 1-5' (hétköznap 17:30). 'off' = kikapcsol"},
-            "model": {"type": "string", "description": "Agent: glm5 / deepseek / kimi / all", "default": "glm5"},
+            "model": {"type": "string", "description": "Agent: glm5 / deepseek / kimi / leutnant (Claude Sonnet: levél, naptár is mehet neki) / all", "default": "glm5"},
         }, "required": ["name", "cron_schedule"]}}},
     # ── Fájl export ──
     {"type": "function", "function": {
@@ -524,6 +525,61 @@ def _build_system_prompt(ctx, query: str = "") -> str:
     A `query` paraméter a régi hívók miatt marad (a mag nem függ tőle)."""
     return SYSTEM_PROMPT_TEMPLATE
 
+# ── Ki beszél a gépezettel (2026-11-30, LEUTNANT) ──────────────────
+#
+# A Kommandant (11-30): „lehetne még egy állandó ügynök mondjuk Sonnettel — általános feladatokra”; a sor
+# Kommandant → Leutnant → Feldwebel. A Leutnant (leutnant.py) EZT a gépezetet használja — ugyanaz az eszközhurok, a
+# bizalmi kapu (`_execute_tool` → `bizalom.kapu`), a halasztott eszközbetöltés és a tudásbázis-védelem; második
+# eszközhurok nincs. A szerep csak azt mondja meg, ami más: a név, a stabil mag, a kapu célja (ebből választ modellt),
+# hogy a kör MINDEN hívása csak Claude-é-e, és hova kerül a válasz.
+
+@dataclass(frozen=True)
+class Szerep:
+    kulcs: str = "feldwebel"            # a fejléc (cimzett.fejlec), a kabin ügynöke, a bizalmi kör forrása
+    nev: str = "a Feldwebel"            # a HOPSZ-kérelem alanya
+    rendszer: str = ""                  # a stabil mag; üres: SYSTEM_PROMPT_TEMPLATE
+    cel: str = "feldwebel/telegram"     # a kapu célja (llm_kapu.SZINT_TABLA)
+    cel_melyebb: str = "feldwebel/melyebb/telegram"
+    #: a kör MINDEN hívása az Anthropic-kapun (`llm_kapu.chat`) — SiliconFlow-tartalék nincs, kiesésnél hiba
+    csak_claude: bool = False
+    strategiai: bool = True             # a stratégiai mód (Opus) elérhető-e
+    modell: str = ""                    # a payload `model` mezője; üres: ctx.siliconflow_models[agent_id]
+    kuldo: str = ""                     # a messages-sor küldője; üres: feldwebel-<agent_id>
+    targy: str = "Re: Feldwebel válasz"
+    #: a csak-Claude kör hibaüzenetének oka (Telegram / kabin)
+    claude_ok: str = ("a beszélgetésben tudásbázis-tartalom van, ami csak Claude-nak mehet ki, ezért SiliconFlow-"
+                      "tartalékra nem váltok")
+
+    @property
+    def fej(self) -> str:
+        return self.kulcs.upper()
+
+
+FELDWEBEL = Szerep()
+
+
+@dataclass
+class HatterKor:
+    """A HÁTTÉRKÖR (recept, feladatkiosztás, @-említés) gyűjtője: nincs Kommandant-üzenet, előzmény, Telegram-kiírás és
+    Bridge-üzenet — a hívó kapja meg az eredményt. A hibák és a kapu jegyzetei (modellváltás, csonkolás) ide kerülnek,
+    hogy a hívó KIMONDJA őket (néma váltás nincs). A bizalmi kapu háttérkört lát: kifelé ható lépés csak élesített
+    kapuval (`_execute_tool`)."""
+    hibak: list = field(default_factory=list)
+    jegyzetek: list = field(default_factory=list)
+    eszkozok: list = field(default_factory=list)
+    modell: str = ""
+    vedett: bool = False                # a kör tudásbázis-tartalmat hordozott
+
+    async def jelez(self, szoveg: str) -> None:
+        self.hibak.append(str(szoveg or ""))
+
+
+#: A háttérkörben kifelé ható lépés (küldés, írás, beállítás) a még nem élesített bizalmi kapu mellett nem fut.
+HATTER_TILTAS = ("háttérkörben ({forras}) a(z) `{nev}` ({osztaly}) nem fut: itt nincs a Kommandant szava, és a bizalmi "
+                 "kapu még nincs élesítve — háttérben csak olvasás és tervezet megy. Írd a jelentésbe, mit tennél, és a "
+                 "Kommandant megmondja.")
+
+
 # ── Main respond function (agent loop) ────────────────────────────
 
 
@@ -531,80 +587,101 @@ def _eljaras_kor(fv):
     """Az ELJÁRÁS-KÖR burka (2026-11-29, Opus-prompt 04, eljaras_bekotes.py): a Feldwebel körét a Kommandant üzenete
     indítja — írhat eljárást. A kör végén a beolvasott eljárások visszamérése és a feljegyzett (vagy a kerülőút miatti
     tartalék) mentés, csak jó nyomú körből, háttérben: a válasz nem vár rájuk. A belső függvény forrása változatlan
-    (`functools.wraps`: a huzalozás-tesztek azt olvassák)."""
+    (`functools.wraps`: a huzalozás-tesztek azt olvassák). Háttérkörben (`hatter`, 11-30) eljárást nem ír: ott nem a
+    Kommandant üzenete indította a kört."""
     import functools
 
     @functools.wraps(fv)
-    async def burok(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
-        with _eljaras.kor(irhat=True, forras=text, cel="feldwebel", kor_adat={"chat_id": chat_id}) as ek:
-            valasz = await fv(text, chat_id, agent_id)
+    async def burok(text: str, chat_id: str, agent_id: str = "deepseek", **kw) -> str:
+        sz = kw.get("szerep") or FELDWEBEL
+        with _eljaras.kor(irhat=kw.get("hatter") is None, forras=text, cel=sz.kulcs,
+                          kor_adat={"chat_id": chat_id}) as ek:
+            valasz = await fv(text, chat_id, agent_id, **kw)
             _eljaras.zar(ek, valasz)
             return valasz
     return burok
 
 
 @_eljaras_kor
-async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
+async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep: Szerep | None = None,
+                  hatter: HatterKor | None = None) -> str:
     """
     Generate a response with native tool use.
     Agent loop: DeepSeek calls tools → results fed back → final response.
     First round: tool_choice=required (forces tool use, no hallucination).
+
+    `szerep` (11-30): ki beszél ezzel a gépezettel — alapból a Feldwebel; a Leutnant saját névvel, maggal, céllal
+    (Sonnet) és előzménnyel (a hívó a saját `chat_id`-jét adja). `hatter`: HÁTTÉRKÖR (recept, feladatkiosztás,
+    @-említés) — nincs LLM nélküli előkör, előzmény, Telegram-kiírás és Bridge-üzenet; az eredmény a visszatérési
+    érték, a hiba és a jegyzet a `hatter`-ben.
     """
     ctx = get_ctx()
-
-    # TWEET (2026-11-23): „posztold ki a tervezetet: <első szavak>” — a KÓD dönt, LLM nélkül (twitter_poszt.kezel):
-    # posztol, ha pontosan egy függő tervezet kezdődik így; különben kimondja, miért nem. Egy szavas igen erre nem jó.
-    import twitter_poszt as _twitter
-    _tw = await _twitter.kezel(ctx, text, chat_id)
-    if _tw is not None:
-        _nyom_eszkoz("tweet", _tw)
-        _store_bridge_reply(ctx, text, _tw, agent_id, eszkozok=["tweet"])
-        return _tw
-
-    # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
-    # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
-    _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))
-    if _kp is not None:
-        _nyom_eszkoz("bizalmi_kapu", _kp)
-        _store_bridge_reply(ctx, text, _kp, agent_id, eszkozok=["bizalmi_kapu"])
-        return _kp
-
-    # MEGERŐSÍTÉS (2026-11-22): a legutóbbi naptárjavaslatra egy szó elég („igen”, „mehet” / „nem”) — LLM nélkül,
-    # a kód dönt (feldwebel/jovahagyas.py). Ami nem ilyen, az a rendes kör.
-    _jv = await _jovahagyas.kezel(ctx, text, chat_id)
-    if _jv is not None:
-        _nyom_eszkoz("calendar_create", _jv)
-        _store_bridge_reply(ctx, text, _jv, agent_id, eszkozok=["calendar_create"])
-        return _jv
-
-    # STRATÉGIAI NAPLÓ, HELYESBÍTÉS (2026-11-24): „#31 igaz” — a Kommandant ítélete egy állításról, LLM nélkül
+    sz = szerep or FELDWEBEL
+    #: a kör hibaüzenetei: Telegramra / a kabinba, háttérkörben a gyűjtőbe
+    jelez = hatter.jelez if hatter is not None else ctx.telegram_push
     import strategiai as _strat
-    _hb = _strat.helyesbites(text)
-    if _hb is not None:
-        await ctx.telegram_push(f"🎖 <b>STRATÉGIAI NAPLÓ</b>\n\n{html_escape(_hb)}")
-        _nyom_eszkoz("strategiai_naplo", _hb)
-        _store_bridge_reply(ctx, text, _hb, agent_id, eszkozok=["strategiai_naplo"])
-        return _hb
 
-    # Store user message in history
-    add_message(chat_id, "user", text)
+    if hatter is None:
+        # TWEET (2026-11-23): „posztold ki a tervezetet: <első szavak>” — a KÓD dönt, LLM nélkül (twitter_poszt.kezel):
+        # posztol, ha pontosan egy függő tervezet kezdődik így; különben kimondja, miért nem. Egy szavas igen erre nem jó.
+        import twitter_poszt as _twitter
+        _tw = await _twitter.kezel(ctx, text, chat_id)
+        if _tw is not None:
+            _nyom_eszkoz("tweet", _tw)
+            _store_bridge_reply(ctx, text, _tw, agent_id, eszkozok=["tweet"], szerep=sz)
+            return _tw
 
-    # Build messages
-    history = get_history(chat_id, limit=8)
+        # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
+        # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
+        _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))
+        if _kp is not None:
+            _nyom_eszkoz("bizalmi_kapu", _kp)
+            _store_bridge_reply(ctx, text, _kp, agent_id, eszkozok=["bizalmi_kapu"], szerep=sz)
+            return _kp
+
+        # MEGERŐSÍTÉS (2026-11-22): a legutóbbi naptárjavaslatra egy szó elég („igen”, „mehet” / „nem”) — LLM nélkül,
+        # a kód dönt (feldwebel/jovahagyas.py). Ami nem ilyen, az a rendes kör.
+        _jv = await _jovahagyas.kezel(ctx, text, chat_id)
+        if _jv is not None:
+            _nyom_eszkoz("calendar_create", _jv)
+            _store_bridge_reply(ctx, text, _jv, agent_id, eszkozok=["calendar_create"], szerep=sz)
+            return _jv
+
+        # STRATÉGIAI NAPLÓ, HELYESBÍTÉS (2026-11-24): „#31 igaz” — a Kommandant ítélete egy állításról, LLM nélkül
+        _hb = _strat.helyesbites(text) if sz.strategiai else None
+        if _hb is not None:
+            await ctx.telegram_push(f"🎖 <b>STRATÉGIAI NAPLÓ</b>\n\n{html_escape(_hb)}")
+            _nyom_eszkoz("strategiai_naplo", _hb)
+            _store_bridge_reply(ctx, text, _hb, agent_id, eszkozok=["strategiai_naplo"], szerep=sz)
+            return _hb
+
+        # Store user message in history
+        add_message(chat_id, "user", text)
+
+        # Build messages
+        history = get_history(chat_id, limit=8)
+    else:
+        # HÁTTÉRKÖR: nincs előzmény — a feladat maga az egyetlen üzenet
+        history = [{"role": "user", "content": text, "agent_id": "", "timestamp": ""}]
     # STRATÉGIAI MÓD (2026-11-24, strategiai.py): a szándékfelismerő (LLM nélkül) dönt — „gondolkodj”, „értékeld”,
     # „mi a véleményed” mindig; helyzetértékelés, „mi következik”, „mit tegyünk”, döntés, vita, elemzés; és a stratégiai
     # forduló (a reggeli nyitó is) folytatása. Ilyenkor a rendszerszöveg a stratégiai prompttal bővül, a modell Opus
     # (`llm_kapu` „strategiai” sora), a 12 nyelvű kép eszközei előtöltve. Különben MINDEN a régi (karcsú) úton megy.
-    strat = _strat.mod(text, history)
-    system_prompt = _build_system_prompt(ctx, query=text) + (_strat.rendszer_toldat() if strat.aktiv else "")
+    strat = _strat.mod(text, history) if sz.strategiai and hatter is None else _strat.Mod()
+    system_prompt = (sz.rendszer or _build_system_prompt(ctx, query=text)) + (
+        _strat.rendszer_toldat() if strat.aktiv else "")
     messages = [{"role": "system", "content": system_prompt}]
     # TUDÁSBÁZIS = CSAK CLAUDE (a Kommandant, 11-22): a kör, amelyben a Kommandant tudásbázisából van tartalom (most
     # hívott `tudasbazis`, vagy egy korábbi, így jelölt válasz az előzményben), csak Claude-dal megy — SiliconFlow-
     # tartalék nélkül —, és nem hív SiliconFlow-ügynököt vagy általuk olvasott tárat (futar_kliens.sf_fele). Ha az
     # Anthropic nem elsődleges vagy nem elérhető, a jelölt előzmény tartalma ki sem megy.
     import futar_kliens
-    claude_kor = futar_kliens.claude_elerheto()
-    vedett = False
+    import llm_kapu as _lk
+    # a csak-Claude szerep (Leutnant) köre mindig Claude-dal megy (vagy hibával áll meg)
+    claude_kor = True if sz.csak_claude else futar_kliens.claude_elerheto()
+    # SZEMÉLYES ADAT (11-29/11-30): a jelölt bemenet (pl. a reggeli brief előtöltése egy receptből) védett kör — ami
+    # SiliconFlow-ügynökhöz vinné, nem fut
+    vedett = _lk.SZEMELYES_JEL in (text or "")
     for msg in history:
         tartalom = msg["content"]
         if futar_kliens.vedett_elozmeny(msg.get("agent_id")):
@@ -621,6 +698,11 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     pk = _pillanatkep(ctx, text)
     if pk:
         hely = len(messages) - 1 if len(messages) > 1 and messages[-1]["role"] == "user" else len(messages)
+        if hely == 1:
+            # 11-30: előzmény nélkül (új beszélgetés, a Leutnant háttérköre) a mag mögé tett rendszer-üzenet a kapuban a
+            # FELSŐ rendszerszövegbe olvadna — a cache-töréspont elé, és minden körben más lenne. Ilyenkor a Kommandant
+            # (a feladat) üzenete MÖGÉ kerül: ugyanabba a user-fordulóba, a töréspont mögött.
+            hely = len(messages)
         messages.insert(hely, {"role": "system", "content": pk})
 
     # ESZKÖZÖK IGÉNY SZERINT (2026-11-23, feldwebel/eszkoz_ut.py): az eszközlista állandó (mag + betöltő + lapozó, a
@@ -669,9 +751,15 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     valodi_eredmeny = 0
     #: HOPSZ (11-23, hopsz.py): a kör eszközhibái és a válasz — képesség-hiánynál a végén EGY kérelem a Fabernek
     import hopsz as _hopsz
-    hopsz_kor = _hopsz.Kor("a Feldwebel", text)
+    hopsz_kor = _hopsz.Kor(sz.nev, text)
+    #: a végrehajtó kör-adatai (a Feldwebelé változatlan: chat_id + a Kommandant szövege)
+    kor_adat = {"chat_id": chat_id, "text": text}
+    if sz is not FELDWEBEL:
+        kor_adat["szerep"] = sz.kulcs
+    if hatter is not None:
+        kor_adat["hatter"] = True
 
-    model_id = ctx.siliconflow_models.get(agent_id, "deepseek-ai/DeepSeek-V4-Pro")
+    model_id = sz.modell or ctx.siliconflow_models.get(agent_id, "deepseek-ai/DeepSeek-V4-Pro")
 
     # Agent loop — max 5 rounds of tool calls (last round forces text)
     # Round 0: force_tool=True → DeepSeek MUST call a tool (no hallucination)
@@ -682,9 +770,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     #: onnan olvassa), webes körben élőben is látszik (`kimenet`).
     kiszolgalo = None
     eszkoz_nevek: list = []
-    import llm_kapu as _lk
     from melleklet import van_melleklet
-    kotetlen = van_melleklet(text) or _lk.tanacs_keres(text)
+    # háttérkörben a kész adatblokkal (FACTUAL CONTEXT) érkező feladat sem kényszerít eszközt az első körben
+    kotetlen = van_melleklet(text) or _lk.tanacs_keres(text) or (hatter is not None and "FACTUAL CONTEXT" in text)
     for round_num in range(MAX_KOR):
         if round_num == MAX_KOR - 1 and _nyom is not None:
             # KÖRPLAFON (nyom): eddig minden kör eszközt hívott, ez az utolsó már eszköz nélkül megy — jel a kör nyomán
@@ -698,18 +786,19 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
             ctx, model_id, messages,
             use_tools=(round_num < MAX_KOR - 1), tools=eszkozkeszlet,
             purpose=(_strat.CEL_FELDWEBEL if strat.aktiv
-                     else "feldwebel/melyebb/telegram" if melyebb else "feldwebel/telegram"),
+                     else sz.cel_melyebb if melyebb else sz.cel),
             # mellékletnél és tanácskérésnél NEM kényszerítünk eszközt az első körben: vissza kell tudnia kérdezni
             force_tool=(round_num == 0 and not kotetlen),
             notes=kapu_notes,
-            csak_claude=vedett,
+            csak_claude=vedett or sz.csak_claude,
+            szerep=sz, jelez=jelez,
         )
         if not data:
             break
         kiszolgalo = data.get("model") or kiszolgalo
         kor_modell = str(data.get("model") or "")      # az eszközt hívó kör VALÓDI modellje (a tudásbázis-kapunak)
         if _kimenet is not None:
-            _kimenet.modell(data, ugynok="feldwebel")
+            _kimenet.modell(data, ugynok=sz.kulcs)
 
         choice = data.get("choices", [{}])[0]
         msg = choice.get("message", {})
@@ -754,8 +843,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                     return ism, None, ism
                 _et = _kimenet.eszkoz_indul(fn_name, fn_args) if _kimenet is not None else None
                 try:
-                    result = await _execute_tool(fn_name, fn_args, ctx, kor={"chat_id": chat_id, "text": text},
-                                                 modell=kor_modell, vedett=vedett)
+                    result = await _execute_tool(fn_name, fn_args, ctx, kor=kor_adat, modell=kor_modell, vedett=vedett)
                 except Exception as e:  # noqa: BLE001 — egy eszköz hibája ne vigye el a kört
                     result = json.dumps({"error": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
                 hopsz_kor.eszkoz(fn_name, fn_args, result)
@@ -804,8 +892,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                 else:
                     _et = _kimenet.eszkoz_indul(fn_name, fn_args) if _kimenet is not None else None
                     try:
-                        result = await _execute_tool(fn_name, fn_args, ctx, kor={"chat_id": chat_id, "text": text},
-                                                     modell=kor_modell, vedett=vedett)
+                        result = await _execute_tool(fn_name, fn_args, ctx, kor=kor_adat, modell=kor_modell,
+                                                     vedett=vedett)
                     except Exception as e:  # noqa: BLE001 — mint a JSON-ágon: a hiba eredmény (HOPSZ, nyom), nem kiesés
                         result = json.dumps({"error": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
                     hopsz_kor.eszkoz(fn_name, fn_args, result)
@@ -848,12 +936,13 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
         }]
         try:
             data = await _call_deepseek(ctx, model_id, synth_messages, use_tools=False, force_tool=False,
-                                        notes=kapu_notes, csak_claude=vedett, tools=eszkozkeszlet,
-                                        purpose=_strat.CEL_FELDWEBEL if strat.aktiv else "feldwebel/telegram")
+                                        notes=kapu_notes, csak_claude=vedett or sz.csak_claude, tools=eszkozkeszlet,
+                                        purpose=_strat.CEL_FELDWEBEL if strat.aktiv else sz.cel,
+                                        szerep=sz, jelez=jelez)
             if data:
                 kiszolgalo = data.get("model") or kiszolgalo
                 if _kimenet is not None:
-                    _kimenet.modell(data, ugynok="feldwebel")
+                    _kimenet.modell(data, ugynok=sz.kulcs)
                 choice = data.get("choices", [{}])[0]
                 msg = choice.get("message", {})
                 synth_content = (msg.get("content") or "").strip()
@@ -890,9 +979,20 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
             else:
                 debug_parts.append(f"  [{role}] {c[:150]}")
         debug_msg = "\n".join(debug_parts)
-        logger.error("Feldwebel empty response: %s", debug_msg)
-        await ctx.telegram_push(f"<b>FELDWEBEL DEBUG</b>\n<pre>{html_escape(debug_msg[:1500])}</pre>")
+        logger.error("%s empty response: %s", sz.fej, debug_msg)
+        await jelez(f"<b>{sz.fej} DEBUG</b>\n<pre>{html_escape(debug_msg[:1500])}</pre>")
+        if hatter is not None:
+            hatter.jegyzetek.extend(dict.fromkeys(kapu_notes))
+            hatter.eszkozok, hatter.modell, hatter.vedett = eszkoz_nevek, str(kiszolgalo or ""), vedett
         return ""
+
+    if hatter is not None:
+        # HÁTTÉRKÖR: az eredmény a hívóé (a recept / a feladat / az említés küldője), a jegyzetekkel együtt
+        hatter.jegyzetek.extend(dict.fromkeys(kapu_notes))
+        hatter.eszkozok, hatter.modell, hatter.vedett = eszkoz_nevek, str(kiszolgalo or ""), vedett
+        logger.info("%s háttérkör kész (%d karakter, eszközök: %s)", sz.fej, len(final_content),
+                    ", ".join(eszkoz_nevek) or "—")
+        return final_content
 
     # STRATÉGIAI NAPLÓ (2026-11-24): a stratégiai válasz ellenőrizhető állítása (a formai sor, determinisztikusan)
     # a Postgres-naplóba — a havi kör pontozza. A rögzítés (vagy a hiánya) a válasz alatt látszik.
@@ -917,17 +1017,17 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     if kapu_notes:
         safe_content += "\n\n" + "\n".join(f"<i>[{html_escape(n)}]</i>" for n in dict.fromkeys(kapu_notes))
     from cimzett import fejlec as _fejlec
-    await ctx.telegram_push(f"{_fejlec('feldwebel', kiszolgalo)}{' · <i>stratégiai mód</i>' if strat.aktiv else ''}"
+    await ctx.telegram_push(f"{_fejlec(sz.kulcs, kiszolgalo)}{' · <i>stratégiai mód</i>' if strat.aktiv else ''}"
                             f"\n\n{safe_content}")
 
     # Store in Bridge DB (a kabin előzménye — a stratégiai jegyzettel együtt, ahogy a Telegramon látszott)
     _store_bridge_reply(ctx, text, final_content + (f"\n\n_{strat_jegyzet}_" if strat_jegyzet else ""), agent_id,
-                        modell=kiszolgalo, eszkozok=eszkoz_nevek)
+                        modell=kiszolgalo, eszkozok=eszkoz_nevek, szerep=sz)
 
     # Trim old history
     trim_history(chat_id, max_entries=30)
 
-    logger.info("Feldwebel responded (%d chars, tool-use)", len(final_content))
+    logger.info("%s responded (%d chars, tool-use)", sz.fej, len(final_content))
     return final_content
 
 
@@ -942,14 +1042,19 @@ def modell_rovid(modell: str) -> str:
 
 async def _call_deepseek(ctx, model_id: str, messages: list, use_tools: bool = True, force_tool: bool = False,
                          notes: list | None = None, purpose: str = "feldwebel/telegram",
-                         csak_claude: bool = False, tools: list | None = None) -> dict:
+                         csak_claude: bool = False, tools: list | None = None, *, szerep: Szerep | None = None,
+                         jelez=None) -> dict:
     """Call the Bridge LLM gateway (Anthropic / SiliconFlow), optionally with tools.
 
     2026-11-22: ha a Bridge bekötötte a közös kaput (`ctx.llm_chat` = `server.sf_chat`), azon megy — ott dől el,
     Anthropic vagy SiliconFlow válaszol, és ott az önjavítás. A `notes` a váltások jegyzete a hívónak.
 
-    `csak_claude` (a kör tudásbázis-tartalmat hordoz): közvetlenül az Anthropic-kapu (`llm_kapu.chat`) — SiliconFlow-
-    tartalék NINCS, hibánál kimondott hiba. A Kommandant tudásbázisa csak Claude-modell promptjába kerülhet."""
+    `csak_claude` (a kör tudásbázis-tartalmat hordoz, vagy a szerep csak Claude — a Leutnant): közvetlenül az
+    Anthropic-kapu (`llm_kapu.chat`) — SiliconFlow-tartalék NINCS, hibánál kimondott hiba. A Kommandant tudásbázisa csak
+    Claude-modell promptjába kerülhet. `szerep`: a hibaüzenet feje és oka; `jelez`: hova megy a hibaüzenet (alap: a
+    Telegram / a kabin; háttérkörben a gyűjtő)."""
+    sz = szerep or FELDWEBEL
+    jelez = jelez or ctx.telegram_push
     try:
         payload = {
             "model": model_id,
@@ -983,10 +1088,8 @@ async def _call_deepseek(ctx, model_id: str, messages: list, use_tools: bool = T
                 notes.extend(kapu_notes or [])
             if err is not None:
                 err_msg = f"{err.get('code')}: {err.get('message', '')}"
-                logger.error("Feldwebel Claude-kör hiba: %s (tudásbázis-tartalom, nincs tartalék)", err_msg[:300])
-                await ctx.telegram_push(f"<b>FELDWEBEL</b> — API hiba: {html_escape(err_msg[:500])} (a beszélgetésben "
-                                        f"tudásbázis-tartalom van, ami csak Claude-nak mehet ki, ezért SiliconFlow-"
-                                        f"tartalékra nem váltok)")
+                logger.error("%s Claude-kör hiba: %s (csak Claude, nincs tartalék)", sz.fej, err_msg[:300])
+                await jelez(f"<b>{sz.fej}</b> — API hiba: {html_escape(err_msg[:500])} ({sz.claude_ok})")
                 return {}
             return data or {}
 
@@ -999,14 +1102,14 @@ async def _call_deepseek(ctx, model_id: str, messages: list, use_tools: bool = T
             notes.extend(kapu_notes or [])
         if err is not None:
             err_msg = f"{err.get('code')}: {err.get('message', '')}"
-            logger.error("Feldwebel LLM-kapu hiba: %s (model=%s, force_tool=%s)", err_msg[:300], model_id, force_tool)
-            await ctx.telegram_push(f"<b>FELDWEBEL</b> — API hiba: {html_escape(err_msg[:500])}")
+            logger.error("%s LLM-kapu hiba: %s (model=%s, force_tool=%s)", sz.fej, err_msg[:300], model_id, force_tool)
+            await jelez(f"<b>{sz.fej}</b> — API hiba: {html_escape(err_msg[:500])}")
             return {}
         return data or {}
 
     except Exception as e:
         logger.error("SiliconFlow API call failed: %s", e)
-        await ctx.telegram_push(f"<b>FELDWEBEL</b> — API hiba: {html_escape(str(e)[:500])}")
+        await jelez(f"<b>{sz.fej}</b> — API hiba: {html_escape(str(e)[:500])}")
         return {}
 
 
@@ -1246,6 +1349,16 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
         # a böngésző-lépés és a belépés megfigyelt tényei (vezérlő, űrlap, oldal, fiók) a kapu elé — kódból, nem a
         # modell argumentumából; a végrehajtó a lépés előtt újra összeveti őket
         a = await _ugyintezes.kapu_elott(name, a, kor)
+    szerep_kulcs = str((kor or {}).get("szerep") or "feldwebel")
+    hatter = bool((kor or {}).get("hatter"))
+    if hatter and not _bizalom.elesitve():
+        # HÁTTÉRKÖR (11-30, a Leutnant recept-, feladat- és említés-köre): nincs a Kommandant szava, ami fedné — a még
+        # nem élesített kapu mellett (ki / árnyék) kifelé ható lépés nem fut; élesítve a kapu dönt (javaslat)
+        o = _bizalom.osztaly(name, a)
+        if o not in _bizalom.FUTO_OSZTALY:
+            return json.dumps({"error": HATTER_TILTAS.format(forras=szerep_kulcs, nev=name,
+                                                             osztaly=_bizalom.OSZTALY_NEV.get(o, o))},
+                              ensure_ascii=False)
 
     async def _fut():
         return await _execute_tool_nyers(name, a, ctx, kor, modell=modell, vedett=vedett)
@@ -1253,7 +1366,14 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
     get_db = getattr(ctx, "get_db", None)
 
     def _kor():
-        return _bizalom.kor_feldwebel(get_db, chat_id) if kor and get_db else _bizalom.hatter_kor("feldwebel")
+        if hatter:
+            return _bizalom.hatter_kor(szerep_kulcs)
+        if not (kor and get_db):
+            return _bizalom.hatter_kor("feldwebel")
+        k = _bizalom.kor_feldwebel(get_db, chat_id)
+        if (kor or {}).get("szerep"):
+            k.forras = szerep_kulcs          # a „Mit tettem” lapon látszik, ki tette (pl. leutnant)
+        return k
     return await _bizalom.kapu(name, a, _kor, _fut, get_db=get_db)
 
 
@@ -1558,7 +1678,7 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
                 "teendo": ("MÉG NINCS a naptárban. Mondd el a Kommandantnak pontosan ezt a javaslatot, és kérdezd "
                            "meg: „Beírjam a naptárba? (igen / mehet)”. Egy szava elég; addig ne írd, hogy beírtad."),
             }, ensure_ascii=False)
-        if not (kor and _jovahagyas.azonnal_irhat(ctx.get_db, chat_id, kor.get("text") or "")):
+        if not (kor and not kor.get("hatter") and _jovahagyas.azonnal_irhat(ctx.get_db, chat_id, kor.get("text") or "")):
             return await _javasol()
 
         async def _ir():
@@ -2400,12 +2520,14 @@ def _fetch_open_tasks(ctx) -> str:
 
 
 def _store_bridge_reply(ctx, user_text: str, reply: str, agent_id: str, modell: str | None = None,
-                        eszkozok: list | None = None):
+                        eszkozok: list | None = None, szerep: Szerep | None = None):
     """Store Feldwebel reply in Bridge messages DB.
 
     A tárgy a kiszolgáló modellt és a hívott eszközöket is hordozza („Re: Feldwebel válasz · modell=… · eszközök=…”):
-    a webes felület előzménye innen mondja ki a válasz alatt, ki felelt — a Telegram-körökre is (2026-11-22)."""
-    targy = "Re: Feldwebel válasz"
+    a webes felület előzménye innen mondja ki a válasz alatt, ki felelt — a Telegram-körökre is (2026-11-22).
+    `szerep` (11-30): a Leutnant válasza a saját küldőjével és tárgyával megy (a kabin a saját ablakába teszi)."""
+    sz = szerep or FELDWEBEL
+    targy = sz.targy
     if modell:
         targy += f" · modell={modell}"
     if eszkozok:
@@ -2421,7 +2543,7 @@ def _store_bridge_reply(ctx, user_text: str, reply: str, agent_id: str, modell: 
             "INSERT INTO messages (timestamp, sender, recipient, subject, message, priority, thread_id, reply_to) "
             "VALUES (?, ?, 'kommandant', ?, ?, 'normal', ?, ?)",
             (datetime.now(timezone.utc).isoformat(),
-             f"feldwebel-{agent_id}",
+             sz.kuldo or f"feldwebel-{agent_id}",
              targy,
              reply,
              msg_id, msg_id)

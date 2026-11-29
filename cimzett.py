@@ -4,7 +4,9 @@ A Kommandant: „A telegrammomon keveredik melyik ügynök mit küld” és „s
 ügynöknek megy az üzi, ha véletlen keveredés lenne”.
 
 * `cimzett(szoveg)` — az üzenet ELEJÉN álló megszólítás („Kimi, …”, „DeepSeeknek: …”, „Kérdezd meg a GLM-et: …”,
-  „Feldwebel, …”, „Faber, …”, „cli-Claus, …”) → az ügynök kulcsa. Csak az elején: „mit mondott tegnap a Kimi?” nem megszólítás.
+  „Feldwebel, …”, „Leutnant, …” / „Hadnagy, …”, „Faber, …”, „cli-Claus, …”) → az ügynök kulcsa. Csak az elején: „mit
+  mondott tegnap a Kimi?” nem megszólítás.
+* `megszolitas_nelkul(szoveg)` — a szöveg az elején álló megszólítás nélkül („Leutnant, nézd meg…” → „nézd meg…”).
 * `fejlec(kulcs, modell)` — minden válasz egységes feje: ikon + NÉV + a TÉNYLEGESEN válaszoló modell
   („🔭 <b>KIMI</b> · Kimi K2.7”). A webes felület (`ui_kabin.tg_szoveg`) ugyanebből olvassa, ki beszél.
 """
@@ -14,6 +16,8 @@ import re
 
 UGYNOKOK = {
     "feldwebel": {"nev": "FELDWEBEL", "ikon": "🪖"},
+    # 11-30, a Kommandant: „lehetne még egy állandó ügynök mondjuk Sonnettel — általános feladatokra” (leutnant.py)
+    "leutnant": {"nev": "LEUTNANT", "ikon": "⭐"},
     "kimi": {"nev": "KIMI", "ikon": "🔭"},
     "deepseek": {"nev": "DEEPSEEK", "ikon": "⚡"},
     "glm5": {"nev": "GLM", "ikon": "🧩"},
@@ -22,12 +26,16 @@ UGYNOKOK = {
 }
 #: A Bridge ügynökei, akik név szerint szólíthatók (a SiliconFlow-n, a saját modelljükön válaszolnak).
 LLM_UGYNOKOK = ("kimi", "deepseek", "glm5")
+#: A név szerint szólítható CLAUDE-ügynökök (11-30): a Feldwebel gépezetével, csak az Anthropic-kapun (leutnant.py).
+CLAUDE_UGYNOKOK = ("leutnant",)
 
 _NEVEK = (
     (r"kimi", "kimi"),
     (r"deep[\s-]?seek|d[ií]psz[ií]k", "deepseek"),
     (r"glm(?:[\s-]?5(?:[.,]\d)?)?|dzsíelem", "glm5"),
     (r"feldwebel|feldvébel|feldvebel", "feldwebel"),
+    # a Leutnant (11-30): a Kommandant hadnagya — „Leutnant, …”, „Hadnagy, …”, „@leutnant …” (a kiejtés szerint is)
+    (r"leutnant|leutnánt|l[őö]jtnant|lájtnant|hadnagy", "leutnant"),
     (r"faber|fáber", "faber"),
     # cli-Claus: a Kommandant gépén futó Claude Code (11-22: „ha be van kapcsolva a gépen, akkor itt is látnom kéne”).
     # A puszta „Claus” a Bridge (Feldwebel) marad — a bot neve is Claus.
@@ -52,6 +60,16 @@ def cimzett(szoveg: str) -> str | None:
     s = szoveg or ""
     m = _ELEJE.match(s) or _KERD.match(s)
     return _kulcs(m.group("nev")) if m else None
+
+
+def megszolitas_nelkul(szoveg: str) -> str:
+    """A szöveg az ELEJÉN álló közvetlen megszólítás nélkül („Leutnant, nézd meg…” → „nézd meg…”, „@leutnant x” →
+    „x”). A „Kérdezd meg a hadnagyot, …” alak változatlan marad (az a mondat része). Megszólítás nélkül a szöveg."""
+    s = szoveg or ""
+    m = _ELEJE.match(s)
+    if not m or _kulcs(m.group("nev")) is None:
+        return s
+    return s[m.end():].lstrip()
 
 
 def modell_rovid(modell: str) -> str:
