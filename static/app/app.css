@@ -481,6 +481,11 @@ dialog.modal { border-color: transparent; border-radius: 20px; box-shadow: var(-
 .belepes-doboz { border-radius: 22px; box-shadow: var(--shadow-lg); }
 .ertesito { background: var(--ink); color: var(--bg); }
 .ertesito.hiba { background: var(--problem); color: var(--bg); }
+/* a kattintható sor megmondja, mit nyit (11-29) */
+.megnyit { display: block; margin-top: 5px; color: var(--link); font-size: 12.5px; font-weight: 600; }
+.esemeny { cursor: pointer; }
+.esemeny:hover .megnyit { text-decoration: underline; text-underline-offset: 2px; }
+.esemeny:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .tema-gomb { margin-left: auto; width: 30px; height: 30px; font-size: 15px; color: var(--ink-2); }
 
 /* ── szűkebb képernyő: a munkapad fiókba megy ─────────────── */

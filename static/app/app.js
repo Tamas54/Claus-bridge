@@ -1395,7 +1395,8 @@ function esemenySor(e) {
   const felirat = { pending: 'vár', in_progress: 'folyamatban', completed: 'kész', open: 'nyitott', resolved: 'lezárva', failed: 'hiba', cancelled: 'törölve' }[a] || e.allapot;
   return el('button', { class: 'esemeny', onclick: () => esemenyNyit(e) },
     el('span', { class: 'jel' }, jel),
-    el('span', {}, el('span', { class: 'cim' }, e.cim), el('small', {}, e.ki || '')),
+    el('span', {}, el('span', { class: 'cim' }, e.cim), el('small', {}, e.ki || ''),
+      el('span', { class: 'megnyit' }, { brief: 'Elolvasom ›', vita: 'Megnyitom a vitát ›', feladat: 'Megnyitom ›' }[e.tipus] || 'Megnyitom ›')),
     el('span', { class: 'jobbra' }, felirat ? allapotChip(felirat, fajta) : null, el('small', {}, relativ(e.ido))));
 }
 
@@ -1427,7 +1428,9 @@ function kozosFeladatSor(f) {
     f.fajta === 'hiba' && f.hibakod ? f.hibakod : null].filter(Boolean).join(' · ');
   return el('button', { class: 'esemeny', title: 'Részletek: a feladat, a válaszok, az összefoglaló — és itt szólhatsz bele', onclick: () => feladatNyit(f.id) },
     el('span', { class: 'jel' }, f.elozmeny ? '↳' : '⁂'),
-    el('span', {}, el('span', { class: 'cim' }, cim), el('small', {}, al), ugynokPontok(f.ugynokok)),
+    el('span', {}, el('span', { class: 'cim' }, cim), el('small', {}, al), ugynokPontok(f.ugynokok),
+      // 11-29, a Kommandant: „nem látom hol az anyag amit megcsinált - hova kattintok?” — a sor mondja meg, mit nyit
+      el('span', { class: 'megnyit' }, f.fajta === 'kesz' ? 'Megnyitom az eredményt ›' : f.fajta === 'hiba' ? 'Megnézem, mi történt ›' : 'Megnézem, hol tart ›')),
     el('span', { class: 'jobbra' }, allapotChip(f.allapot_szoveg, f.fajta), el('small', {}, relativ(f.ido))));
 }
 
