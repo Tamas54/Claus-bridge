@@ -85,6 +85,10 @@ azóta saját úton épült meg; ha a Kommandant elő akarja venni, külön kér
 - **Kabin-felület: a „solidus” skin szerint** (`feat/kabin-skin` ág, `static/app/app.css` fejléce). Színt csak
   tokenből (`var(--…)`) használj, hogy a világos és a sötét téma is működjön; ami a Kommandant döntésére vár, bíbor
   (`--needs`), az elsődleges gomb arany (`--accent`). Új lapot előbb helyi előnézetben nézz meg mindkét témában.
+- **Ami elkészült, az OTT olvasható, ahol a Kommandant rákattint** (11-29: „nekem ott kéne ahol meg akarom nézni
+  kattintásra … a dokumentumot azóta is keresem”). Minden eredménynek (jelentés, dokumentum, diasor, átirat, dosszié)
+  legyen helyben megnyíló nézete a kabinban; a letöltés csak másolat, beszédes fájlnévvel. Word- és diasor-fájlnál a
+  helyben nézet a Studio lapképe vagy szerkesztő-linkje — ne csak letöltőgomb legyen. A kattintható sor mondja meg, mit nyit.
 - **A Kommandant felé magyarul, röviden, kijelentő módban.** Kódban a meglévő magyar névadást kövesd.
 
 ## Tesztelés
