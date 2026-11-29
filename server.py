@@ -1938,6 +1938,11 @@ def _trigger_agent_replies(original_msg_id: int, sender: str, message: str, agen
     (`modell=`). Eddig közvetlen SiliconFlow-POST volt, státusz nélkül: a 402-es hibatörzsből „(nincs válasz)” lett."""
 
     async def _reply(agent_id):
+        # A NYOM (01): minden megszólított ügynök válasza egy kör (a `gather` feladatai külön kontextusban futnak).
+        with nyom.kor(f"mention/{agent_id}", message, beszelgetes=f"uzenet:{original_msg_id}") as _gy:
+            await _reply_kor(agent_id, _gy)
+
+    async def _reply_kor(agent_id, _gy):
         try:
             system_prompt = build_agent_context(agent_id=agent_id, relevance_query=message) if PYRAMID_ENABLED else ""
             # ESZKÖZÖKKEL (2026-11-23): az @-említésre is a közös, korlátos hurok válaszol (`_rizs_eszkozhurok`)
@@ -1952,6 +1957,7 @@ def _trigger_agent_replies(original_msg_id: int, sender: str, message: str, agen
             else:
                 content = content or "(nincs válasz)"
             content = _with_sf_notes(content, _notes)
+            _gy.valasz = content if _err is None else ""
             _kiszolgalo = (data or {}).get("model") if _err is None else None
             # Store reply as Bridge message
             conn = get_db()
@@ -8472,6 +8478,22 @@ async def _anthropic_helyett(payload: dict, purpose: str, kert: str, nevesitett:
     return d, e
 
 
+def _sf_koztes_nyom(koztes: list, vegso, kert_modell: str) -> None:
+    """A csonkolás miatt újrapróbált, már KIFIZETETT köztes válaszok ára is a kör nyomába (01): mellékhívásként —
+    az ára és a tokenje számít, a szintje és a csonka-jele nem (a kör sorsát a végső válasz dönti el). A `vegso`
+    (ha a köztesek egyike megy tovább, pl. a „korábbi CSONKA válasz”) nem itt, hanem főhívásként számít. Sosem dob."""
+    try:
+        if not koztes:
+            return
+        import nyom
+        with nyom.mellek():
+            for d in koztes:
+                if d is not vegso:
+                    llm_kapu.nyom_sf(d, kert_modell, [])
+    except Exception as e:  # noqa: BLE001 — a nyom hiánya nem állíthatja meg a választ
+        logger.warning("sf_chat: a köztes válasz nem került a nyomba: %s", e)
+
+
 def _sf_nyom(data: dict | None, kert_modell: str, notes: list) -> None:
     """A kör nyomának (nyom.py, 01/1): a SiliconFlow válaszolt — vagy a kiesése után HELYETTE az Anthropic. Ez utóbbi
     hívást a kapu már jelentette (`_konyvel`); a `nyom_sf` ilyenkor csak a váltás jelét teszi a körre, nem számol
@@ -8499,6 +8521,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
     """
     import asyncio as _a, httpx
     notes: list[str] = []
+    _koztes: list = []      # a csonkolás miatt újrapróbált (kifizetett) köztes válaszok — a nyomnak (`_sf_koztes_nyom`)
     model = payload.get("model", "")
     _megszakito = llm_kapu.sf_megszakito
 
@@ -8615,6 +8638,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                                 f"újrapróbálva gondolkodás nélkül, UGYANAZZAL a kerettel")
                             logger.warning("sf_chat[%s] %s: gondolat-csonkolás %d-en, újra gondolkodás nélkül",
                                            purpose or "?", mid, cur)
+                            _koztes.append(data)
                             continue
                         if cur < _bovites_teteje:
                             nxt = min(cur * 2, _bovites_teteje)
@@ -8624,6 +8648,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                             logger.warning("sf_chat[%s] %s: csonkolás, keret %d → %d",
                                            purpose or "?", mid, cur, nxt)
                             body["max_tokens"] = nxt
+                            _koztes.append(data)
                             continue
                     # Nincs több próba: ne hazudjuk sikernek, de ne is dobjuk el — a hívó eldönti.
                     if cur >= _bovites_teteje:
@@ -8648,6 +8673,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                         notes.append(f"{attempt}. próbálkozásra sikerült ({mid})")
                     _gondolat_levag(data)
                     _megszakito.siker()
+                    _sf_koztes_nyom(_koztes, data, model)
                     _sf_nyom(data, model, notes)
                     return data, None, notes
                 last_err = err
@@ -8748,6 +8774,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                     notes.append(f"MODELLVÁLTÁS: a kért `{model}` nem volt elérhető, a választ `{mid}` adta")
                 _gondolat_levag(_csonka)
                 _megszakito.siker()
+                _sf_koztes_nyom(_koztes, _csonka, model)
                 _sf_nyom(_csonka, model, notes)
                 return _csonka, None, notes
             if _fizetes_vege or (last_err and last_err["code"] not in _SF_FAILOVER_WORTHY):
@@ -8766,9 +8793,11 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                        purpose or "?", last_err.get("code"))
         _a_data, _a_err = await _anthropic_helyett(payload, purpose, model, _nevesitett, notes)
         if _a_err is None:
+            _sf_koztes_nyom(_koztes, None, model)
             _sf_nyom(_a_data, model, notes)
             return _a_data, None, notes
         notes.append(f"az Anthropic-tartalék is elbukott ({_a_err.get('code')})")
+    _sf_koztes_nyom(_koztes, None, model)
     return None, last_err, notes
 
 
@@ -9103,6 +9132,31 @@ AI_TASK_SZINTEZIS_SORREND = ("kimi", "deepseek", "glm5")
 #: (`llm_kapu.keret_plafon`). Élesben a szintézis 16k → 32k-ra bővült: a Kimi K2.7 a `thinking=disabled` mellett is
 #: gondolkodott (mérve; a valódi kapcsoló a `sf_chat`-ben: `_sf_gondolat_igazit`). Ha 16k-n is csonkol, KIMONDVA csonka.
 SZINTEZIS_PLAFON = 16_000
+
+
+def _ai_task_szintezis(task_id: int) -> str:
+    """Az ai_task kész szintézise (a kör válasza a nyomnak); ha nincs, üres. Sosem dob."""
+    try:
+        conn = get_db()
+        try:
+            r = conn.execute("SELECT content FROM ai_task_results WHERE task_id = ? AND agent = 'szintézis' "
+                             "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+        finally:
+            conn.close()
+        return str(r[0] or "") if r else ""
+    except Exception as e:  # noqa: BLE001
+        logger.warning("ai_task #%s: a szintézis nem olvasható a nyomnak: %s", task_id, e)
+        return ""
+
+
+def _ai_task_kor(fut, cel: str, task_id: int, title: str, description: str):
+    """Az ai_task háttérszálának célfüggvénye kör-gyűjtővel (01): a szál nem örökli a hívó kontextusát, ezért a kör a
+    szálban nyílik; az ügynökök és a szintézis hívásai ide könyvelnek, a válasz a kész szintézis."""
+    def _szal():
+        with nyom.kor(cel, f"{title}\n{description}", beszelgetes=f"ai_task:{task_id}") as gy:
+            fut()
+            gy.valasz = _ai_task_szintezis(task_id)
+    return _szal
 
 
 async def _execute_ai_task(task_id: int, title: str, description: str, context: str, assigned_by: str,
@@ -10139,6 +10193,7 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
             finally:
                 loop.close()
 
+        _run_dispatch = _ai_task_kor(_run_dispatch, "ai_task/dispatch", task_id, title, description)   # a NYOM köre (01)
         threading.Thread(target=_run_dispatch, daemon=True).start()
         agents = list(parsed_agent_tasks.keys())
         return json.dumps({"status": "task_dispatched", "task_id": task_id, "mode": "pyramid_dispatch", "agents": agents})
@@ -10152,6 +10207,7 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                 output_format=output_format,
             ))
             loop.close()
+        _run = _ai_task_kor(_run, "ai_task/broadcast", task_id, title, description)   # a NYOM köre (01)
         threading.Thread(target=_run, daemon=True).start()
 
         return json.dumps({"status": "task_created", "task_id": task_id, "message": "Kimi + DeepSeek + GLM-5.2 dolgoznak rajta. Eredmény a dashboardon."})
@@ -10318,6 +10374,7 @@ async def api_ai_tasks(request):
                 output_format=output_format,
             ))
             loop.close()
+        _run = _ai_task_kor(_run, "ai_task/dashboard", task_id, title, description)   # a NYOM köre (01)
         threading.Thread(target=_run, daemon=True).start()
 
         return JSONResponse({
