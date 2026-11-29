@@ -15,14 +15,14 @@
 import { diktalas } from './diktalas.js';
 
 const UGYNOK = {
-  feldwebel: { betu: 'C', szin: '#22c3e6', rovid: 'Claus' },
-  kimi: { betu: 'K', szin: '#a78bfa', rovid: 'Kimi' },
-  deepseek: { betu: 'D', szin: '#60a5fa', rovid: 'DeepSeek' },
-  glm5: { betu: 'G', szin: '#34d399', rovid: 'GLM' },
-  faber: { betu: 'F', szin: '#fbbf24', rovid: 'Faber' },
+  feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
+  kimi: { betu: 'K', szin: '#b3a2f2', rovid: 'Kimi' },
+  deepseek: { betu: 'D', szin: '#86acf5', rovid: 'DeepSeek' },
+  glm5: { betu: 'G', szin: '#66cfa2', rovid: 'GLM' },
+  faber: { betu: 'F', szin: '#e2905c', rovid: 'Faber' },
 };
 // nem ablak, csak beszélő: a gépi Claus (Claude Code a Kommandant gépén) válasza a Claus-beszélgetésben (11-25)
-const BESZELO_JEL = { 'cli-claus': { betu: '🖥', szin: '#64748b', rovid: 'Claus · a gépen' } };
+const BESZELO_JEL = { 'cli-claus': { betu: '🖥', szin: '#aab3cc', rovid: 'Claus · a gépen' } };
 const HELYKITOLTO = {
   feldwebel: 'Írj Clausnak, vagy mondd el a mikrofonnal…',
   kimi: 'Kérdezd Kimit…',
@@ -41,7 +41,7 @@ const ESZKOZ_IGE = {
   statdata: 'StatData-adatot kért', analyze_upload: 'Képet elemzett',
 };
 const SZINT_NEV = { okos: 'okos', kozep: 'közép', olcso: 'olcsó' };
-const FELADAT_SZIN = '#f472b6';
+const FELADAT_SZIN = '#e39bc4';
 const feladatE = (id) => typeof id === 'string' && /^ugynok:\d+$/.test(id);
 const feladatUgynok = (id) => S.adat?.ugynokok.find((u) => u.id === id)?.feladat_ugynok || null;
 // egy ügynök jele: a fixeké a UGYNOK-ból, a feladat-ügynököké a nevéből
@@ -72,6 +72,12 @@ const S = {
 };
 
 // ── apróságok ─────────────────────────────────────────────────
+// TÉMA (2026-11-29): rendszer szerint, vagy kézzel — a gyökér `data-tema` jelzője kapcsolja a stíluslap színeit
+const TEMAK = { auto: 'rendszer szerint', sotet: 'sötét', vilagos: 'világos' };
+function temaAlkalmaz(t) {
+  if (t === 'sotet' || t === 'vilagos') document.documentElement.dataset.tema = t;
+  else delete document.documentElement.dataset.tema;
+}
 function olvas(kulcs, alap) { try { return JSON.parse(localStorage.getItem(kulcs)) ?? alap; } catch { return alap; } }
 function ir(kulcs, ertek) { try { localStorage.setItem(kulcs, JSON.stringify(ertek)); } catch { /* privát mód */ } }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -138,7 +144,7 @@ function md(szoveg) {
 function avatar(ki, { kicsi = false, pont = null } = {}) {
   const u = jel(ki);
   const betu = u ? u.betu : ki === 'postalada' ? '✉' : (ki || '?').slice(0, 1).toUpperCase();
-  const szin = u ? u.szin : '#94a3b8';
+  const szin = u ? u.szin : '#aab3cc';
   return el('span', { class: `avatar${kicsi ? ' kicsi' : ''}`, style: `background:${szin}`, 'aria-hidden': 'true' },
     betu, pont ? el('span', { class: `pont ${pont}` }) : null);
 }
@@ -229,7 +235,7 @@ function belepesNezet() {
   gyoker.className = 'belepes';
   gyoker.replaceChildren(el('main', { class: 'belepes-doboz' },
     el('div', { class: 'marka' }, el('img', { src: '/app/ikon.svg', alt: '', width: '40', height: '40' }),
-      el('div', {}, el('b', {}, 'CLAUS BRIDGE'), el('small', {}, 'kabin'))),
+      el('div', {}, el('b', {}, 'Claus Bridge'), el('small', {}, 'kabin'))),
     el('h1', {}, 'Belépés'),
     el('p', {}, 'Jelszó nincs: a Bridge a Telegramodra küld egy egyszer használatos linket és egy kódot.'),
     linkGomb, kodResz, sav,
@@ -246,7 +252,7 @@ function kabinEpit() {
   R.bal = el('aside', { class: 'bal', 'aria-label': 'Ügynökök és beszélgetések' },
     el('div', { class: 'bal-fej' },
       el('div', { class: 'marka' }, el('img', { src: '/app/ikon.svg', alt: '', width: '30', height: '30' }),
-        el('div', {}, el('b', {}, 'CLAUS BRIDGE'), el('small', {}, 'kabin'))),
+        el('div', {}, el('b', {}, 'Claus Bridge'), el('small', {}, 'kabin'))),
       el('button', { class: 'ikon-gomb csak-mobil', 'aria-label': 'Bezár', onclick: fiokZar }, '✕')),
     el('div', { class: 'bal-gorgo' },
       el('div', { class: 'szakasz-cim' }, 'Ügynökök'), R.ugynokok,
@@ -255,7 +261,8 @@ function kabinEpit() {
       R.beszelgetesek),
     el('div', { class: 'bal-lab' },
       el('a', { class: 'gomb gomb-kicsi', href: '/dashboard' }, 'Régi műszerfal'),
-      el('button', { class: 'gomb gomb-kicsi', onclick: kilep }, 'Kilépés')));
+      el('button', { class: 'gomb gomb-kicsi', onclick: kilep }, 'Kilépés'),
+      temaGomb()));
 
   R.fejId = el('div', { class: 'fejlec-id' });
   R.padSzamlalo = el('span', { class: 'szamlalo sarga', hidden: true });
@@ -276,6 +283,20 @@ function kabinEpit() {
   R.kabin = el('div', { class: 'kabin' }, R.bal, R.kozep, R.jobb, el('div', { class: 'fatyol', onclick: fiokZar }));
   gyoker.replaceChildren(R.kabin);
   szerkesztoEpit();
+}
+
+function temaGomb() {
+  const cim = () => `Téma: ${TEMAK[olvas('kabin.tema', 'auto')] || TEMAK.auto} — kattintásra vált`;
+  const g = el('button', { class: 'ikon-gomb tema-gomb', title: cim(), 'aria-label': cim() }, '◐');
+  g.addEventListener('click', () => {
+    const sor = Object.keys(TEMAK);
+    const uj = sor[(sor.indexOf(olvas('kabin.tema', 'auto')) + 1) % sor.length];
+    ir('kabin.tema', uj);
+    temaAlkalmaz(uj);
+    g.title = cim(); g.setAttribute('aria-label', cim());
+    ertesit(`Téma: ${TEMAK[uj]}`);
+  });
+  return g;
 }
 
 function fiokNyit(melyik) { S.ref.kabin.classList.add(`${melyik}-nyitva`); }
@@ -361,8 +382,8 @@ function balRajzol() {
 // gomb: Hozzászólok (a következő szóló neki válaszol) és Parancs (jóváhagy és utasít — a szavaiból feladatlista, azonnal
 // fut). A PARANCS-blokk a szálban tételenként mutatja az állapotot (fut / kész + link / hibás + ok).
 const VITA_JEL = {
-  moderator: { betu: 'M', szin: '#64748b', rovid: 'Moderátor' },
-  pyramid: { betu: '▲', szin: '#475569', rovid: 'Pyramid' },
+  moderator: { betu: 'M', szin: '#aab3cc', rovid: 'Moderátor' },
+  pyramid: { betu: '▲', szin: '#c9cfe0', rovid: 'Pyramid' },
 };
 const VALTOZAS_FAJTA = { tart: 'semleges', 'erősít': 'kesz', enged: 'var', 'vált': 'hiba', 'új': 'fut' };
 const TETEL_ALLAPOT = {
@@ -579,7 +600,7 @@ function fejlecRajzol() {
     ki = 'postalada'; cim = 'Postaláda'; al = 'üzenetek neked a Claude-októl és a Bridge-től';
   }
   S.ref.fejId.replaceChildren(
-    n.tipus === 'vita' ? el('span', { class: 'avatar', style: 'background:#334155;color:var(--ink)' }, '#') : avatar(ki),
+    n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
 }
 
@@ -1671,5 +1692,6 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') fiokZar(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
+temaAlkalmaz(olvas('kabin.tema', 'auto'));
 visszaMegjegyez();
 indit();

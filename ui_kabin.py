@@ -91,6 +91,7 @@ FAJLOK = {
     "ikon-192.png": "image/png",
     "ikon-512.png": "image/png",
     "ikon-maskable-512.png": "image/png",
+    "atkinson-next.woff2": "font/woff2",       # a skin betűje (Atkinson Hyperlegible Next, OFL), helyből
 }
 
 #: A felület ügynökei: azonosító → (név, szerep). A `feldwebel` a fő asszisztens (a Telegram-agy).
@@ -311,7 +312,7 @@ _LAP_FEJ = ("<!doctype html><html lang='hu'><head><meta charset='utf-8'><meta na
             "content='width=device-width,initial-scale=1'><meta name='referrer' content='no-referrer'>"
             "<title>Belépés · Claus Bridge</title><link rel='stylesheet' href='/app/app.css'></head>"
             "<body class='belepes-lap'><main class='belepes-doboz'><div class='marka'><img src='/app/ikon.svg' alt='' "
-            "width='40' height='40'><div><b>CLAUS BRIDGE</b><small>kabin</small></div></div>")
+            "width='40' height='40'><div><b>Claus Bridge</b><small>kabin</small></div></div>")
 
 
 def _lap(belso: str, status: int = 200) -> HTMLResponse:
