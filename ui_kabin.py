@@ -43,6 +43,13 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      jóváhagyásra váró felfedezett eljárások és az elavultak), a lapon az útmutatók, a megtanult eljárások (törzs,
      szerkesztés — a Kommandant mentése zárolja az ügynök elől —, előző verzió, törlés, „elavult”) és a jelölt-kártyák.
 
+  10. CSATORNÁK ÉS ADATFORRÁSOK (2026-11-29, Opus-prompt 05): a munkapad „Csatornák” kártyája (`csatorna_bekotes.
+     kabin_allapot()`: él / kimaradt és miért / eldobott üzenetek, mi hiányzik és mi a teendő), és a bal sáv
+     „Adatforrások” lapja (`adat_bekotes.kabin_allapot()`: forrásonként a dokumentumszám, az utolsó szinkron, a hiba,
+     Csatlakoztatás / Leválasztás). Az OAuth-link CSAK a hitelesített válaszba kerül; a visszahívás
+     (`/api/ui/adat/visszahivas`) a `state`-tel hitelesít (a SameSite=Strict süti a szolgáltató átirányításával nem
+     jön át), ezért nincs az `API_UTAK` (süti-kapu) között.
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1397,6 +1404,9 @@ async def api_allapot(request: Request):
         "bongeszo": {"var": len(_ugy().atvetelek())},
         # 11-29 (Opus-prompt 04): a jóváhagyásra váró felfedezett eljárások és az elavultak (bíbor jelvény)
         "eljarasok": await _eljaras_jelzes(),
+        # 11-29 (Opus-prompt 05): a hibás adatforrások (bíbor jelvény) és a munkapad „Csatornák” kártyája
+        "adat": await _gyorstar("adat_jelzes", _adat_jelzes_fv, {"hibas": 0, "elo": 0}),
+        "csatornak": await _gyorstar("csatornak", _csatornak_fv, None),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1785,7 +1795,130 @@ async def api_eljaras_jelolt(request: Request):
         leiras=str(b.get("leiras") or ""), torzs=str(b.get("torzs") or "")))
 
 
+# ══ CSATORNÁK ÉS ADATFORRÁSOK (Opus-prompt 05, 2026-11-29) ════════════════════════════════════════════════════════
+
+GYORSTAR_S = 30.0
+_GYORS: dict[str, tuple[float, object]] = {}
+
+
+def _adat_jelzes_fv():
+    import adat_bekotes
+    return adat_bekotes.kabin_jelzes()
+
+
+def _csatornak_fv():
+    import csatorna_bekotes
+    return csatorna_bekotes.kabin_allapot()
+
+
+async def _gyorstar(kulcs: str, fv, alap):
+    """30 mp-es gyorstár a 12 mp-enkénti állapot-lekérdezéshez (a PG-olvasás miatt szálon, időkorláttal). Sosem bukik."""
+    most = _most()
+    van = _GYORS.get(kulcs)
+    if van and most - van[0] < GYORSTAR_S:
+        return van[1]
+    try:
+        ertek = await asyncio.wait_for(asyncio.to_thread(fv), ELJARAS_IDOKORLAT_S)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("ui_kabin: a(z) %s állapota nem jött meg (%s)", kulcs, type(e).__name__)
+        return van[1] if van else alap
+    _GYORS[kulcs] = (most, ertek)
+    return ertek
+
+
+def _gyorstar_torol() -> None:
+    _GYORS.clear()
+
+
+@_vedett
+async def api_csatornak(request: Request):
+    import csatorna_bekotes
+    return JSONResponse(await asyncio.to_thread(csatorna_bekotes.kabin_allapot))
+
+
+@_vedett
+async def api_adat(request: Request):
+    import adat_bekotes
+    return JSONResponse(await asyncio.to_thread(adat_bekotes.kabin_allapot))
+
+
+@_vedett
+async def api_adat_csatlakoztat(request: Request):
+    """{nev, token? | email, jelszo? | feeds?} → {ok, uzenet} | {link} (OAuth: az engedélyező link CSAK ide kerül)."""
+    import adat_belepes
+    import adat_bekotes
+    b = await _torzs(request)
+    nev = str(b.get("nev") or "")
+    if nev not in adat_bekotes.KAPCSOLOK:
+        return JSONResponse({"hiba": "ismeretlen adatforrás"}, status_code=400)
+    _gyorstar_torol()
+    if adat_bekotes.KAPCSOLOK[nev]["mod"] == "oauth" and not b.get("meglevo"):
+        meglevo = adat_belepes.google_meglevo()
+        if adat_belepes.google_drive_megvan(meglevo):
+            out = await asyncio.to_thread(adat_bekotes.csatlakoztat, nev, {})
+            return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+        try:
+            link = adat_belepes.oauth_link(nev, _nyilvanos_cim(request) or "")
+        except ValueError as e:
+            return JSONResponse({"hiba": str(e)}, status_code=400)
+        return JSONResponse({"link": link, "uzenet": "Megnyitom az engedélyező lapot; a végén visszavisz ide."})
+    adat = {k: b.get(k) for k in ("token", "email", "jelszo", "feeds")}
+    out = await asyncio.to_thread(adat_bekotes.csatlakoztat, nev, adat)
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_adat_levalaszt(request: Request):
+    import adat_bekotes
+    b = await _torzs(request)
+    _gyorstar_torol()
+    out = await asyncio.to_thread(adat_bekotes.levalaszt, str(b.get("nev") or ""))
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_adat_szinkron(request: Request):
+    """„Szinkron most”: a forrás a következő cron-percben indul (a visszalépést is feloldja)."""
+    import adat_bekotes
+    b = await _torzs(request)
+    nev = str(b.get("nev") or "")
+    if nev not in adat_bekotes.KAPCSOLOK or not adat_bekotes.bekapcsolva(nev):
+        return JSONResponse({"hiba": "ez a forrás nincs csatlakoztatva"}, status_code=400)
+
+    def _most_inditsd():
+        kv = adat_bekotes._kv()
+        st = adat_bekotes.allapot(nev, kv)
+        st["kovetkezo"] = 0
+        kv.ir(adat_bekotes.KV_ALLAPOT + nev, st)
+    await asyncio.to_thread(_most_inditsd)
+    _gyorstar_torol()
+    return JSONResponse({"ok": True, "uzenet": "A következő percben indul."})
+
+
+async def api_adat_visszahivas(request: Request):
+    """Az OAuth-szolgáltató visszahívása — a `state` hitelesít (egyszer használható, 10 perc, a kapcsolóhoz kötött).
+    A kód és a token sem a lapra, sem a naplóba nem kerül."""
+    import adat_belepes
+    q = request.query_params
+    out = await asyncio.to_thread(adat_belepes.visszahivas, q.get("state", ""), q.get("code", ""), q.get("error", ""))
+    if out["ok"] and out.get("kapcsolo"):
+        import adat_bekotes
+        await asyncio.to_thread(adat_bekotes.csatlakoztat, out["kapcsolo"], {})
+    _gyorstar_torol()
+    cim = "Csatlakoztatva" if out["ok"] else "Nem sikerült"
+    return HTMLResponse(
+        f"<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+        f"<title>{cim}</title><body style='font-family:system-ui;padding:24px;max-width:520px;margin:auto'>"
+        f"<h2>{cim}</h2><p>{html.escape(out['uzenet'])}</p><p><a href='/app/?nezet=adat'>Vissza a kabinba, az "
+        f"Adatforrások lapra ›</a></p></body>", status_code=200 if out["ok"] else 400)
+
+
 API_UTAK = [
+    ("/api/ui/csatornak", ["GET"], api_csatornak),
+    ("/api/ui/adat", ["GET"], api_adat),
+    ("/api/ui/adat/csatlakoztat", ["POST"], api_adat_csatlakoztat),
+    ("/api/ui/adat/levalaszt", ["POST"], api_adat_levalaszt),
+    ("/api/ui/adat/szinkron", ["POST"], api_adat_szinkron),
     ("/api/ui/eljarasok", ["GET"], api_eljarasok),
     ("/api/ui/eljaras", ["GET"], api_eljaras),
     ("/api/ui/eljaras/ment", ["POST"], api_eljaras_ment),
@@ -1841,4 +1974,6 @@ def regisztral(app, deps: dict) -> None:
     r("/app/{utvonal:path}", methods=["GET"])(app_fajl)
     for ut, modok, fn in API_UTAK:
         r(ut, methods=modok)(fn)
+    # 11-29 (05): a visszahívás a `state`-tel hitelesít, nem a sütivel (lásd a modul fejlécét, 10.)
+    r("/api/ui/adat/visszahivas", methods=["GET"])(api_adat_visszahivas)
     logger.info("ui_kabin (Bridge UI v2) bekötve: /app + %d /api/ui út", len(API_UTAK))

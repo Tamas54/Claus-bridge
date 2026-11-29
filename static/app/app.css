@@ -723,3 +723,37 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .ej-kimaradt > summary { cursor: pointer; list-style: none; }
 .ej-kimaradt > summary::before { content: "▸ "; }
 .ej-kimaradt[open] > summary::before { content: "▾ "; }
+
+/* ── ADATFORRÁSOK ÉS CSATORNÁK (2026-11-29, Opus-prompt 05). Színt csak tokenből: ami a Kommandant lépésére vagy
+   döntésére vár (kulcs, fiók, OAuth, melyik csatorna), bíbor (--needs); az elsődleges gomb arany (.gomb-fo). ──────── */
+.ad-lista { display: grid; gap: 10px; }
+.ad-forras { display: grid; gap: 8px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 12px 14px; line-height: 1.45; }
+.ad-forras.be { box-shadow: inset 3px 0 0 var(--done), var(--shadow); }
+.ad-forras.hibas { box-shadow: inset 3px 0 0 var(--needs), var(--shadow); }
+.ad-fej { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ad-szam { margin-left: auto; font: 600 12px/1.4 var(--mono); color: var(--ink-2); }
+.ad-allapot { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.ad-allapot.hiba { color: var(--needs); }
+.ad-feeds { overflow-wrap: anywhere; }
+.ad-hiany, .cs-dontes { list-style: none; margin: 0; padding: 8px 10px; background: var(--needs-soft); color: var(--ink);
+  border-left: 3px solid var(--needs); border-radius: var(--radius-sm); display: grid; gap: 4px; font-size: 12.5px;
+  overflow-wrap: anywhere; }
+.ad-hiany b, .ad-hiany-cim { color: var(--needs); }
+.ad-hiany-cim { font-weight: 650; }
+.ad-urlap { box-shadow: none; padding: 0; background: transparent; }
+.ad-forras .gomb-sor { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.meroora.csatornak { display: grid; gap: 6px; }
+.cs-sor { border-bottom: 1px solid var(--hair-2); padding: 4px 0; }
+.cs-sor:last-child { border-bottom: 0; }
+.cs-sor > summary { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; cursor: pointer; list-style: none;
+  font-size: 13px; }
+.cs-sor > summary::before { content: "▸"; color: var(--ink-3); }
+.cs-sor[open] > summary::before { content: "▾"; }
+.cs-sor.var > summary b { color: var(--needs); }
+.cs-allapot { font-size: 12px; color: var(--ink-3); }
+.cs-allapot.kesz { color: var(--done); }
+.cs-allapot.hiba { color: var(--needs); }
+.cs-allapot.fut { color: var(--accent-text); }
+.cs-reszlet { display: grid; gap: 4px; padding: 6px 0 4px 16px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.cs-ok { color: var(--needs); }

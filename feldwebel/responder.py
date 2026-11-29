@@ -29,6 +29,9 @@ import ugyintezes as _ugyintezes
 # ELJÁRÁSOK (2026-11-29, Opus-prompt 04): az `eljaras` eszköz (útmutatók + megtanult eljárások), a kör eljárás-állapota,
 # az előtöltés LLM nélkül, a kör végi visszamérés és mentés (eljaras_bekotes.py)
 import eljaras_bekotes as _eljaras
+# SAJÁT ADATFORRÁSOK (2026-11-29, Opus-prompt 05): a `sajat_adat` eszköz (Drive, Notion, Obsidian… — adat_bekotes.py);
+# csak Claude-elsődlegességnél kínáljuk, és találattal a kör védett (mint a `tudasbazis`)
+import adat_bekotes as _adat
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -638,6 +641,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                 else:
                     ek.illok = [x for x in ek.illok if x["fajta"] != "tanult"]
             kategoriak = list(kategoriak) + [_eljaras.REJTETT]
+    # SAJÁT ADAT (05): a saját forrás kimondott nevére a rejtett `sajat_adat` kategória (egy eszköz; csak Claude-körben
+    # van az eszköz a készletben — `adat_bekotes.eszkoz_definiciok`)
+    if _adat.ESZKOZ in elerheto and "memoria" not in kategoriak and eszkoz_ut.sajat_adat_szandek(text):
+        kategoriak = list(kategoriak) + ["sajat_adat"]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -755,7 +762,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                     eszkoz_nevek.append(fn_name)
                     valodi_eredmeny += 1
                 messages.append(tool_msg)
-                if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or (
+                if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
                         fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
@@ -792,7 +799,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                         _kimenet.eszkoz_kesz(_et, result)
                     eszkoz_nevek.append(fn_name)
                     valodi_eredmeny += 1
-                    if futar_kliens.tudasbazis_tartalom(fn_name, result):
+                    if futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1109,7 +1116,8 @@ async def _eszkozkeszlet() -> list:
     kezelője (feladat_ugynok.py)."""
     from feldwebel import eszkoz_ut
     import kivonat as _kivonat
-    osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _szimulator_eszkozok() + [FABER_DEF]
+    osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
+              + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
 
@@ -1257,6 +1265,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # résztvevők SiliconFlow-modellek: tudásbázis-tartalmú körből a szöveg nem mehet (`futar_kliens.SF_FELE_IRASKOR`).
         from pyramid import vita as pyramid_vita
         return await pyramid_vita.feldwebel_hiv(args or {}, ctx)
+    if name == _adat.ESZKOZ:
+        # a Kommandant saját adatforrásai: csak Claude-modellnek (a kínai modell kimondott hibát kap — adat_bekotes)
+        import asyncio as _aio
+        return await _aio.to_thread(_adat.eszkoz, args or {}, modell=modell)
     if futar_kliens.sajat_e(name):
         return await futar_kliens.hiv(name, args, get_db=ctx.get_db, modell=modell)
 

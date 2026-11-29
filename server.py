@@ -97,6 +97,10 @@ import strategiai
 import nyom
 # BIZALMI KAPU (2026-11-29, bizalom.py): a kifelé ható lépések kapuja; a kívülről jött eszköz-eredmény adatblokkban
 import bizalom
+# CSATORNÁK ÉS ADATKAPCSOLÓK (2026-11-29, Opus-prompt 05): Signal/WhatsApp/… a `csatornak.Kozpont`-on át (üres
+# CSATORNAK: semmi nem indul), a közös értesítő (`ertesit`), a saját adatforrások szinkronja és a `sajat_adat`
+import csatorna_bekotes
+import adat_bekotes
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -11034,6 +11038,10 @@ async def _telegram_szoveg(text: str):
 
 TELEGRAM_DARAB = 3900
 
+# A KÖZÖS ÉRTESÍTŐ (2026-11-29, Opus-prompt 05, csatorna_bekotes.ertesit): elsődleges csatorna nélkül PONTOSAN a mai
+# Telegram-út (ugyanezek a függvények, késői kötéssel — a tesztek a server függvényeit cserélhetik).
+csatorna_bekotes.beallit(telegram=lambda t: _telegram_push(t), telegram_szigoru=lambda t: _telegram_push_strict(t))
+
 
 def telegram_darabol(text: str, hatar: int = TELEGRAM_DARAB) -> list[str]:
     """Telegram-üzenetdarabok (≤ hatar jel): bekezdéshatáron, ha nem megy, sorhatáron, végül szóhatáron vág."""
@@ -12091,7 +12099,8 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     Bridge UI v2 (2026-11-22): CSATORNAFÜGGETLEN — ugyanez az agy szolgálja ki a webes felületet (`/app`,
     `_asszisztens_kor`). A különbség csak a `csatorna`: a tárolt üzenet tárgya („Telegram:” / „Web:”) és a modellnek
     mondott forrás. Hogy a válasz hova megy, azt a `kimenet` modul dönti el (webes körben a webre)."""
-    _forras = "a webes felületről" if csatorna == "web" else "Telegramról"
+    # 11-29 (05): új csatornáról (Signal, WhatsApp…) jövő üzenetnél a modell a valódi forrást látja
+    _forras = {"web": "a webes felületről", "telegram": "Telegramról"}.get(csatorna, f"a(z) {csatorna} csatornáról")
     # 0. Faber-parancs (/tanulj, /faber, /vissza): aláírva a 'faber' címzettnek, LLM nélkül (faber_relay.py)
     if faber_relay.parancs_e(text):
         _kor_ut("faber/parancs", llm=False)
@@ -12888,7 +12897,8 @@ try:
         # történt meghívás, nem azt, kivel beszél a vendég.
         ertesit=_yr_vendeg_ertesites,
         hq_ertesit=_hq_ertesites,
-        telegram_push=_telegram_push_strict,
+        # NOTRUF (11-29, 05): a közös értesítőn — elsődleges csatorna nélkül a szigorú Telegram-út (bukásnál dob)
+        telegram_push=csatorna_bekotes.ertesit_surgos,
     )
 except Exception as _yr_e:  # noqa: BLE001
     logger.error("YoungeReka chat-felület bekötése bukott (a Bridge megy "
@@ -13231,7 +13241,7 @@ async def _nachtschicht_ejszaka():
         from feldwebel.history import add_message
         await nachtschicht.ejszaka(
             forras=nachtschicht.BridgeForras(get_ctx(), get_db), get_db=get_db, memoria_ir=memoria_ir,
-            telegram=_telegram_push, faber_kerelem=_faber_kerelem_onjavitasbol,
+            telegram=csatorna_bekotes.ertesit_rendes, faber_kerelem=_faber_kerelem_onjavitasbol,
             elozmeny=lambda t: add_message(TELEGRAM_CHAT_ID, "assistant", t,
                                            nachtschicht.FELADO + futar_kliens.CLAUDE_CSAK_JEL))
     except Exception as e:  # noqa: BLE001 — a cron-szál menjen tovább
@@ -13693,7 +13703,7 @@ hopsz.beallit(get_db=get_db, memoria_ir=memoria_ir, bot_token=lambda: TELEGRAM_B
 
 # KÖZLÉS-FIGYELŐ (11-23, kozles_figyelo.py): a jelzés a Kommandantnak (_telegram_push), az X csak tervezet (action_drafts);
 # a tár az elso_kozles Postgrese (ELSO_KOZLES_PG_DSN). KOZLES_FIGYELO=0: semmi.
-kozles_figyelo.beallit(get_db=get_db, telegram=_telegram_push)
+kozles_figyelo.beallit(get_db=get_db, telegram=csatorna_bekotes.ertesit_rendes)     # 11-29 (05): a közös értesítőn
 
 
 async def _cron_loop():
@@ -13793,9 +13803,15 @@ async def _cron_loop():
             # PIAC-ELTÉRÉS (2026-11-23): naponta egyszer 12:00 után (Budapest), ÁRNYÉK-MÓDBAN — csak napló és pontozás,
             # kereskedés nincs (piac_elteres.py; PIAC_ELTERES=0 leállítja; napló nélkül jelzés sincs)
             piac_elteres.cron_lepes(now_local, telegram=_telegram_push)
+            # ADATKAPCSOLÓK (2026-11-29, 05): kapcsolónként 30 percenként, egymás után, hiba után visszalépéssel; a helyi
+            # mappa a futáron át (adat_bekotes.py; ADAT_SZINKRON=0 leállítja; bekapcsolt forrás nélkül semmi)
+            try:
+                await adat_bekotes.cron_lepes(get_db=get_db)
+            except Exception as e:  # noqa: BLE001 — a szinkron hibája ne állítsa meg a cront
+                logger.error("Adatkapcsoló-szinkron hiba: %s", e)
             # STRATÉGIAI MÓD (2026-11-24): reggel (07:20, Budapest) a nyitó — 3 helyzet a 12 nyelvű képből, álláspont,
             # kérdés; minden hónap 1-jén a lejárt állítások pontozása (strategiai.py; STRATEGIAI_MOD / _REGGELI=0 leállítja)
-            strategiai.cron_lepes(now_local, telegram=_telegram_push, chat=sf_chat,
+            strategiai.cron_lepes(now_local, telegram=csatorna_bekotes.ertesit_rendes, chat=sf_chat,
                                   elozmeny=_strategiai_elozmeny, tarol=_strategiai_tarol)
 
             # Daily cleanup: delete uploads older than 7 days (runs once at ~04:00 UTC)
@@ -14250,6 +14266,27 @@ def _start_cron_scheduler():
     logger.info("Cron scheduler background thread started")
 
 _start_cron_scheduler()
+
+
+# ══ CSATORNÁK (2026-11-29, Opus-prompt 05, csatorna_bekotes.py) ══════════════════════════════════════════════════════
+# A `/hook/<csatorna>` utak (az `/api/`-n kívül: az út maga hitelesít — aláírás, titkos útszakasz); a futár adat-tétele
+# a `/api/adat/futar` úton (munkáskulccsal az api_kapu mögött + a futár HMAC-aláírásával). A központ csak nem üres
+# CSATORNAK mellett indul, saját szálon; küldeni csak élesített kapuval és a csatorna kapcsolójával lehet.
+csatorna_bekotes.regisztral(mcp)
+
+
+@mcp.custom_route(adat_bekotes.FUTAR_UT, methods=["POST"])
+async def api_adat_futar(request: Request):
+    """A futár aláírt adat-tétele (futar_adat_gep.py): a dokumentumok az adattárba, csak élő kérésre."""
+    try:
+        b = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"hiba": "JSON kell"}, status_code=400)
+    kod, valasz = await asyncio.to_thread(adat_bekotes.futar_tetel, str((b or {}).get("uzenet") or ""))
+    return JSONResponse(valasz, status_code=kod)
+
+
+csatorna_bekotes.indit_hatterben(_handle_telegram_message, lambda: TELEGRAM_CHAT_ID)
 
 
 def _start_startup_watchdog(port: int, timeout_sec: int = 180):

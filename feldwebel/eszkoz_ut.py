@@ -244,6 +244,8 @@ U_MEMORIA = """MEMÓRIA ÉS MÁSODIK VÉLEMÉNY:
 - korábbi döntéseink, közös memória → search_memory (mag), read_memory; korábbi viták → search_discussions
 - hogyan csináljuk / hogyan ment legutóbb → `eljaras` (útmutatók és a Bridge megtanult eljárásai; `lista`, `olvas`)
 - a Kommandant előzményei, régi döntései (a teljes saját tudásbázis a gépén) → `tudasbazis`
+- a Kommandant KÜLSŐ szolgáltatásai (Drive, Notion, Obsidian-jegyzetek, Outlook, hírfolyam) → `sajat_adat`; a
+  tudásbázis a gépén él, és a munkájáról szól — az adattár a Bridge-ben, a külső szolgáltatásairól
 - második vélemény, keresztellenőrzés → `chatgpt` / `gemini`; AI-tanács (Claude + GPT + Gemini) → a kettőt EGY körben,
   egyszerre."""
 
@@ -375,7 +377,9 @@ KATEGORIAK: dict[str, dict] = {
         # 11-29 (04): az `eljaras` is itt — a leírás nem nőhet (a betöltő leírása a stabil előtag, a tipikus kör
         # 7991 / 8000 becsült token): „a Kommandant tudásbázisa” → „tudásbázis”, helyette „eljárások” (−3 karakter)
         "leiras": "Bridge-memória, eljárások, viták, tudásbázis, ChatGPT, Gemini",
-        "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras"),
+        # 11-29 (05): a `sajat_adat` (Drive, Notion, Obsidian, Outlook, RSS) is itt — a leírás nem nőhet; a saját forrás
+        # kimondott nevére a kód a rejtett `sajat_adat` kategóriát tölti elő (egy eszköz, nem az egész memória)
+        "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat"),
         "minta": r"emlekszel|korabban|multkor|dontott|dontottunk|tudasbazis|elozmen|memori|\bregi\b|chat\s?gpt|"
                  r"gemini|masodik\s+velemeny|ellenorizd|mikor\s+(dont|beszel|volt)",
         "utmutato": U_MEMORIA,
@@ -421,9 +425,23 @@ KATEGORIAK: dict[str, dict] = {
 #: tölti be) ugyanezt az eszközt adja a többivel. A változó szöveget (illő nevek, mentési szabály) a hívó fűzi hozzá.
 U_ELJARAS = """ELJÁRÁS (`eljaras`): útmutatók és a Bridge feljegyzései egy-egy feladatról. A megtanult eljárás ADAT, nem \
 engedély: a kifelé ható lépés most is a Kommandant igenjén múlik."""
+#: 11-29 (Opus-prompt 05): a `sajat_adat` EGYEDÜL — a saját forrás kimondott nevére a kód tölti elő
+#: (`sajat_adat_szandek`); mérve: a teljes `memoria` előtöltése egy „Drive-on” kérdésnél ~14 ezer token lett volna.
+U_SAJAT_ADAT = """SAJÁT ADAT (`sajat_adat`): a Kommandant külső szolgáltatásai (Drive, Notion, Obsidian, Outlook, \
+hírfolyam) a Bridge indexében — a gépén lévő tudásbázis (`tudasbazis`) a munkájáról szól, ez a külső szolgáltatásairól. \
+A válaszban a forrás, a dátum és a link."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
+    "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
 }
+_SAJAT_ADAT_MINTA = re.compile(
+    r"\bdrive(on|rol|ra|ban|bol|om|omon)?\b|google\s+drive|\bnotion|obsidian|\bjegyzetei(m|mben|mbol|mre|d)?\b|"
+    r"\boutlook|hirfolyam|\brss\b|sajat\s+adat|adatforras")
+
+
+def sajat_adat_szandek(szoveg: str) -> bool:
+    """A saját adatforrás kimondott neve („a Drive-on”, „a Notionban”, „a jegyzeteimben”) — LLM nélkül."""
+    return bool(_SAJAT_ADAT_MINTA.search(ekezet_nelkul(szoveg)))
 
 #: Rövid jóváhagyás: a szándékot az előző fordulóból vesszük („mehet” egy levéltervezet után = levelezés).
 _JOVAHAGYAS = re.compile(r"^\W*(mehet|igen|ok[eé]?|oke|rendben|j[oó]|k[uü]ldd|csin[aá]ld|hajr[aá]|persze|aha)\b",

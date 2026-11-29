@@ -23,8 +23,10 @@ MI MARAD SZÁNDÉKOSAN NYILVÁNOS
 ------------------------------
 `/` (Railway-healthcheck), `/app/*` (a belépés maga), `/chat/*` (LESESAAL, saját belépés), `/saas/*` és
 `/api/delphoi/*` (DELPHOI, saját kulcs + Stripe-webhook), `/api/brief/*` (saját X-Delphoi-Key), `/api/ui/*`
-(az `ui_kabin` maga védi), `/mcp*` (saját hitelesítés), valamint a nyilvános adatok: `/api/news`,
-`/api/press_snapshots`, `/api/poll_results`.
+(az `ui_kabin` maga védi — az OAuth-visszahívás `/api/ui/adat/visszahivas` az egyszer használható `state`-tel),
+`/mcp*` (saját hitelesítés), `/hook/*` (a csatornák webhookjai, Opus-prompt 05: az út maga hitelesít — WhatsApp-
+és Twilio-aláírás, Signal: titkos útszakasz + helyi hálózat; `csatorna_bekotes.py`), valamint a nyilvános adatok:
+`/api/news`, `/api/press_snapshots`, `/api/poll_results`. A futár adat-tétele (`/api/adat/futar`) VÉDETT: munkáskulcs.
 Minden más `/api/…` út és a `/dashboard` védett — egy új végpont így alapból zárt, nem lehet elfelejteni.
 """
 from __future__ import annotations

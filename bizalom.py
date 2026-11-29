@@ -155,6 +155,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "eszkoztar": "olvas", "eredmeny_lapoz": "olvas",
     # ── a futár (futar_kliens.py) ──
     "tudasbazis": "olvas", "chatgpt": "olvas", "gemini": "olvas", "helyi_fajl": "olvas", "gep_allapot": "olvas",
+    # 11-29 (Opus-prompt 05): a saját adatforrások kereső indexe (adat_bekotes.py) — csak olvas
+    "sajat_adat": "olvas",
     # ── külső MCP-k (kulso_mcp.py) — az al-eszköz szerint: `_kulso_osztaly` ──
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
     # ── a Nachtschicht saját eszközei ──
@@ -432,6 +434,8 @@ BELSO_EREDMENY = frozenset({
     SZABALY_ESZKOZ, "create_calendar_event",
     # az `eljaras` maga jelöli: az útmutató megbízható szöveg, a megtanult eljárás saját adatblokkban (eljaras.adatkent)
     "eljaras",
+    # 11-29 (05): a `sajat_adat` találata maga is adatblokk (`adattar.talalatok_szovege`, saját címkével)
+    "sajat_adat",
 })
 
 
@@ -1808,6 +1812,27 @@ async def _futtat(muvelet: str, a: dict, k: Kor, it: Itelet, vegrehajt, get_db):
 
 # ══ 12. AZ EGYSZAVAS IGEN a Feldwebelben (LLM nélkül) ═════════════════════════════════════════════════════════════
 
+#: Opus-prompt 05 (11-29): belépés, fizetés és széf-művelet csak a kabinban hagyható jóvá — új csatornáról (Signal,
+#: WhatsApp, Discord, e-mail, SMS) az igen erre NEM fut; a nem (elvetés) mehet. A Telegram és a kabin útja változatlan.
+KABIN_OSZTALYOK = frozenset({"belep", "fizet"})
+KABIN_ESZKOZOK = frozenset({"belepes"})
+REGI_CSATORNAK = frozenset({"telegram", "web", ""})
+
+
+def _kor_csatorna() -> str:
+    """A futó kör csatornája a kimenetből (`kimenet.Kimenet.csatorna`); kimenet nélkül a Telegram-út."""
+    try:
+        import kimenet
+        k = kimenet.AKTUALIS.get()
+        return str(getattr(k, "csatorna", "") or "") if k is not None and getattr(k, "nyitva", False) else "telegram"
+    except Exception:  # noqa: BLE001
+        return "telegram"
+
+
+def csak_kabinban(eszkoz: str, args: dict | None) -> bool:
+    return eszkoz in KABIN_ESZKOZOK or osztaly(eszkoz, args or {}) in KABIN_OSZTALYOK
+
+
 async def igen_kezel(ctx, szoveg: str, chat_id, vegrehajto: Callable[[str, dict], Awaitable]) -> str | None:
     """A Kommandant egyszavas válasza a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) — LLM
     nélkül. → a válasz (már elküldve és az előzménybe írva), vagy None (a rendes kör megy)."""
@@ -1835,7 +1860,11 @@ async def igen_kezel(ctx, szoveg: str, chat_id, vegrehajto: Callable[[str, dict]
     except Exception:  # noqa: BLE001
         pass
     sorok = []
+    uj_csatorna = _kor_csatorna() not in REGI_CSATORNAK
     for f in fuggok:
+        if dontes == "igen" and uj_csatorna and csak_kabinban(f["eszkoz"], f["args"]):
+            sorok.append(f"🔒 Ezt csak a kabinban hagyhatod jóvá (belépés, fizetés, széf): {_rovid(f['kerdes'], 200)}")
+            continue
         if dontes == "nem":
             elvet(ctx.get_db, f["id"])
             _naplo(Itelet("elutasit", forras=f"uzenet:{uid}", idezet=szoveg, osztaly=osztaly(f["eszkoz"], f["args"]),
