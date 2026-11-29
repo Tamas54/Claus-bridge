@@ -45,6 +45,11 @@ A kivonatoló olvasó (Haiku, kivonat.py) sima úton marad: fillérekbe kerül, 
 várakozással nyújtaná. Újraindulás: a függő batch-ek azonosítója és egy életjel a `shared_memory`-ben (csak azonosító
 és idő); ha a Bridge éjjel újraindul, a gazdátlan batch-eket megszakítjuk, és az éjszaka egyszer elölről indul.
 `NACHTSCHICHT_BATCH=0`: a régi viselkedés (05:50, sima hívások, tételek egymás után).
+
+NYOM (2026-11-29, nyom.py): a terv és minden tétel EGY kör (`nyom.kor`, a cél a kapunak adott purpose, csak Claude).
+A kapu hívásai, a végrehajtó eszközei (`vegrehajto(nyomba=True)`) és a hurok körplafonja ebbe a körbe jelentenek. A
+tételek párhuzamosan is külön körök: a gyűjtő a `contextvars`-szal jár, és a `gather` minden tételnek saját kontextust
+másol. A nyom hiánya a munkát nem állítja meg.
 """
 from __future__ import annotations
 
@@ -62,6 +67,8 @@ from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
 from email.utils import parseaddr
 from typing import Callable
+
+import nyom
 
 logger = logging.getLogger("nachtschicht")
 
@@ -716,7 +723,12 @@ async def _hurok(messages: list, tools: list, *, purpose: str, szamla: Szamla, c
     egyszer jön le — `kivonat.EredmenyTar.ismetles`). `cache_rendszer` ("1h"): explicit cache-töréspont a vezető
     rendszerszöveg végén (llm_kapu) — csak ha a rendszerszöveg futások között bájtra azonos. `zaro_eszkozzel`: az
     utolsó (kényszerített szöveges) kör is megkapja az eszközlistát `tool_choice: none`-nal — így az előtag (eszközök
-    + rendszerszöveg) ott is cache-ből jön; eszközlista nélkül az egész kontextus újra íródna (Claude-kapun)."""
+    + rendszerszöveg) ott is cache-ből jön; eszközlista nélkül az egész kontextus újra íródna (Claude-kapun).
+
+    NYOM (11-29): ha a hurok eléri az utolsó, eszköz nélküli körét (a modell a plafonig eszközt hívott), az aktív kör
+    nyomán `korplafon` (a Nachtschicht tétele, a feladat-ügynök futása). Az egykörös záró hívás (`max_kor=1`) nem az.
+    Az eszközöket a hurok NEM jelenti: a végrehajtó teszi (Nachtschicht: `vegrehajto(nyomba=True)`, feladat-ügynök: a
+    `hopsz.Kor`) — a belső lapozó és a megismételt letöltés nem eszközhívás."""
     import kivonat
     import llm_kapu
 
@@ -747,6 +759,10 @@ async def _hurok(messages: list, tools: list, *, purpose: str, szamla: Szamla, c
             payload["tools"] = tools
         elif tools and zaro_eszkozzel:
             payload["tools"], payload["tool_choice"] = tools, "none"
+        if tools and max_kor > 1 and kor == max_kor - 1:
+            gy = nyom.aktiv()           # KÖRPLAFON: eddig minden kör eszközt hívott, ez már kényszerített szöveg
+            if gy is not None:
+                gy.korplafon = True
         data = await szamla.hiv(chat, payload, purpose)
         modell = str(data.get("model") or modell)
         choice = (data.get("choices") or [{}])[0]
@@ -859,20 +875,33 @@ async def studio_diasor(forras, cim: str, spec, modell: str = "") -> dict:
             "diak": len(diak)}
 
 
-def vegrehajto(forras, termes: Termes) -> Callable:
-    """A modell eszközhívásainak egyetlen kapuja: engedélylista → a forrás megfelelő ága. Sosem dob."""
+def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
+    """A modell eszközhívásainak egyetlen kapuja: engedélylista → a forrás megfelelő ága. Sosem dob.
+
+    `nyomba` (11-29): minden hívás — az elutasított is — a kör nyomába (`nyom.eszkoz_eredmeny`, a HOPSZ ítéletével).
+    A Nachtschicht saját köreiben True. A feladat-ügynök ezt a végrehajtót a saját `hopsz.Kor`-ján át jelenti, ott
+    False marad (különben kétszer számolna)."""
+    def _jelent(nev: str, args: dict, e: str, *, elutasitas: bool = False) -> str:
+        if nyomba:
+            nyom.eszkoz_eredmeny(nev, e, args=args, elutasitas=elutasitas)     # kör nélkül semmit nem tesz, nem dob
+        return e
+
     async def _v(nev: str, args: dict, modell: str = "") -> str:
         args = args if isinstance(args, dict) else {}
         ok = engedett(nev, args)
         if ok:
             logger.warning("nachtschicht: elutasított eszközhívás: %s", nev)
             termes.elutasitva.append(nev)
-            return _hiba(ok)
+            return _jelent(nev, args, _hiba(ok), elutasitas=True)
         if termes.eszkozok.count(nev) >= termes.plafon:
             termes.elutasitva.append(nev)
-            return _hiba(f"a(z) `{nev}` hívási kerete ({termes.plafon}) ebben a tételben elfogyott — "
-                         f"dolgozz a meglévő eredményekből, és fejezd be a tételt")
+            e = _hiba(f"a(z) `{nev}` hívási kerete ({termes.plafon}) ebben a tételben elfogyott — "
+                      f"dolgozz a meglévő eredményekből, és fejezd be a tételt")
+            return _jelent(nev, args, e, elutasitas=True)
         termes.eszkozok.append(nev)
+        return _jelent(nev, args, await _fut(nev, args, modell))
+
+    async def _fut(nev: str, args: dict, modell: str) -> str:
         try:
             if nev == "naptar":
                 tol = _datum(args.get("tol") or "") or datetime.now(timezone.utc)
@@ -930,11 +959,19 @@ async def tervez(a: Anyag, forras, *, szamla: Szamla, chat: Callable, max_tetel:
         tools = [futar_kliens.TUDASBAZIS_DEF]
     termes = Termes()
     prompt = TERV_PROMPT.format(ido=_bp(a.most), max_tetel=max_tetel, faber_max=FABER_MAX_EJ, anyag=anyag_szoveg(a))
-    szoveg, _ = await _hurok([{"role": "system", "content": prompt},
-                              {"role": "user", "content": "Tervezd meg a ma éjszakai munkát. A végén a JSON."}],
-                             tools, purpose=TERV_CEL, szamla=szamla, chat=chat,
-                             vegrehajto=vegrehajto(forras, termes), max_kor=TERV_MAX_KOR)
-    terv = json_kivesz(szoveg)
+    # NYOM (11-29): a terv is egy kör (a legdrágább, Opus-lépés) — a kérdés gépi összegzés, nyers anyag nélkül
+    kerdes = f"Az éjszakai munka terve: {len(a.eros())} erős jelből, {len(a.panaszok)} panasz-jelöltből"
+    with nyom.kor(TERV_CEL, kerdes, beszelgetes="nachtschicht:terv", csak_claude=True) as gy:
+        try:
+            szoveg, _ = await _hurok([{"role": "system", "content": prompt},
+                                      {"role": "user", "content": "Tervezd meg a ma éjszakai munkát. A végén a JSON."}],
+                                     tools, purpose=TERV_CEL, szamla=szamla, chat=chat,
+                                     vegrehajto=vegrehajto(forras, termes, nyomba=True), max_kor=TERV_MAX_KOR)
+        except BaseException as e:      # keret, kapuhiba, megszakítás: a nyomon kimondva (nem a modell üres válasza)
+            nyom.jel("megszakadt", type(e).__name__)
+            raise
+        terv = json_kivesz(szoveg)
+        gy.valasz = szoveg if terv is not None else ""
     if terv is None:
         logger.warning("nachtschicht: a terv nem JSON (%d karakter)", len(szoveg))
         return {"tetelek": [], "panaszok": [], "megjegyzes": "", "hiba": "a terv nem volt értelmezhető"}
@@ -1000,18 +1037,31 @@ def forras_szoveg(t: dict, a: Anyag) -> str:
 
 
 async def dolgozik(t: dict, a: Anyag, forras, *, szamla: Szamla, chat: Callable, tools: list) -> dict:
-    """Egy tétel Sonnet-hurokban. Az eredmény linkjeit a gép gyűjti (`Termes`), nem a modell szavára."""
+    """Egy tétel Sonnet-hurokban. Az eredmény linkjeit a gép gyűjti (`Termes`), nem a modell szavára.
+
+    NYOM (11-29): a tétel EGY kör (`beszelgetes="nachtschicht:<jel_id>"`). A válasza a kész tétel összegzése; a
+    termés nélküli tétel üres válasz (a gép ítélete, nem a modell szava), az állapota a nyom jelei között."""
     termes = Termes()
     prompt = MUNKA_PROMPT.format(ido=_bp(a.most), cim=t["cim"], tipus=t["tipus"], miert=t["miert"], mit=t["mit"],
                                  forras=forras_szoveg(t, a), max_kor=MUNKA_MAX_KOR, max_hivas=MAX_HIVAS_ESZKOZONKENT)
-    szoveg, modell = await _hurok([{"role": "system", "content": prompt},
-                                   {"role": "user", "content": "Készítsd el a tételt. A végén a JSON."}],
-                                  tools, purpose=MUNKA_CEL, szamla=szamla, chat=chat,
-                                  vegrehajto=vegrehajto(forras, termes), max_kor=MUNKA_MAX_KOR)
-    vege = json_kivesz(szoveg) or {}
-    van_termes = bool(termes.dokumentumok or termes.tervezetek)
-    allapot = "kesz" if van_termes and vege.get("allapot", "kesz") == "kesz" else "nem_sikerult"
-    return {**t, "allapot": allapot, "osszegzes": str(vege.get("osszegzes") or szoveg[:400]).strip(),
+    with nyom.kor(MUNKA_CEL, f"{t['tipus']}: {t['cim']} — {t['mit']}", beszelgetes=f"nachtschicht:{t['jel_id']}",
+                  csak_claude=True) as gy:
+        try:
+            szoveg, modell = await _hurok([{"role": "system", "content": prompt},
+                                           {"role": "user", "content": "Készítsd el a tételt. A végén a JSON."}],
+                                          tools, purpose=MUNKA_CEL, szamla=szamla, chat=chat,
+                                          vegrehajto=vegrehajto(forras, termes, nyomba=True), max_kor=MUNKA_MAX_KOR)
+        except BaseException as e:      # időtúllépés, keret, kapuhiba: a hívó mondja ki, a nyom is látja
+            nyom.jel("megszakadt", type(e).__name__)
+            raise
+        vege = json_kivesz(szoveg) or {}
+        van_termes = bool(termes.dokumentumok or termes.tervezetek)
+        allapot = "kesz" if van_termes and vege.get("allapot", "kesz") == "kesz" else "nem_sikerult"
+        osszegzes = str(vege.get("osszegzes") or szoveg[:400]).strip()
+        gy.valasz = (osszegzes or "kész") if allapot == "kesz" else ""
+        if allapot != "kesz":
+            nyom.jel("allapot", allapot)
+    return {**t, "allapot": allapot, "osszegzes": osszegzes,
             "dokumentumok": termes.dokumentumok, "tervezetek": termes.tervezetek, "modell": modell,
             "eszkozok": termes.eszkozok, "elutasitva": termes.elutasitva}
 

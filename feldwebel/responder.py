@@ -29,6 +29,20 @@ try:
 except ImportError:  # pragma: no cover
     _kimenet = None
 
+# NYOM (2026-11-29, nyom.py): a kör gyűjtőjét a hívó nyitja (server) — a Feldwebel nem nyit kört, csak jelez (a
+# körplafont); az eszközei a `hopsz.Kor`-on át jelentenek. A modul hiánya (önálló Feldwebel) sem hiba.
+try:
+    import nyom as _nyom
+except ImportError:  # pragma: no cover
+    _nyom = None
+
+
+def _nyom_eszkoz(nev: str, eredmeny) -> None:
+    """A modell nélkül, kódból futó ág (tweet, naptár-jóváhagyás, stratégiai helyesbítés) eszköze a kör nyomába — a
+    modell eszközei a `hopsz.Kor`-on át jelentenek. Kör nélkül semmit nem tesz, sosem dob."""
+    if _nyom is not None:
+        _nyom.eszkoz_eredmeny(nev, eredmeny)
+
 # ── Economic data API keys ──
 FRED_API_KEY = os.environ.get("FRED_API_KEY", "")
 
@@ -501,6 +515,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     import twitter_poszt as _twitter
     _tw = await _twitter.kezel(ctx, text, chat_id)
     if _tw is not None:
+        _nyom_eszkoz("tweet", _tw)
         _store_bridge_reply(ctx, text, _tw, agent_id, eszkozok=["tweet"])
         return _tw
 
@@ -508,6 +523,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     # a kód dönt (feldwebel/jovahagyas.py). Ami nem ilyen, az a rendes kör.
     _jv = await _jovahagyas.kezel(ctx, text, chat_id)
     if _jv is not None:
+        _nyom_eszkoz("calendar_create", _jv)
         _store_bridge_reply(ctx, text, _jv, agent_id, eszkozok=["calendar_create"])
         return _jv
 
@@ -516,6 +532,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     _hb = _strat.helyesbites(text)
     if _hb is not None:
         await ctx.telegram_push(f"🎖 <b>STRATÉGIAI NAPLÓ</b>\n\n{html_escape(_hb)}")
+        _nyom_eszkoz("strategiai_naplo", _hb)
         _store_bridge_reply(ctx, text, _hb, agent_id, eszkozok=["strategiai_naplo"])
         return _hb
 
@@ -592,6 +609,11 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
     from melleklet import van_melleklet
     kotetlen = van_melleklet(text) or _lk.tanacs_keres(text)
     for round_num in range(MAX_KOR):
+        if round_num == MAX_KOR - 1 and _nyom is not None:
+            # KÖRPLAFON (nyom): eddig minden kör eszközt hívott, ez az utolsó már eszköz nélkül megy — jel a kör nyomán
+            gy = _nyom.aktiv()
+            if gy is not None:
+                gy.korplafon = True
         # Több eszközös, többlépéses feladatnál (már legalább 2 eszközeredmény van) a kapu a közép szintet adja:
         # a kombinálás és a szintézis a Sonneté, az egyszerű kérdés marad a Haikun.
         melyebb = valodi_eredmeny >= 2
@@ -697,8 +719,11 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                     result = tar.lapoz(fn_args)
                 else:
                     _et = _kimenet.eszkoz_indul(fn_name, fn_args) if _kimenet is not None else None
-                    result = await _execute_tool(fn_name, fn_args, ctx, kor={"chat_id": chat_id, "text": text},
-                                                 modell=kor_modell, vedett=vedett)
+                    try:
+                        result = await _execute_tool(fn_name, fn_args, ctx, kor={"chat_id": chat_id, "text": text},
+                                                     modell=kor_modell, vedett=vedett)
+                    except Exception as e:  # noqa: BLE001 — mint a JSON-ágon: a hiba eredmény (HOPSZ, nyom), nem kiesés
+                        result = json.dumps({"error": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
                     hopsz_kor.eszkoz(fn_name, fn_args, result)
                     if _kimenet is not None:
                         _kimenet.eszkoz_kesz(_et, result)

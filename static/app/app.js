@@ -11,6 +11,9 @@
 // viták). Közép: beszélgetés a választott ügynökkel — gépelésjelző, élő
 // eszközhívás-sorok, a válasz alatt halványan a VALÓBAN kiszolgáló modell. Jobb sáv, „munkapad”: jóváhagyásra váró
 // tételek gombokkal, friss események, LLM-költés. Telefonon egy oszlop, a két sáv fiókba kerül.
+//
+// NYOM ÉS TANULÓ (11-29, Opus-prompt 01): a lezárt élő kabin-kör válasza alatt halk 👍 / 👎 (a kör nyomára ír,
+// `/api/ui/nyom/jel`); a munkapadon a „Tanuló” kártya (mód, nyomok, eltérés a kézi szinttáblától) — csak olvasás.
 
 import { diktalas } from './diktalas.js';
 
@@ -69,6 +72,8 @@ const S = {
   ref: {},
   idozito: null,
   feladatAblak: null,               // a nyitott közös feladat ablaka: {id, d, test, fejCim, jel, rajzolva, dolgozik}
+  zartKorok: {},                    // nézetkulcs → a munkamenetben lezárt kabin-körök: [{kor_id, ki, tol, ig}] (👍 / 👎)
+  jelek: {},                        // kor_id → {jel: 1|-1|null, hiba, folyik}
 };
 
 // ── apróságok ─────────────────────────────────────────────────
@@ -647,7 +652,7 @@ async function faberDont(id, dontes, gombSor, hibaSav) {
   }
 }
 
-function tetelCsomopont(t) {
+function tetelCsomopont(t, jelKor = null) {
   if (t.tipus === 'eszkozok') return eszkozBlokk(t.eszkozok);
   if (t.tipus === 'rendszer') return el('div', { class: 'rendszer-sor' }, t.szoveg);
   if (t.tipus === 'esemeny') {
@@ -685,6 +690,7 @@ function tetelCsomopont(t) {
   }
   if (t.ido) meta.append(el('span', {}, oraPerc(t.ido)));
   if (t.fuggo) meta.append(el('span', {}, 'küldés…'));
+  if (jelKor && !en) meta.append(jelGombok(jelKor));
   return el('div', { class: `sor ${en ? 'en' : 'o'}${t.hiba ? ' hiba' : ''}` },
     mutatNev ? el('div', { class: 'ki-nev' }, avatar(t.ki, { kicsi: true }), jel(t.ki)?.rovid || t.ki) : null,
     t.targy ? el('div', { class: 'ki-nev', style: 'color:var(--ink)' }, t.targy) : null,
@@ -711,6 +717,68 @@ function buborek(t) {
   return b;
 }
 
+// 👍 / 👎 (11-29, Opus-prompt 01/4): csak a munkamenetben LEZÁRT élő kabin-kör kapja, annak az UTOLSÓ ügynök-válasza
+// (a kör ideje alatt érkezett, nem hibás üzenet). Az előzményből betöltött régi üzenetnek nincs köre: gomb sincs.
+// A jel a kör nyomára ír (a tanuló mércéje); a második jel felülírja az elsőt.
+const JEL_CIMKE = { 1: 'Jó válasz — a tanuló jónak könyveli', '-1': 'Nem jó válasz — a tanuló rossznak könyveli' };
+
+function jelHelyek(lista, kulcs) {
+  const hely = new Map();
+  for (const k of S.zartKorok[kulcs] || []) {
+    let utolso = null;
+    for (const t of lista) {
+      if (t.tipus !== 'uzenet' || t.hiba || t.fuggo || (t.ki !== k.ki && t.ki !== 'feldwebel')) continue;
+      const ido = ms(t.ido);
+      if (ido >= k.tol && ido <= k.ig) utolso = t;
+    }
+    if (utolso && !hely.has(utolso)) hely.set(utolso, k.kor_id);
+  }
+  return hely;
+}
+
+function jelGombok(korId) {
+  const a = S.jelek[korId] || {};
+  const gomb = (ertek, ikon) => el('button', {
+    type: 'button', class: 'jel-gomb', 'data-jel': String(ertek), 'aria-pressed': String(a.jel === ertek),
+    'aria-label': JEL_CIMKE[ertek], title: JEL_CIMKE[ertek], onclick: () => jelKuld(korId, ertek) }, ikon);
+  return el('span', { class: 'jel-par', role: 'group', 'aria-label': 'Visszajelzés erre a válaszra', 'data-kor': korId,
+    'aria-busy': a.folyik ? 'true' : null },
+  gomb(1, '👍'), gomb(-1, '👎'), el('span', { class: 'jel-hiba', role: 'status', hidden: !a.hiba }, a.hiba || ''));
+}
+
+// a gombpár helyben frissül (nem rajzolja újra az átiratot: a fókusz és a görgetés marad)
+function jelFrissit(korId) {
+  const a = S.jelek[korId] || {};
+  for (const par of document.querySelectorAll('.jel-par')) {
+    if (par.dataset.kor !== korId) continue;
+    if (a.folyik) par.setAttribute('aria-busy', 'true'); else par.removeAttribute('aria-busy');
+    for (const b of par.querySelectorAll('.jel-gomb')) b.setAttribute('aria-pressed', String(a.jel === Number(b.dataset.jel)));
+    const h = par.querySelector('.jel-hiba');
+    h.textContent = a.hiba || '';
+    h.hidden = !a.hiba;
+  }
+}
+
+async function jelKuld(korId, ertek) {
+  const a = (S.jelek[korId] ||= { jel: null, hiba: '', folyik: false });
+  if (a.folyik || a.jel === ertek) return;
+  const elozo = a.jel;
+  Object.assign(a, { jel: ertek, hiba: '', folyik: true });
+  jelFrissit(korId);
+  try {
+    await api('/api/ui/nyom/jel', { method: 'POST', body: { kor_id: korId, jel: ertek } });
+  } catch (e) {
+    a.jel = elozo;
+    if (!(e instanceof Hiba401)) {
+      const hiba = e.status === 404 ? 'A kör nyoma még nincs meg — próbáld újra.' : 'Nem ment el — próbáld újra.';
+      a.hiba = hiba;
+      setTimeout(() => { if (a.hiba === hiba) { a.hiba = ''; jelFrissit(korId); } }, 6000);
+    }
+  }
+  a.folyik = false;
+  jelFrissit(korId);
+}
+
 async function mellekletFeltolt(fajl, t, rajzol) {
   try {
     const fd = new FormData();
@@ -735,10 +803,11 @@ function atiratRajzol({ gorget = null } = {}) {
     nodes.push(el('div', { class: 'regebbi' }, el('button', { class: 'gomb gomb-kicsi', onclick: regebbiBetolt }, 'Régebbi üzenetek')));
   }
   let nap = null;
+  const jelHely = jelHelyek(lista, kulcs);
   for (const t of lista) {
     const c = t.ido ? napCimke(t.ido) : null;
     if (c && c !== nap) { nap = c; nodes.push(el('div', { class: 'nap' }, c)); }
-    nodes.push(tetelCsomopont(t));
+    nodes.push(tetelCsomopont(t, jelHely.get(t)));
   }
   if (!lista.length && !S.futok[kulcs]) nodes.push(uresAllapot());
   if (S.nezet.tipus === 'vita') { const p = vitaPanel(); if (p) nodes.unshift(p); }
@@ -972,6 +1041,12 @@ async function korKovet(korId, kulcs) {
 async function korVege(kulcs, j) {
   const kor = S.futok[kulcs] || {};
   delete S.futok[kulcs];
+  // a lezárt kör (van nyoma) a 👍 / 👎-hoz: a válasza az átiratban ebben az időablakban van
+  if (j.allapot === 'kesz' && j.kor_id && j.jelezheto) {
+    const zart = (S.zartKorok[kulcs] ||= []);
+    zart.push({ kor_id: j.kor_id, ki: kor.ugynok || j.ugynok, tol: ms(kor.indult || j.indult) - 5000, ig: Date.now() + S.eltolas + 3000 });
+    if (zart.length > 40) zart.shift();
+  }
   // A kör után az előzmény a forrás (messages-tábla); ami nem tárolódik (API-hiba, parancs-kimenet, Faber-nyugta,
   // az eszközök részletei), az a munkamenet végéig ideiglenesként marad, időrendben a helyén.
   const ideig = (S.ideiglenes[kulcs] ||= []);
@@ -1246,7 +1321,7 @@ function munkapadRajzol() {
 
   const peldanyok = Object.entries(a.peldanyok || {});
   // a hiányzó blokk (null) kimarad — a replaceChildren különben „null” szöveget írna ki
-  S.ref.munkapad.replaceChildren(...[jovahagyas, kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu),
+  S.ref.munkapad.replaceChildren(...[jovahagyas, kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu), tanuloBlokk(a.tanulo),
     peldanyok.length ? el('section', { class: 'blokk' }, el('div', { class: 'szakasz-cim' }, 'Claude-példányok'),
       peldanyok.map(([nev, p]) => el('div', { class: 'jelenlet-sor' }, el('span', {}, nev),
         el('span', { title: p.last_activity_source || '' }, relativ(p.last_seen))))) : null].filter(Boolean));
@@ -1586,6 +1661,75 @@ function strategiaiSor(s) {
     el('div', {}, '🎖 Stratégiai mód ma: ', el('b', {}, `$${Number(s.koltes_usd).toFixed(2)}`),
       ` / $${Number(s.keret_usd).toFixed(2)} · ${s.hivasok} hívás`, s.kimerult ? ' · ⚠ a napi keret elfogyott' : ''),
     el('div', { class: 'sav' }, el('i', { class: arany > 0.9 ? 'forro' : arany > 0.7 ? 'meleg' : '', style: `width:${(arany * 100).toFixed(1)}%` })));
+}
+
+// TANULÓ (11-29, Opus-prompt 01/7): a kör-nyomokból tanult szintválasztó — mód, nyomok, eltérés a kézi szinttáblától
+// a jelentés szövegével. Csak olvasás: az élesítés (`TANULO_MOD=el`) a Kommandant döntése, nem a kártyáé; ezért
+// nincs rajta gomb. Az eltérés a döntésedre vár (bíbor jel), amíg a tanuló nem éles.
+const TANULO_MOD = {
+  arnyek: ['Árnyék', 'csak figyel és jelent; a kézi tábla dönt.'],
+  ki: ['Ki', 'nem szól bele; a kézi tábla dönt.'],
+  el: ['Éles', 'a javaslata érvényes; a védett osztályok lejjebb nem mennek.'],
+};
+const TANULO_IRANY = { le: ['↓', 'az olcsóbb szint mérten elég'], fel: ['↑', 'a magasabb szint mérten kell'], fel_proba: ['↑?', 'a magasabb szint próbára'] };
+const darab = (x) => Number(x || 0).toLocaleString('hu-HU');
+const osztalyNev = (o) => String(o || '').replace('|', ' · ');
+
+function tanuloPenz(usd) {
+  const v = Number(usd || 0);
+  if (!v) return null;
+  return v > 0 ? `Megtakarítás körönként: $${v.toFixed(4)}` : `Többletköltés körönként: $${(-v).toFixed(4)}`;
+}
+
+function tanuloElteres(d) {
+  const [nyil, mit] = TANULO_IRANY[d.irany] || ['·', ''];
+  const penz = tanuloPenz(d.megtakaritas_usd);
+  return el('li', { class: 'tanulo-elteres' },
+    el('div', { class: 'tanulo-sor' },
+      el('span', { class: 'tanulo-nyil', role: 'img', 'aria-label': mit || 'eltérés', title: mit }, nyil),
+      el('b', {}, osztalyNev(d.osztaly)),
+      el('span', { class: 'tanulo-szint' }, `${SZINT_NEV[d.tabla_szint] || d.tabla_szint} → ${SZINT_NEV[d.javasolt] || d.javasolt}`)),
+    d.indok ? el('div', { class: 'tanulo-indok' }, d.indok) : null,
+    penz ? el('div', { class: 'tanulo-penz' }, penz) : null);
+}
+
+function tanuloBlokk(t) {
+  const fej = el('div', { class: 'szakasz-cim' }, 'Tanuló');
+  if (!t) return el('section', { class: 'blokk' }, fej, el('div', { class: 'ures' }, 'A tanuló állapota most nem olvasható.'));
+  const [modNev, modMit] = TANULO_MOD[t.mod] || [t.mod || 'ismeretlen mód', ''];
+  const vj = t.visszajelzes_30nap || {};
+  const elteresek = t.elteresek || [];
+  const gyanus = t.gyanus || [];
+  const nodes = [
+    el('div', { class: 'tanulo-mod' }, el('b', {}, `${modNev}: `), modMit,
+      t.felfedezes ? el('span', { class: 'halk' }, ` Felfedezés: a körök ${t.felfedezes}%-a egy szinttel lejjebb fut.`) : null),
+    t.pg === false ? el('div', { class: 'tanulo-figy' }, '⚠ Nincs Postgres: a nyom csak memóriában él — újraindításkor elvész.') : null,
+    el('div', { class: 'tanulo-szamok' }, `${darab(t.nyomok_30nap)} nyom (30 nap) · ebből ${darab(t.minositett_30nap)} minősített · 👍 ${darab(vj.plusz)} · 👎 ${darab(vj.minusz)}`),
+  ];
+  if (!t.osztalyok && !elteresek.length && !gyanus.length) {
+    nodes.push(el('div', { class: 'ures' }, 'Még nincs elég nyom.'));
+  } else {
+    const donteseVar = t.mod !== 'el';
+    if (elteresek.length) {
+      nodes.push(el('div', { class: 'tanulo-cim' }, el('span', {}, `Eltérés a kézi táblától: ${elteresek.length}`),
+        donteseVar ? allapotChip('Döntésedre vár', 'var') : allapotChip('Érvényben', 'semleges')));
+      nodes.push(el('ul', { class: `tanulo-lista${donteseVar ? ' var' : ''}` }, elteresek.map(tanuloElteres)));
+    } else {
+      nodes.push(el('div', { class: 'tanulo-szamok' }, 'Nincs eltérés a kézi táblától.'));
+    }
+    if (gyanus.length) {
+      nodes.push(el('ul', { class: 'tanulo-lista' }, gyanus.map((g) => el('li', { class: 'tanulo-gyanus' },
+        '⚠ Gyanús: ', el('b', {}, osztalyNev(g.osztaly)), g.indok ? ` — ${g.indok}` : ''))));
+    }
+  }
+  nodes.push(el('div', { class: 'halk' }, t.keszult
+    ? `A tábla készült: ${relativ(t.keszult)} · ${darab(t.osztalyok)} osztály, ${darab(t.nyomok)} nyomból`
+    : 'A tábla még nem készült el; éjjel 03:30-kor frissül.'));
+  if (t.jelentes && t.osztalyok) {
+    nodes.push(el('details', { class: 'tanulo-jelentes' }, el('summary', {}, 'A jelentés szövege'),
+      el('div', { class: 'tanulo-jelentes-szoveg' }, t.jelentes)));
+  }
+  return el('section', { class: 'blokk' }, fej, el('div', { class: 'meroora tanulo' }, nodes));
 }
 
 // ── FRISSÍTÉS ─────────────────────────────────────────────────

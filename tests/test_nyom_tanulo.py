@@ -142,7 +142,7 @@ def test_frissit_es_olvas_a_kv_taron_at():
         tar.rogzit(n)
     tanulo.frissit(tar, kv, most=5_000_100.0)
     assert tanulo.tabla(kv).dontesek["a|adat"].javasolt == "olcso"
-    assert "↓ a|adat: kozep → olcso" in tanulo.jelentes(tanulo.tabla(kv), havi_korok={"a|adat": 1000})
+    assert "↓ a|adat: közép → olcsó" in tanulo.jelentes(tanulo.tabla(kv), havi_korok={"a|adat": 1000})
 
 
 def test_kapu_ok():
@@ -161,3 +161,167 @@ def test_eljaras_jeloltek_a_hosszabb_sor_elnyeli_a_reszeit():
     jeloltek = tanulo.eljaras_jeloltek(jo + hurok + rossz)
     assert [j.eszkozsor for j in jeloltek] == [("web_search", "web_fetch", "studio")]
     assert jeloltek[0].gyakorisag == 4
+
+
+# ── 11-29 (01): a stratégiai Feldwebel-kör osztálya, a védett őr, a háttér-író ──
+
+def test_a_strategiai_feldwebel_kor_a_strategiai_csaladba_esik_es_vedett():
+    """A stratégiai mód a Feldwebelen belül fut (`strategiai.CEL_FELDWEBEL`), és a kézi tábla Opusra teszi: a nyom
+    osztálya is `strategiai|…` legyen — különben nem védett, és a rendes Feldwebel-körökkel egy statisztikába keveredik."""
+    import strategiai
+    assert nyom.cel_csalad(strategiai.CEL_FELDWEBEL) == "strategiai"
+    assert tanulo.vedett(nyom.osztalyoz(strategiai.CEL_FELDWEBEL, "Értékeld a helyzetet"))
+    assert nyom.cel_csalad("feldwebel/telegram") == "feldwebel" and nyom.cel_csalad("ugynok/12/futas") == "ugynok"
+
+
+def _hamis_tabla(osztaly, tabla_szint, javasolt, irany="le"):
+    return tanulo.Tabla(dontesek={osztaly: tanulo.Dontes(osztaly, tabla_szint, javasolt, irany=irany, indok="kézzel")})
+
+
+@pytest.mark.parametrize("osztaly,tabla_szint,javasolt", [
+    ("strategiai|elemzes", "okos", "kozep"), ("nachtschicht|dokumentum", "kozep", "olcso"),
+    ("feldwebel|tanacs", "kozep", "olcso"), ("ugynok|tanacs", "okos", "olcso")])
+def test_vedett_osztaly_hamis_le_dontessel_sem_megy_lejjebb(monkeypatch, caplog, osztaly, tabla_szint, javasolt):
+    t = _hamis_tabla(osztaly, tabla_szint, javasolt)
+    for m in ("el", "arnyek"):
+        monkeypatch.setenv("TANULO_MOD", m)
+        with caplog.at_level("WARNING", logger="tanulo"):
+            assert tanulo.szint(osztaly, tabla_szint, t=t) == (tabla_szint, "")
+    assert sum("VÉDETT" in r.getMessage() for r in caplog.records) == 2
+    # felfelé a védett osztály is mehet
+    monkeypatch.setenv("TANULO_MOD", "el")
+    if tabla_szint != "okos":
+        assert tanulo.szint(osztaly, tabla_szint, t=_hamis_tabla(osztaly, tabla_szint, "okos", "fel"))[0] == "okos"
+
+
+def test_ismeretlen_javasolt_szint_a_tablaszintet_hagyja(monkeypatch):
+    monkeypatch.setenv("TANULO_MOD", "el")
+    assert tanulo.szint("a|adat", "kozep", t=_hamis_tabla("a|adat", "kozep", "szuper")) == ("kozep", "")
+
+
+class _LassuTar:
+    """Háttérben írt tár (`hatter = True`), amelynek az írása a teszt jelére fejeződik be."""
+    hatter = True
+
+    def __init__(self, hiba=None):
+        import threading
+        self.mehet = threading.Event()
+        self.irva = []
+        self.hiba = hiba
+
+    def rogzit(self, n):
+        self.mehet.wait(5)
+        if self.hiba:
+            raise self.hiba
+        self.irva.append(n.kor_id)
+
+
+def test_a_hatter_iro_a_kort_nem_varatja_es_az_urit_a_futo_irast_is_kivarja():
+    tar = _LassuTar()
+    with nyom.kor("x", "y", tar=tar) as gy:
+        gy.valasz = "ok"
+    assert tar.irva == [] and not nyom.urit(0.05)        # az írás még fut: az ürítés nem hazudik üreset
+    tar.mehet.set()
+    assert nyom.urit(5) and tar.irva == [gy.nyom.kor_id]
+
+
+def test_a_hatter_iro_hibaja_csak_figyelmeztetes(caplog):
+    tar = _LassuTar(hiba=RuntimeError("nincs adatbázis"))
+    tar.mehet.set()
+    with caplog.at_level("WARNING", logger="nyom"):
+        with nyom.kor("x", "y", tar=tar) as gy:
+            gy.valasz = "ok"
+        assert nyom.urit(5)
+    assert [r.getMessage() for r in caplog.records if r.name == "nyom"] == [
+        f"nyom: a kör ({gy.nyom.kor_id}) rögzítése nem sikerült: nincs adatbázis"]
+
+
+def test_a_memoria_tar_szinkron_marad():
+    tar = MemNyomtar()
+    with nyom.kor("x", "y", tar=tar) as gy:
+        gy.valasz = "ok"
+    assert [n.kor_id for n in tar.listaz()] == [gy.nyom.kor_id]      # ürítés nélkül is ott van
+
+
+def test_tele_sornal_a_nyom_elvesz_de_a_kor_nem_all_meg(monkeypatch, caplog):
+    tar = _LassuTar()
+    monkeypatch.setattr(nyom, "SOR_MAX", 1)
+    import time as _t
+    with caplog.at_level("WARNING", logger="nyom"):
+        for i in range(3):              # az első fut (kivéve a sorból), a második vár, a harmadik elvész
+            with nyom.kor("x", "y", tar=tar) as gy:
+                gy.valasz = "ok"
+            vege = _t.monotonic() + 5
+            while i == 0 and nyom._IRO.varakozik() and nyom._IRO._sor and _t.monotonic() < vege:
+                _t.sleep(0.005)         # megvárjuk, hogy az író kivegye az elsőt
+    tar.mehet.set()
+    assert nyom.urit(5) and len(tar.irva) == 2
+    assert any("sora tele" in r.getMessage() for r in caplog.records)
+
+
+# ── 11-29, a C ügynök jelzése alapján: üres válasz és mellékhívás ─────────────
+
+def test_ures_valasznal_a_tobbi_jel_is_megmarad():
+    pont, jelek = nyom.kimenet_pont("", eszkozok=["a", "b"], eszkoz_hibak=["b"], csonka=True, tartalek=True,
+                                    korplafon=True)
+    assert pont == 0.0
+    assert jelek == {"ures": True, "korplafon": True, "csonka": True, "tartalek": True, "eszkozhiba": ["b"]}
+    assert nyom.kimenet_pont("  ")[1] == {"ures": True}
+
+
+def test_mellekhivas_a_kor_arat_noveli_a_szintjet_nem():
+    tar = nyom.MemNyomtar()
+    with nyom.kor("ugynok/7/futas", "Elemezd a piacot", tar=tar) as gy:
+        nyom.hivas(modell="claude-sonnet-5-5", szint="kozep", tabla_szint="kozep", usd=0.01, be=100, ki=50)
+        with nyom.mellek():
+            nyom.hivas(modell="claude-opus-5-5", szint="okos", tabla_szint="okos", usd=0.05, be=10, ki=5,
+                       csonka=True, tartalek=True)
+        nyom.hivas(modell="claude-sonnet-5-5", szint="kozep", usd=0.01)
+        gy.valasz = "kész"
+    nyom.urit(5) if hasattr(nyom, "urit") else None
+    n = tar.listaz()[0]
+    assert (n.szint, n.modell, n.tabla_szint) == ("kozep", "claude-sonnet-5-5", "kozep")
+    assert n.hivasok == 3 and round(n.usd, 6) == 0.07 and n.be_token == 110
+    assert n.jelek.get("mellekhivas") == 1 and "csonka" not in n.jelek and "tartalek" not in n.jelek
+    assert nyom._MELLEK.get() is False          # a blokk után visszaáll
+
+
+def test_strategiai_modu_kapuhivas_a_kort_strategiai_osztalyba_teszi():
+    """A Feldwebel-kör célja `feldwebel/telegram`, de stratégiai módban a kapu `feldwebel/strategiai/telegram`-mal hív:
+    a nyom osztálya ugyanaz legyen, amit a kapu a tanulónak ad (védett, és nem keveredik a rendes körökkel)."""
+    tar = nyom.MemNyomtar()
+    kerdes = "Gondold végig alaposan a stratégiát a következő negyedévre"
+    with nyom.kor("feldwebel/telegram", kerdes, tar=tar) as gy:
+        assert gy.nyom.osztaly == "feldwebel|elemzes"
+        nyom.hivas(modell="claude-opus-5-5", szint="okos", usd=0.2, cel="feldwebel/strategiai/telegram")
+        gy.valasz = "Három változat …"
+    nyom.urit(5) if hasattr(nyom, "urit") else None
+    n = tar.listaz()[0]
+    assert n.osztaly == "strategiai|elemzes" == nyom.osztalyoz("feldwebel/strategiai/telegram", kerdes)
+    assert n.jelek["kor_cel_osztaly"] == "feldwebel|elemzes"
+    assert tanulo.vedett(n.osztaly)
+    # a rendes kapuhívás nem mozdítja
+    with nyom.kor("feldwebel/telegram", kerdes, tar=tar) as gy:
+        nyom.hivas(modell="claude-sonnet-5-5", szint="kozep", cel="feldwebel/telegram")
+    assert gy.nyom.osztaly == "feldwebel|elemzes"
+
+
+def test_szunet_alatt_a_hivas_nem_megy_a_korbe():
+    tar = nyom.MemNyomtar()
+    with nyom.kor("feldwebel/telegram", "szia", tar=tar) as gy:
+        with nyom.szunet():
+            assert nyom.aktiv() is None
+            nyom.hivas(modell="claude-haiku-5-5", szint="olcso", usd=0.001)
+        assert nyom.aktiv() is gy
+        nyom.hivas(modell="claude-sonnet-5-5", szint="kozep", usd=0.01)
+    assert gy.nyom.hivasok == 1 and gy.nyom.tabla_szint == "" and gy.nyom.szint == "kozep"
+
+
+def test_a_jelentes_szovege_nevelovel_es_ekezettel():
+    """A heti jelentést a Kommandant olvassa: „az okos szintről”, nem „a okos szintről”; „közép”, nem „kozep”."""
+    stat = {"kozep": tanulo.Stat(n=32, siker=6.4, usd=0.1)}
+    d = tanulo.dont("feldwebel|elemzes", stat, "kozep")
+    assert d.irany == "fel_proba"
+    assert d.indok.startswith("a közép szint itt mérten rossz") and "az okos szintről" in d.indok
+    t = tanulo.Tabla(keszult=1.0, nyomok=32, dontesek={d.osztaly: d})
+    assert "↑? feldwebel|elemzes: közép → okos. A közép szint" in tanulo.jelentes(t)

@@ -78,6 +78,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 import nachtschicht as ns
+import nyom as kornyom              # a kör-nyom (nyom.py) — a `nyom` név itt a futás `Nyom`-ja (helyi változó)
 
 logger = logging.getLogger("feladat_ugynok")
 
@@ -1677,6 +1678,14 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
         return json.dumps({"partner": vp[pid], "modell": modell, "valasz": valasz[:VITA_VALASZ_MAX]},
                           ensure_ascii=False)
 
+    _megvitat_hivas = _megvitat
+
+    async def _megvitat(args: dict) -> str:
+        # a vitapartner hívása a futás nyomán MELLÉKHÍVÁS (nyom.mellek): az ára a futásé, a szintje nem — egy
+        # Sonnet-ügynök Opus-vitája így nem írja „okos”-ra a futás szintjét (a tanuló az ügynök modelljét méri)
+        with kornyom.mellek():
+            return await _megvitat_hivas(args)
+
     async def _utasit(args: dict) -> str:
         cid, uz = str(args.get("cel") or ""), str(args.get("uzenet") or "").strip()[:BEMENET_MAX]
         if cid not in ut:
@@ -2139,153 +2148,165 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
     keret = round(min(u["keret_usd"], maradt_havi), 4)
     alap_ar = modell_ar(mk, sf_modellek)
     szamla = UgynokSzamla(keret=keret, ar=alap_ar)
-    nyom = Nyom(tudasbazis=bool(bemenet_vedett) or bool(utolso and utolso.get("tudasbazis")))
-    import hopsz
-    nyom.hopsz_kor = hopsz.Kor(f"a(z) „{nev}” feladat-ügynök", u["feladat"])
-    import kivonat
-    tar = kivonat.EredmenyTar()                # a futás közös kivonat-tára: egy URL egyszer jön le (első kör + utókör)
-    kert = modell_azonosito(mk, sf_modellek)
-    allapot, hiba, szoveg_ki, modell = "kesz", "", "", ""
-    kieg, n_hiany, f = "", 0, None
-    t0 = time.monotonic()
-    t = nyom.termes
+    # NYOM (11-29, nyom.py): egy futás = egy kör (`ugynok:<id>`). A kapu hívásai, a `hopsz.Kor` eszközei (egyszer: a
+    # Nachtschicht-végrehajtó itt nem jelent külön) és a hurok körplafonja ebbe jelentenek. Csak Claude: Claude-modellű
+    # ügynök (levelet, naptárt, tudásbázist láthat), védett bemenet vagy érintett ügynök; a végén a futás
+    # tudásbázis-jele is. A nyom hiánya a futást nem állítja meg.
+    vedett_indulas = bool(bemenet_vedett) or bool(utolso and utolso.get("tudasbazis"))
+    with kornyom.kor(cel(rid), f"{bemenet}\n\n{u['feladat']}" if bemenet else u["feladat"], beszelgetes=f"ugynok:{rid}",
+                     csak_claude=not sf_modell(mk) or vedett_indulas or bool(u["tudasbazis_erintett"])) as gy:
+        nyom = Nyom(tudasbazis=vedett_indulas)
+        import hopsz
+        nyom.hopsz_kor = hopsz.Kor(f"a(z) „{nev}” feladat-ügynök", u["feladat"])
+        import kivonat
+        tar = kivonat.EredmenyTar()                # a futás közös kivonat-tára: egy URL egyszer jön le (első kör + utókör)
+        kert = modell_azonosito(mk, sf_modellek)
+        allapot, hiba, szoveg_ki, modell = "kesz", "", "", ""
+        kieg, n_hiany, f = "", 0, None
+        t0 = time.monotonic()
+        t = nyom.termes
 
-    def _maradt() -> float:
-        return idokeret_s - (time.monotonic() - t0)
-    try:
-        f = forras()
-        tools = await eszkoz_definiciok(f, sf=sf_modell(mk), ugynok=u)
-        mag, lap = rendszer_reszek(u, most=most, elozo=elozo, keret=keret, trigger=trigger, bemenet=bemenet,
-                                   kuldo=kuldo, utasitas=utasitas, utolso=utolso)
-        hivo = chat_modellel(mk, chat=chat, sf_kapu=sf_kapu, sf_modellek=sf_modellek, sf_extra=sf_extra)
-        gyujto = kaszkad_modell(u)
-        gyujto_hivo = chat_modellel(gyujto, chat=chat) if gyujto else hivo
-        cache = None if sf_modell(mk) else CACHE_TTL
-        vh = vegrehajto(f, nyom, get_db=get_db, u=u, szamla=szamla, lanc=tuple(lanc), chat=chat, sf_kapu=sf_kapu,
-                        sf_modellek=sf_modellek, sf_extra=sf_extra, bot_token=bot_token)
-        hurok = {"purpose": cel(rid), "szamla": szamla, "vegrehajto": vh, "tar": tar, "cache_rendszer": cache,
-                 "zaro_eszkozzel": cache is not None}
-        uzenetek = [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{INDITO}"}]
-        # TARTALÉK az utókörnek: az első kör a keret 80%-áig mehet, és eszközönként `UTOKOR_ESZKOZ` hívás marad
-        t.plafon = ns.MAX_HIVAS_ESZKOZONKENT - UTOKOR_ESZKOZ
-        szamla.keret = round(keret * (1 - UTOKOR_USD_ARANY), 4)
-        if gyujto:
-            szamla.ar = modell_ar(gyujto)
-        zarva = False
+        def _maradt() -> float:
+            return idokeret_s - (time.monotonic() - t0)
         try:
-            szoveg_ki, modell = await asyncio.wait_for(ns._hurok(uzenetek, tools, chat=gyujto_hivo, max_kor=MAX_KOR,
-                                                                 **hurok), timeout=idokeret_s)
-        except ns.KeretElfogyott:
-            # az első kör elérte a tartalékot: a tartalékból EGY záró hívás írja meg a jelentést (eddig: semmi)
-            szamla.keret, szamla.ar, zarva = keret, alap_ar, True
-            szamla.notes.append(f"az első kör elérte a keret {int((1 - UTOKOR_USD_ARANY) * 100)}%-át: a tartalékból "
-                                f"egy záró hívás írta meg a jelentést (eszköz nélkül)")
-            szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
-                uzenetek + [{"role": "user", "content": ZARO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
-                timeout=max(30.0, _maradt()))
-        finally:
-            szamla.keret, szamla.ar = keret, alap_ar
-        if gyujto and not zarva:
-            # KASZKÁD (mérésre): a gyűjtő kör (Haiku) anyagából az ügynök modellje írja a jelentést
-            szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
-                uzenetek + [{"role": "user", "content": IRO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
-                timeout=max(30.0, _maradt()))
-            szamla.notes.append(f"KASZKÁD (mérésre): a gyűjtés {modell_nev(gyujto)}, az írás {modell_nev(mk)}")
-        # HIÁNY-ŐR: legfeljebb EGY utókör, csak a hiányokra; a kiegészítést a kód fűzi az első jelentés alá
-        hianyok = [] if zarva else hiany_sorok(szoveg_ki)
-        for _ in range(HIANY_UTOKOR):
-            if not hianyok or szamla.usd > keret * (1 - UTOKOR_USD_ARANY) + 1e-9 or _maradt() < 60:
-                break
-            n_hiany = len(hianyok)
-            logger.info("feladat-ügynök #%d: %d hiány a válaszban — egy kiegészítő kör", rid, n_hiany)
-            szamla.notes.append(f"a hiány-őr egy kiegészítő kört futtatott ({n_hiany} hiány)")
-            t.plafon = ns.MAX_HIVAS_ESZKOZONKENT
-            elso = _json_vege(szoveg_ki) or {}
-            # KITARTÁS: ha az első kör a keret felét sem költötte el, a hiány-őr köre bővebb (8 kör a 4 helyett)
-            utokor_kor = UTOKOR_MAX_KOR_BOVEN if szamla.usd < keret * KITARTAS_ARANY else UTOKOR_MAX_KOR
-            kerdes = KIEGESZITO_KOR.format(hianyok="\n".join(f"- {h}" for h in hianyok), max_kor=utokor_kor,
-                                           osszegzes=" ".join(str(elso.get("osszegzes") or "").split())[:400] or "—")
+            f = forras()
+            tools = await eszkoz_definiciok(f, sf=sf_modell(mk), ugynok=u)
+            mag, lap = rendszer_reszek(u, most=most, elozo=elozo, keret=keret, trigger=trigger, bemenet=bemenet,
+                                       kuldo=kuldo, utasitas=utasitas, utolso=utolso)
+            hivo = chat_modellel(mk, chat=chat, sf_kapu=sf_kapu, sf_modellek=sf_modellek, sf_extra=sf_extra)
+            gyujto = kaszkad_modell(u)
+            gyujto_hivo = chat_modellel(gyujto, chat=chat) if gyujto else hivo
+            cache = None if sf_modell(mk) else CACHE_TTL
+            vh = vegrehajto(f, nyom, get_db=get_db, u=u, szamla=szamla, lanc=tuple(lanc), chat=chat, sf_kapu=sf_kapu,
+                            sf_modellek=sf_modellek, sf_extra=sf_extra, bot_token=bot_token)
+            hurok = {"purpose": cel(rid), "szamla": szamla, "vegrehajto": vh, "tar": tar, "cache_rendszer": cache,
+                     "zaro_eszkozzel": cache is not None}
+            uzenetek = [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{INDITO}"}]
+            # TARTALÉK az utókörnek: az első kör a keret 80%-áig mehet, és eszközönként `UTOKOR_ESZKOZ` hívás marad
+            t.plafon = ns.MAX_HIVAS_ESZKOZONKENT - UTOKOR_ESZKOZ
+            szamla.keret = round(keret * (1 - UTOKOR_USD_ARANY), 4)
+            if gyujto:
+                szamla.ar = modell_ar(gyujto)
+            zarva = False
             try:
-                ki, _m = await asyncio.wait_for(ns._hurok(
-                    [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{kerdes}"}],
-                    tools, chat=hivo, max_kor=utokor_kor, **hurok), timeout=_maradt())
-            except (ns.KeretElfogyott, ns.KapuHiba, asyncio.TimeoutError) as ex:
-                szamla.notes.append(f"a kiegészítő kör nem fejeződött be ({type(ex).__name__}); az első jelentés "
-                                    f"változatlanul megy")
-                break
-            nyers = kiegeszites_ki(ki)
-            if nyers is None:
-                szamla.notes.append("a kiegészítő kör nem adott kiegészítést (a teljes jelentés újraírása nem megy át)")
-                break
-            kieg, kihagyva = kiegeszites_szur(nyers)
-            if kihagyva:
-                szamla.notes.append(f"a kiegészítésből {kihagyva} forrás nélküli visszavonás/helyesbítés kimaradt")
-    except ns.KeretElfogyott as ex:
-        allapot, hiba = "keret", f"a futás kerete elfogyott, mielőtt végzett ({ex})"
-    except ns.KapuHiba as ex:
-        allapot, hiba = "hiba", f"a kapu hibát adott ({ex.err.get('code')})" + \
-            ("; SiliconFlow-ra nem váltok" if not sf_modell(mk) else "")
-    except asyncio.TimeoutError:
-        allapot, hiba = "idotullepes", f"időtúllépés ({int(idokeret_s // 60)} perc)"
-    except asyncio.CancelledError:
-        allapot, hiba = "megszakitva", "a Kommandant megállította futás közben"
-    except Exception as ex:  # noqa: BLE001 — a futás hibája is jelentés, nem csend
-        logger.error("feladat-ügynök #%d: váratlan hiba: %s", rid, ex, exc_info=True)
-        allapot, hiba = "hiba", f"elakadtam ({type(ex).__name__})"
-        nyom.hopsz_kor.eszkoz("feladat_ugynok.futas", {}, ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}"))
+                szoveg_ki, modell = await asyncio.wait_for(ns._hurok(uzenetek, tools, chat=gyujto_hivo, max_kor=MAX_KOR,
+                                                                     **hurok), timeout=idokeret_s)
+            except ns.KeretElfogyott:
+                # az első kör elérte a tartalékot: a tartalékból EGY záró hívás írja meg a jelentést (eddig: semmi)
+                szamla.keret, szamla.ar, zarva = keret, alap_ar, True
+                szamla.notes.append(f"az első kör elérte a keret {int((1 - UTOKOR_USD_ARANY) * 100)}%-át: a tartalékból "
+                                    f"egy záró hívás írta meg a jelentést (eszköz nélkül)")
+                szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
+                    uzenetek + [{"role": "user", "content": ZARO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
+                    timeout=max(30.0, _maradt()))
+            finally:
+                szamla.keret, szamla.ar = keret, alap_ar
+            if gyujto and not zarva:
+                # KASZKÁD (mérésre): a gyűjtő kör (Haiku) anyagából az ügynök modellje írja a jelentést
+                szoveg_ki, modell = await asyncio.wait_for(ns._hurok(
+                    uzenetek + [{"role": "user", "content": IRO_KERES}], tools, chat=hivo, max_kor=1, **hurok),
+                    timeout=max(30.0, _maradt()))
+                szamla.notes.append(f"KASZKÁD (mérésre): a gyűjtés {modell_nev(gyujto)}, az írás {modell_nev(mk)}")
+            # HIÁNY-ŐR: legfeljebb EGY utókör, csak a hiányokra; a kiegészítést a kód fűzi az első jelentés alá
+            hianyok = [] if zarva else hiany_sorok(szoveg_ki)
+            for _ in range(HIANY_UTOKOR):
+                if not hianyok or szamla.usd > keret * (1 - UTOKOR_USD_ARANY) + 1e-9 or _maradt() < 60:
+                    break
+                n_hiany = len(hianyok)
+                logger.info("feladat-ügynök #%d: %d hiány a válaszban — egy kiegészítő kör", rid, n_hiany)
+                szamla.notes.append(f"a hiány-őr egy kiegészítő kört futtatott ({n_hiany} hiány)")
+                t.plafon = ns.MAX_HIVAS_ESZKOZONKENT
+                elso = _json_vege(szoveg_ki) or {}
+                # KITARTÁS: ha az első kör a keret felét sem költötte el, a hiány-őr köre bővebb (8 kör a 4 helyett)
+                utokor_kor = UTOKOR_MAX_KOR_BOVEN if szamla.usd < keret * KITARTAS_ARANY else UTOKOR_MAX_KOR
+                kerdes = KIEGESZITO_KOR.format(hianyok="\n".join(f"- {h}" for h in hianyok), max_kor=utokor_kor,
+                                               osszegzes=" ".join(str(elso.get("osszegzes") or "").split())[:400] or "—")
+                try:
+                    ki, _m = await asyncio.wait_for(ns._hurok(
+                        [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{kerdes}"}],
+                        tools, chat=hivo, max_kor=utokor_kor, **hurok), timeout=_maradt())
+                except (ns.KeretElfogyott, ns.KapuHiba, asyncio.TimeoutError) as ex:
+                    szamla.notes.append(f"a kiegészítő kör nem fejeződött be ({type(ex).__name__}); az első jelentés "
+                                        f"változatlanul megy")
+                    break
+                nyers = kiegeszites_ki(ki)
+                if nyers is None:
+                    szamla.notes.append("a kiegészítő kör nem adott kiegészítést (a teljes jelentés újraírása nem megy át)")
+                    break
+                kieg, kihagyva = kiegeszites_szur(nyers)
+                if kihagyva:
+                    szamla.notes.append(f"a kiegészítésből {kihagyva} forrás nélküli visszavonás/helyesbítés kimaradt")
+        except ns.KeretElfogyott as ex:
+            allapot, hiba = "keret", f"a futás kerete elfogyott, mielőtt végzett ({ex})"
+        except ns.KapuHiba as ex:
+            allapot, hiba = "hiba", f"a kapu hibát adott ({ex.err.get('code')})" + \
+                ("; SiliconFlow-ra nem váltok" if not sf_modell(mk) else "")
+        except asyncio.TimeoutError:
+            allapot, hiba = "idotullepes", f"időtúllépés ({int(idokeret_s // 60)} perc)"
+        except asyncio.CancelledError:
+            allapot, hiba = "megszakitva", "a Kommandant megállította futás közben"
+        except Exception as ex:  # noqa: BLE001 — a futás hibája is jelentés, nem csend
+            logger.error("feladat-ügynök #%d: váratlan hiba: %s", rid, ex, exc_info=True)
+            allapot, hiba = "hiba", f"elakadtam ({type(ex).__name__})"
+            nyom.hopsz_kor.eszkoz("feladat_ugynok.futas", {}, ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}"))
 
-    vege = _json_vege(szoveg_ki) if szoveg_ki else None
-    if allapot == "kesz" and not szoveg_ki.strip():
-        allapot, hiba = "hiba", "üres válasz"
-    eredmeny = str((vege or {}).get("eredmeny") or (szoveg_ki if vege is None else "")).strip()
-    if kieg and eredmeny:
-        eredmeny = kiegeszites_fuz(eredmeny, kieg, n_hiany)
-    eredmeny = eredmeny[:EREDMENY_MAX]
-    osszegzes = str((vege or {}).get("osszegzes") or "").strip() or ns.rovid_osszegzes(eredmeny, 300)
-    # WORD-DOKUMENTUM (determinisztikus, AI nélkül): kérésre, és alapból a kutatás / életrajz / összefoglaló jellegű
-    # feladatnál — ha az ügynök maga nem készített
-    if allapot == "kesz" and eredmeny and dokumentum_kell(u) and not t.dokumentumok and f is not None:
-        d = await dokumentum_keszit(f, cim=f"{nev} — {ns._bp(most)[:10]}",
-                                    markdown=jelentes_markdown(u, osszegzes, eredmeny, modell or kert, most),
-                                    docx_tarol=docx_tarol, letolt_tarol=letolt_tarol)
-        if d.get("error"):
-            szamla.notes.append(f"a Word-dokumentum nem készült el: {str(d['error'])[:200]}")
-        else:
-            t.dokumentumok.append(d)
-    for d in t.dokumentumok:            # az ügynök saját Word-je és diasora is letölthető legyen
-        await letolthetove(d, letolt_tarol)
-    notes = list(dict.fromkeys(szamla.notes))
-    if modell and modell != kert:
-        notes.insert(0, f"MODELLVÁLTÁS: a kért `{kert}` helyett `{modell}` válaszolt (a kapu tartaléka)")
-    e = {"esemeny": "futas", "trigger": trigger, "allapot": allapot, "hiba": hiba,
-         "jelzes": bool((vege or {}).get("jelzes")) if vege else (allapot == "kesz" and u["ertesites"] == "mindig"),
-         "osszegzes": osszegzes[:1500], "eredmeny": eredmeny, "koltes_usd": round(szamla.usd, 6), "keret_usd": keret,
-         "koltes_becsult": szamla.becsult, "hivasok": szamla.hivasok, "kert_modell": kert, "modell": modell,
-         "eszkozok": t.eszkozok, "elutasitva": t.elutasitva, "tudasbazis": nyom.tudasbazis,
-         "mp": round(time.monotonic() - t0, 1), "bemenet": bemenet[:BEMENET_MAX], "kuldo": kuldo, "lanc": list(lanc),
-         "utasitas": bool(utasitas and bemenet),
-         "dokumentumok": [{k: d[k] for k in DOK_KULCSOK if d.get(k) is not None} for d in t.dokumentumok],
-         "tervezetek": [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")} for x in t.tervezetek],
-         "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok,
-         "notes": notes[:8],
-         "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek}
-    conn = get_db()
-    try:
-        naplo(conn, rid, TARGY_FUTAS, e)
-        u2 = _konyvel(conn, rid, e, egyszeri_vege=u["egyszeri"] and allapot != "megszakitva")
-        conn.commit()
-    finally:
-        conn.close()
-    logger.info("feladat-ügynök #%d %s: %s, %s, $%.4f / $%.2f, %d hívás, jelzés=%s", rid, nev, allapot, modell or kert,
-                szamla.usd, keret, szamla.hivasok, e["jelzes"])
-    if allapot == "megszakitva":
-        raise asyncio.CancelledError()
-    # HOPSZ: ha a futásban képesség-hiány volt (eszköz-kivétel, túl széles tiltás, „nincs eszközöm”), EGY kérelem a
-    # Fabernek — determinisztikusan, a hopsz-kapun át (kapcsoló, duplikáció, napi plafon); sosem dob
-    nyom.hopsz_kor.vege(f"{eredmeny}\n{osszegzes}" if allapot == "kesz" else "",
-                        vedett=nyom.tudasbazis or u["tudasbazis_erintett"])
-    kell = (e["jelzes"] or u["ertesites"] == "mindig" or t.tervezetek or nyom.javaslatok or nyom.utasitasok
-            or (allapot != "kesz" and not (elozo and elozo[-1].get("allapot") not in ("kesz", None))))
-    if kell:
-        await _szol(jelentes(nev, e, u2), nyom.tudasbazis or u["tudasbazis_erintett"])
-    return e
+        vege = _json_vege(szoveg_ki) if szoveg_ki else None
+        if allapot == "kesz" and not szoveg_ki.strip():
+            allapot, hiba = "hiba", "üres válasz"
+        eredmeny = str((vege or {}).get("eredmeny") or (szoveg_ki if vege is None else "")).strip()
+        if kieg and eredmeny:
+            eredmeny = kiegeszites_fuz(eredmeny, kieg, n_hiany)
+        eredmeny = eredmeny[:EREDMENY_MAX]
+        osszegzes = str((vege or {}).get("osszegzes") or "").strip() or ns.rovid_osszegzes(eredmeny, 300)
+        # a kör válasza a kész futás eredménye; a félbemaradt (keret, hiba, időtúllépés) üres, az állapota jelként
+        gy.valasz = eredmeny if allapot == "kesz" else ""
+        if allapot != "kesz":
+            kornyom.jel("allapot", allapot)
+        gy.nyom.csak_claude = gy.nyom.csak_claude or nyom.tudasbazis
+        # WORD-DOKUMENTUM (determinisztikus, AI nélkül): kérésre, és alapból a kutatás / életrajz / összefoglaló jellegű
+        # feladatnál — ha az ügynök maga nem készített
+        if allapot == "kesz" and eredmeny and dokumentum_kell(u) and not t.dokumentumok and f is not None:
+            d = await dokumentum_keszit(f, cim=f"{nev} — {ns._bp(most)[:10]}",
+                                        markdown=jelentes_markdown(u, osszegzes, eredmeny, modell or kert, most),
+                                        docx_tarol=docx_tarol, letolt_tarol=letolt_tarol)
+            if d.get("error"):
+                szamla.notes.append(f"a Word-dokumentum nem készült el: {str(d['error'])[:200]}")
+            else:
+                t.dokumentumok.append(d)
+        for d in t.dokumentumok:            # az ügynök saját Word-je és diasora is letölthető legyen
+            await letolthetove(d, letolt_tarol)
+        notes = list(dict.fromkeys(szamla.notes))
+        if modell and modell != kert:
+            notes.insert(0, f"MODELLVÁLTÁS: a kért `{kert}` helyett `{modell}` válaszolt (a kapu tartaléka)")
+        e = {"esemeny": "futas", "trigger": trigger, "allapot": allapot, "hiba": hiba,
+             "jelzes": bool((vege or {}).get("jelzes")) if vege else (allapot == "kesz" and u["ertesites"] == "mindig"),
+             "osszegzes": osszegzes[:1500], "eredmeny": eredmeny, "koltes_usd": round(szamla.usd, 6), "keret_usd": keret,
+             "koltes_becsult": szamla.becsult, "hivasok": szamla.hivasok, "kert_modell": kert, "modell": modell,
+             "eszkozok": t.eszkozok, "elutasitva": t.elutasitva, "tudasbazis": nyom.tudasbazis,
+             "mp": round(time.monotonic() - t0, 1), "bemenet": bemenet[:BEMENET_MAX], "kuldo": kuldo, "lanc": list(lanc),
+             "utasitas": bool(utasitas and bemenet),
+             "dokumentumok": [{k: d[k] for k in DOK_KULCSOK if d.get(k) is not None} for d in t.dokumentumok],
+             "tervezetek": [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")} for x in t.tervezetek],
+             "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok,
+             "notes": notes[:8],
+             "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek}
+        conn = get_db()
+        try:
+            naplo(conn, rid, TARGY_FUTAS, e)
+            u2 = _konyvel(conn, rid, e, egyszeri_vege=u["egyszeri"] and allapot != "megszakitva")
+            conn.commit()
+        finally:
+            conn.close()
+        logger.info("feladat-ügynök #%d %s: %s, %s, $%.4f / $%.2f, %d hívás, jelzés=%s", rid, nev, allapot, modell or kert,
+                    szamla.usd, keret, szamla.hivasok, e["jelzes"])
+        if allapot == "megszakitva":
+            raise asyncio.CancelledError()
+        # HOPSZ: ha a futásban képesség-hiány volt (eszköz-kivétel, túl széles tiltás, „nincs eszközöm”), EGY kérelem a
+        # Fabernek — determinisztikusan, a hopsz-kapun át (kapcsoló, duplikáció, napi plafon); sosem dob
+        nyom.hopsz_kor.vege(f"{eredmeny}\n{osszegzes}" if allapot == "kesz" else "",
+                            vedett=nyom.tudasbazis or u["tudasbazis_erintett"])
+        kell = (e["jelzes"] or u["ertesites"] == "mindig" or t.tervezetek or nyom.javaslatok or nyom.utasitasok
+                or (allapot != "kesz" and not (elozo and elozo[-1].get("allapot") not in ("kesz", None))))
+        if kell:
+            await _szol(jelentes(nev, e, u2), nyom.tudasbazis or u["tudasbazis_erintett"])
+        return e

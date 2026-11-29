@@ -33,13 +33,19 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
   7. KÖZÖS FELADATOK (2026-11-23, lásd 9/0): a munkapadon az `ai_task` feladatai (Kimi + DeepSeek + GLM + szintézis)
      beszédes állapottal („2/3 ügynök kész”, „összefoglaló készül”, „kész”, „hibás”); kattintásra a leírás, a
      válaszok a modellel, a szintézis, a DOCX — és hozzászólás, amiből folytató feladat indul ugyanazon az úton.
+  8. NYOM ÉS TANULÓ (2026-11-29, Opus-prompt 01): a webes kör azonosítója a kör nyomának (`nyom.py`) `kor_id`-je
+     (`Kimenet.kor_id`, `beszelgetes = "kabin:<ügynök>"`). A lezárt kör válasza alatt 👍 / 👎: hitelesített POST
+     (`/api/ui/nyom/jel`) → `nyom.nyomtar().visszajelez(kor_id, ±1)`; a második jel felülírja az elsőt. A munkapadon
+     a „Tanuló” kártya (`tanulo_bekotes.kabin_allapot()`): mód, nyomok, a kézi táblától való eltérések — csak
+     olvasás; az élesítés a Kommandant döntése, nem a kártyáé.
 
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
 Tárolás: HÁZI SZABÁLY — új tábla nincs. Minden a meglévő `messages`, `tasks`, `discussions`, `action_drafts`,
 `briefs`, `heartbeats` táblákból jön, a közös `get_db()`-n át; az `ai_tasks` / `ai_task_results` táblát csak olvassuk
-(a hozzászólás új feladatát az `ai_task` eszköz írja, nem a kabin).
+(a hozzászólás új feladatát az `ai_task` eszköz írja, nem a kabin). A nyom és a tanuló a Postgresben él (`pgtar`, a
+`nyom.nyomtar()` és a `tanulo_bekotes` tárján át), nem a régi sqlite-magban.
 """
 from __future__ import annotations
 
@@ -102,6 +108,9 @@ UGYNOKOK = {
     "faber": ("Faber", "tanít: új képesség a saját alkalmazásainkba"),
 }
 LLM_UGYNOKOK = ("kimi", "deepseek", "glm5")
+#: Ezek köre az asszisztensen át fut, és nyomot hagy (`nyom.kor`): a válaszukra jár 👍 / 👎. A Faber-ablak köre a
+#: Fabernek továbbít, nem válaszol — nincs mit minősíteni.
+JELEZHETO_UGYNOKOK = tuple(u for u in UGYNOKOK if u != "faber")
 #: A Faber-kérelem állapotai, amelyekben még döntésre vár (a Faber-oldal ezek egyikét írja, vagy semmit).
 VARO_ALLAPOTOK = {"var", "vár", "varakozik", "jovahagyasra_var", "jóváhagyásra vár", "kapu", "pending", "uj", "új"}
 
@@ -507,6 +516,12 @@ def _futas_szoveg(d: dict) -> str:
     return "\n\n".join(reszek)
 
 
+#: A Fabernek a Bridge-ből, GÉPI forrásból küldött kérelmek (`hopsz.jelez(..., forras=…)`): a Faber-ablakban
+#: rendszer-tételként, a saját feliratukkal jelennek meg — nem a Kommandant szavaként, és a Feldwebel-ablakban sem.
+#: A tanuló (11-29, `tanulo_bekotes`) ugyanazon a HOPSZ-kapun küld, `forras="tanulo"`-val.
+GEPI_FABER_FORRAS = {"hopsz": "🔧 HOPSZ → Faber", "tanulo": "🔧 Tanuló → Faber"}
+
+
 def _osztalyoz(r, relay: dict) -> list[tuple[str, dict]]:
     """Egy `messages`-sor → (ablak, tétel) párok. Ablakok: az ügynökök, a feladat-ügynökök, 'postalada'."""
     s, rc, subj, msg = r["sender"], r["recipient"], r["subject"] or "", r["message"] or ""
@@ -563,9 +578,10 @@ def _osztalyoz(r, relay: dict) -> list[tuple[str, dict]]:
             return []                     # aláíratlan: nem a Kommandant szava
         if t["tipus"] == "szandek":
             d = _json(t["adat"])
-            if d.get("forras") == "hopsz":       # az automatikus HOPSZ-kérelem (hopsz.py) nem a Kommandant szava
+            forras = str(d.get("forras") or "")
+            if forras in GEPI_FABER_FORRAS:     # a gépi kérelem (HOPSZ, tanuló) nem a Kommandant szava
                 return [("faber", {**alap, "ki": "rendszer", "tipus": "rendszer",
-                                   "szoveg": f"🔧 HOPSZ → Faber: {str(d.get('szoveg') or '')[:600]}"})]
+                                   "szoveg": f"{GEPI_FABER_FORRAS[forras]}: {str(d.get('szoveg') or '')[:600]}"})]
             tetel = {**alap, "ki": "kommandant", "tipus": "uzenet", "szoveg": str(d.get("szoveg") or ""),
                      "faber": {"szandek": d.get("szandek"), "repo": d.get("repo"), "kerelem": d.get("kerelem")}}
             return [("feldwebel", tetel), ("faber", tetel)]
@@ -721,7 +737,8 @@ def _kor_kifele(kor: dict) -> dict:
     eszk = [{kk: vv for kk, vv in e.items() if not kk.startswith("_")} for e in k.nyom.get("eszkozok", [])]
     return {"kor_id": kor["id"], "ugynok": kor["ugynok"], "allapot": kor["allapot"], "hiba": kor.get("hiba"),
             "valaszok": valaszok, "eszkozok": eszk, "modell": k.nyom.get("modell"),
-            "szolgaltato": k.nyom.get("szolgaltato"), "faber": k.nyom.get("faber"), "indult": kor["indult_iso"]}
+            "szolgaltato": k.nyom.get("szolgaltato"), "faber": k.nyom.get("faber"), "indult": kor["indult_iso"],
+            "jelezheto": kor["allapot"] == "kesz" and kor["ugynok"] in JELEZHETO_UGYNOKOK}
 
 
 @_vedett
@@ -751,6 +768,9 @@ async def api_chat(request: Request):
                 del _KOROK[kid]
     kor = {"id": uuid.uuid4().hex[:16], "ugynok": ugynok, "szoveg": szoveg, "allapot": "fut",
            "kimenet": kimenet_mod.Kimenet("web"), "indult": most, "indult_iso": _iso()}
+    # a kabin kör-azonosítója = a nyom sorának `kor_id`-je (a server a `nyom.kor`-t ezzel nyitja): a 👍 / 👎 ide ír
+    kor["kimenet"].kor_id = kor["id"]
+    kor["kimenet"].beszelgetes = f"kabin:{ugynok}"
     kor["task"] = asyncio.get_running_loop().create_task(_kor_fut(kor))
     with _ZAR:
         _KOROK[kor["id"]] = kor
@@ -787,6 +807,47 @@ async def api_beszelgetes(request: Request):
     futo = [_kor_kifele(k) for k in _KOROK.values() if k["ugynok"] == ablak and k["allapot"] == "fut"]
     adat["futo_korok"] = futo
     return JSONResponse(adat)
+
+
+# ══ 7b. A KOMMANDANT JELE A KÖRRE (👍 / 👎, Opus-prompt 01/4) ═══════════════
+# A nyom sora a kör VÉGÉN íródik (`nyom.kor` kilépése, akár háttérszálból): ha a jel előbb ér ide, egyszer újra
+# próbáljuk. A jel −1 vagy +1; ugyanarra a körre a második felülírja az elsőt (meggondolhatja magát). Ugyanaz a mező,
+# amit a Telegram-út a következő üzenet szövegéből ír (`visszajelez_utolso`): a tanuló a `Nyom.siker()`-en át látja.
+
+NYOM_JELEK = (1, -1)
+JEL_UJRA_S = 0.5
+_KOR_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
+
+
+@_vedett
+async def api_nyom_jel(request: Request):
+    """POST /api/ui/nyom/jel {kor_id, jel: 1|-1} → {ok, kor_id, jel}; rossz kérés 400, ismeretlen kör 404."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"hiba": "JSON-objektum kell: {kor_id, jel}"}, status_code=400)
+    kor_id = str(body.get("kor_id") or "").strip()
+    jel = body.get("jel")
+    if not _KOR_ID_RE.match(kor_id):
+        return JSONResponse({"hiba": "hiányzó vagy hibás kor_id"}, status_code=400)
+    if isinstance(jel, bool) or not isinstance(jel, (int, float)) or jel not in NYOM_JELEK:
+        return JSONResponse({"hiba": "a jel csak 1 (jó) vagy -1 (nem jó) lehet"}, status_code=400)
+    import nyom
+    try:
+        tar = nyom.nyomtar()
+        megvan = await asyncio.to_thread(tar.visszajelez, kor_id, float(jel))
+        if not megvan:
+            await asyncio.sleep(JEL_UJRA_S)
+            megvan = await asyncio.to_thread(tar.visszajelez, kor_id, float(jel))
+    except Exception as e:  # noqa: BLE001 — a nyomtár kiesése (rossz DSN) olvasható hiba, nem 500; DSN a naplóba nem
+        logger.warning("ui_kabin: a jel nem íródott a nyomra (%s): %s", kor_id, type(e).__name__)
+        return JSONResponse({"hiba": "a nyomtár most nem érhető el"}, status_code=503)
+    if not megvan:
+        return JSONResponse({"hiba": "a kör nyoma nincs meg"}, status_code=404)
+    logger.info("ui_kabin: a Kommandant jele a körre %s: %+d", kor_id, int(jel))
+    return JSONResponse({"ok": True, "kor_id": kor_id, "jel": int(jel)})
 
 
 # ══ 8. JÓVÁHAGYÁS ════════════════════════════════════════════════════════
@@ -1204,6 +1265,42 @@ async def api_feladat_hozzaszolas(request: Request):
                          "mod": "dispatch" if "agent_tasks" in args else "broadcast"})
 
 
+TANULO_IDOKORLAT_S = 4.0
+_TANULO_FIGY: dict[str, float] = {}         # hibaszöveg → az utolsó figyelmeztetés ideje (a kliens 12 mp-enként kérdez)
+
+
+def _tanulo_figyelmeztet(ok: str) -> None:
+    most = _most()
+    if most - _TANULO_FIGY.get(ok, 0.0) > 600:
+        _TANULO_FIGY[ok] = most
+        logger.warning("ui_kabin: a Tanuló kártya üres marad: %s", ok)
+
+
+async def _tanulo_allapot() -> dict | None:
+    """A munkapad „Tanuló” kártyájának adata (`tanulo_bekotes.kabin_allapot()`, 60 mp-es gyorstárral, a PG miatt
+    szálon). Az állapot-lekérdezés SOHA nem bukik el miatta: hiányzó modul, hiba, időtúllépés vagy nem JSON-adat → None."""
+    try:
+        import tanulo_bekotes
+        t = await asyncio.wait_for(asyncio.to_thread(tanulo_bekotes.kabin_allapot), TANULO_IDOKORLAT_S)
+    except asyncio.TimeoutError:
+        _tanulo_figyelmeztet(f"a tanuló állapota {TANULO_IDOKORLAT_S:.0f} mp alatt nem jött meg")
+        return None
+    except Exception as e:  # noqa: BLE001 — ImportError is: a D-modul nélkül is él a kabin
+        _tanulo_figyelmeztet(f"{type(e).__name__}: {str(e)[:200]}")
+        return None
+    if t is None:
+        return None
+    if not isinstance(t, dict):
+        _tanulo_figyelmeztet(f"a kabin_allapot nem szótárat adott ({type(t).__name__})")
+        return None
+    try:
+        json.dumps(t, ensure_ascii=False)
+    except (TypeError, ValueError) as e:
+        _tanulo_figyelmeztet(f"a kabin_allapot nem JSON-adat: {e}")
+        return None
+    return t
+
+
 @_vedett
 async def api_allapot(request: Request):
     token = _DEPS["bot_token"]()
@@ -1249,6 +1346,7 @@ async def api_allapot(request: Request):
                          "utoljara": u.get("ido") or (f.get("utolso_futas") or {}).get("ido"), "utolso": u or None,
                          "fut": f["fut"], "feladat_ugynok": f})
     postalada = utolsok.get("postalada")
+    tanulo = await _tanulo_allapot()
     return JSONResponse({
         "most": _iso(),
         "ugynokok": ugynokok,
@@ -1261,6 +1359,7 @@ async def api_allapot(request: Request):
         "esemenyek": esemenyek,
         "kozos_feladatok": kozos,
         "llm_kapu": _DEPS["llm_allapot"]() if _DEPS.get("llm_allapot") else None,
+        "tanulo": tanulo,
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1505,6 +1604,7 @@ API_UTAK = [
     ("/api/ui/chat", ["POST"], api_chat),
     ("/api/ui/melleklet", ["POST"], api_melleklet),
     ("/api/ui/chat/{kor_id}", ["GET"], api_chat_kor),
+    ("/api/ui/nyom/jel", ["POST"], api_nyom_jel),
     ("/api/ui/faber/dont", ["POST"], api_faber_dont),
     ("/api/ui/draft/dont", ["POST"], api_draft_dont),
     ("/api/ui/vita/{vita_id:int}", ["GET", "POST"], api_vita),

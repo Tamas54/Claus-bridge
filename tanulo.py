@@ -54,6 +54,16 @@ ABLAK_NAP = 45          # a tábla az utolsó ennyi nap nyomaiból készül (a m
 VEDETT_CSALAD = ("strategiai", "nachtschicht")
 VEDETT_JELLEG = ("tanacs",)
 
+#: A szint neve a Kommandantnak szóló szövegben (a kulcs ékezet nélküli, a jelentés ékezetes, névelővel).
+SZINT_NEV = {"olcso": "olcsó", "kozep": "közép", "okos": "okos"}
+
+
+def _sz(szint: str) -> str:
+    """„az okos”, „a közép”, „az olcsó” — névelővel, ékezettel (ismeretlen szint változatlanul)."""
+    nev = SZINT_NEV.get(szint, szint)
+    return ("az " if nev[:1].lower() in "aáeéiíoóöőuúüű" else "a ") + nev
+
+
 #: Ha egy szintről nincs költségmérés, ezzel az aránnyal becsülünk (olcsó : közép : okos).
 AR_ARANY = {"olcso": 1.0, "kozep": 3.0, "okos": 5.0}
 
@@ -158,13 +168,13 @@ def dont(osztaly: str, stat: dict[str, Stat], tabla_szint: str) -> Dontes:
         f = stat.get(fel) or Stat()
         if f.n < MIN_MINTA:
             d.javasolt, d.irany = fel, "fel_proba"
-            d.indok = (f"a {tabla_szint} szint itt mérten rossz ({t.arany:.0%}, n={t.n}); a {fel} szintről még nincs "
+            d.indok = (f"{_sz(tabla_szint)} szint itt mérten rossz ({t.arany:.0%}, n={t.n}); {_sz(fel)} szintről még nincs "
                        f"elég mérés — próbára fel")
         elif f.arany - t.arany >= FEL_KULONBSEG:
             d.javasolt, d.irany = fel, "fel"
-            d.indok = f"a {fel} szint {f.arany:.0%} (n={f.n}), a {tabla_szint} {t.arany:.0%} (n={t.n})"
+            d.indok = f"{_sz(fel)} szint {f.arany:.0%} (n={f.n}), {_sz(tabla_szint)} {t.arany:.0%} (n={t.n})"
         else:
-            d.indok = (f"a {tabla_szint} szint rossz ({t.arany:.0%}), de a {fel} sem jobb ({f.arany:.0%}): nem a modell "
+            d.indok = (f"{_sz(tabla_szint)} szint rossz ({t.arany:.0%}), de {_sz(fel)} sem jobb ({f.arany:.0%}): nem a modell "
                        f"a szűk keresztmetszet (eszköz? prompt?)")
         if d.javasolt != tabla_szint:
             d.megtakaritas_usd = round(_becsult_usd(stat, tabla_szint, tabla_szint)
@@ -185,8 +195,8 @@ def dont(osztaly: str, stat: dict[str, Stat], tabla_szint: str) -> Dontes:
             d.javasolt, d.irany = SZINTEK[j], "le"
             d.megtakaritas_usd = round(_becsult_usd(stat, tabla_szint, SZINTEK[j])
                                        - _becsult_usd(stat, SZINTEK[j], SZINTEK[j]), 5)
-            d.indok = (f"a {SZINTEK[j]} szint alsó határa {o_also:.0%} (n={o.n}), a mérce {cel:.0%}"
-                       + (f"; a {tabla_szint} {t.arany:.0%} (n={t.n})" if t.n else ""))
+            d.indok = (f"{_sz(SZINTEK[j])} szint alsó határa {o_also:.0%} (n={o.n}), a mérce {cel:.0%}"
+                       + (f"; {_sz(tabla_szint)} {t.arany:.0%} (n={t.n})" if t.n else ""))
             return d
     d.indok = "nincs elég bizonyíték az eltérésre"
     return d
@@ -264,7 +274,9 @@ def szint(osztaly: str, tabla_szint: str, *, kor_id: str = "", t: Tabla | None =
     """`(szint, megjegyzés)`. A megjegyzés üres, ha a tanuló nem szólt bele. Hibánál MINDIG a tábla szintje jön vissza.
 
     A tárolt döntés csak akkor érvényes, ha ugyanarra a táblaszintre készült (ha a kézi tábla közben változott, a
-    régi ítélet nem vihető át).
+    régi ítélet nem vihető át). ŐR (11-29): a tárolt döntést nem hisszük el vakon — ismeretlen szintre nem megyünk, és
+    védett osztály (`vedett`) a táblaszint alá SOHA, akkor sem, ha a tárolt tábla (kézzel, hibásan) így szól; ilyenkor
+    a táblaszint jön vissza, figyelmeztetéssel a naplóban (árnyékban sem jelentünk be ilyen „javaslatot”).
     """
     try:
         m = mod()
@@ -272,6 +284,14 @@ def szint(osztaly: str, tabla_szint: str, *, kor_id: str = "", t: Tabla | None =
             return tabla_szint, ""
         d = (t or tabla()).dontesek.get(osztaly)
         if d is not None and d.tabla_szint == tabla_szint and d.javasolt != tabla_szint:
+            if d.javasolt not in SZINTEK:
+                logger.warning("tanulo: a(z) %s tárolt döntése ismeretlen szintre mutat (%r) — a táblaszint (%s) marad",
+                               osztaly, d.javasolt, tabla_szint)
+                return tabla_szint, ""
+            if vedett(osztaly) and SZINTEK.index(d.javasolt) < SZINTEK.index(tabla_szint):
+                logger.warning("tanulo: VÉDETT osztály (%s) — a tárolt döntés lefelé vinné (%s → %s, %s); a táblaszint "
+                               "marad", osztaly, tabla_szint, d.javasolt, d.irany)
+                return tabla_szint, ""
             if m == "el":
                 return d.javasolt, f"tanulo:{d.irany}({d.indok})"
             return tabla_szint, f"tanulo-arnyek:{d.irany}->{d.javasolt}"
@@ -300,7 +320,8 @@ def jelentes(t: Tabla, *, havi_korok: dict[str, int] | None = None) -> str:
         penz = (f" Havi hatás: {d.megtakaritas_usd * havi:+.2f} USD." if havi and d.megtakaritas_usd else
                 (f" Körönként {d.megtakaritas_usd:+.4f} USD." if d.megtakaritas_usd else ""))
         nyil = {"le": "↓", "fel": "↑", "fel_proba": "↑?"}.get(d.irany, "·")
-        sorok.append(f"{nyil} {d.osztaly}: {d.tabla_szint} → {d.javasolt}. {d.indok[:1].upper() + d.indok[1:]}.{penz}")
+        sorok.append(f"{nyil} {d.osztaly}: {SZINT_NEV.get(d.tabla_szint, d.tabla_szint)} → "
+                     f"{SZINT_NEV.get(d.javasolt, d.javasolt)}. {d.indok[:1].upper() + d.indok[1:]}.{penz}")
     gyanus = [d for d in t.dontesek.values() if d.javasolt == d.tabla_szint and "szűk keresztmetszet" in d.indok]
     for d in gyanus:
         sorok.append(f"⚠ {d.osztaly}: {d.indok}.")

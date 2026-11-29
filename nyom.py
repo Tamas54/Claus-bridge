@@ -25,18 +25,22 @@ A kérdésből legfeljebb `KERDES_MAX` karakter marad. A nyomtár a saját Postg
 (a tanuló determinisztikus, a nyomot LLM nem olvassa). A `csak_claude` jelző megmarad a nyomon, hogy egy későbbi
 LLM-es elemzés (hibaklaszterezés) tudja, mit nem adhat SiliconFlow-modellnek.
 
-BEKÖTÉS (az Opus-prompt 01 írja le): `llm_kapu._konyvel` → `nyom.hivas(...)`; a Feldwebel és a feladat-ügynök
-eszközvégrehajtója → `nyom.eszkoz(...)`; a kör belépési pontja (`server._asszisztens_kor`) → `with nyom.kor(...)`.
+BEKÖTÉS (az Opus-prompt 01 írja le): `llm_kapu._konyvel` → `nyom.hivas(...)` (a SiliconFlow-ágon `llm_kapu.nyom_sf`);
+a Feldwebel és a feladat-ügynök eszközvégrehajtója → `nyom.eszkoz(...)`; a kör belépési pontja
+(`server._asszisztens_kor`) → `with nyom.kor(...)`. A Postgres-tárba háttérszál ír (`_Iro`, `urit`).
 """
 from __future__ import annotations
 
+import atexit
 import contextvars
 import hashlib
 import logging
 import re
+import threading
 import time
 import unicodedata
 import uuid
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 
@@ -121,10 +125,21 @@ ELEMZES_HOSSZ = 400     # ennél hosszabb kérés elemzésnek számít, ha más 
 _SZAM = re.compile(r"\d+")
 
 
+#: Cél-családok, amelyek a `purpose` BÁRMELY szakaszában döntenek, nem csak az elsőben. A stratégiai mód a Feldwebelen
+#: belül is fut (`feldwebel/strategiai/telegram`), és a kézi tábla (`llm_kapu.szint_valaszt`) is bárhol felismeri.
+#: 11-29: e nélkül a stratégiai Feldwebel-kör `feldwebel|elemzes` lett — NEM védett, és a rendes Feldwebel-körökkel
+#: egy statisztikába keveredett (élesben egy „le” döntés az Opus-kört Sonnetre vihette volna).
+KIEMELT_CSALAD = ("strategiai",)
+
+
 def cel_csalad(cel: str) -> str:
-    """A `purpose` első szakasza, számok nélkül: "ugynok/12/futas" → "ugynok", "feldwebel/melyebb" → "feldwebel"."""
-    elso = _SZAM.sub("", (cel or "").lower()).strip("/").split("/")[0]
-    return elso or "egyeb"
+    """A `purpose` első szakasza, számok nélkül: "ugynok/12/futas" → "ugynok", "feldwebel/melyebb" → "feldwebel";
+    kivéve a `KIEMELT_CSALAD`-ot: "feldwebel/strategiai/telegram" → "strategiai"."""
+    szakaszok = _SZAM.sub("", (cel or "").lower()).strip("/").split("/")
+    for kiemelt in KIEMELT_CSALAD:
+        if kiemelt in szakaszok:
+            return kiemelt
+    return szakaszok[0] or "egyeb"
 
 
 def jelleg(kerdes: str) -> str:
@@ -158,7 +173,14 @@ def kimenet_pont(valasz: str, *, eszkozok=(), eszkoz_hibak=(), csonka: bool = Fa
     """A kör gépi pontja 0..1 és a jelek, amelyekből kijött. A legrosszabb jel dönt, a kisebbek levonnak."""
     jelek: dict = {}
     if not (valasz or "").strip():
-        return 0.0, {"ures": True}
+        # a pont 0, de a kör többi jele is a nyomra kerül: a plafonba futó, csonka vagy tartalékra váltó üres kör
+        # ugyanúgy látsszon, mint a sikeres (a jelentés és a Faber-összesítés ezekből számol)
+        jelek = {"ures": True, **({"korplafon": True} if korplafon else {}), **({"csonka": True} if csonka else {}),
+                 **({"tartalek": True} if tartalek else {})}
+        javitatlan = sorted({e for e in eszkoz_hibak if list(eszkozok).count(e) <= list(eszkoz_hibak).count(e)})
+        if javitatlan:
+            jelek["eszkozhiba"] = javitatlan
+        return 0.0, jelek
     pont = 1.0
     if hianyt_vall(valasz):
         jelek["hiany"] = True
@@ -232,12 +254,23 @@ class Gyujto:
         self.csonka = self.tartalek = self.korplafon = False
 
     def hivas(self, *, modell: str, szint: str, usd: float = 0.0, be: int = 0, ki: int = 0,
-              tabla_szint: str = "", csonka: bool = False, tartalek: bool = False) -> None:
+              tabla_szint: str = "", csonka: bool = False, tartalek: bool = False, mellek: bool = False,
+              cel: str = "") -> None:
         n = self.nyom
         n.hivasok += 1
         n.usd += float(usd or 0.0)
         n.be_token += int(be or 0)
         n.ki_token += int(ki or 0)
+        if mellek:      # `mellek()`: a vitapartner hívása — az ára a köré, a szintje/modellje/csonkolása nem
+            n.jelek["mellekhivas"] = int(n.jelek.get("mellekhivas") or 0) + 1
+            return
+        # A kör a kapu purpose-a szerint KIEMELT családba lép (pl. a Feldwebel-kör stratégiai módban: a kör célja
+        # `feldwebel/telegram`, a kapunak adott purpose `feldwebel/strategiai/telegram`). A nyom osztálya így ugyanaz,
+        # amit a kapu a tanulónak ad — különben az Opus-körök a rendes Feldwebel-körök statisztikájába keverednének.
+        csalad = cel_csalad(cel) if cel else ""
+        if csalad in KIEMELT_CSALAD and not n.osztaly.startswith(csalad + "|"):
+            n.jelek["kor_cel_osztaly"] = n.jelek.get("kor_cel_osztaly") or n.osztaly
+            n.osztaly = f"{csalad}|{n.osztaly.partition('|')[2] or jelleg(n.kerdes)}"
         if szint in SZINTEK and (not n.szint or SZINTEK.index(szint) >= SZINTEK.index(n.szint)):
             n.szint, n.modell = szint, modell
         if tabla_szint and not n.tabla_szint:
@@ -262,7 +295,12 @@ class Gyujto:
 
 @contextmanager
 def kor(cel: str, kerdes: str, *, beszelgetes: str = "", kor_id: str = "", csak_claude: bool = False, tar=None):
-    """A kör köré. A blokkban: `gy.valasz = "<a végső válasz>"`; a jelek (`gy.korplafon = True`) ugyanígy."""
+    """A kör köré. A blokkban: `gy.valasz = "<a végső válasz>"`; a jelek (`gy.korplafon = True`) ugyanígy.
+
+    A Postgres-tár (`hatter = True`) HÁTTÉRSZÁLON ír (`_IRO`): a kör vége csak sorba tesz (mérve 11-29: a szinkron
+    írás egy új PG-kapcsolattal hidegen 21 ms, melegen 9 ms volt a kör szálán — a cél 20 ms alatt, és a kör az
+    eseményhurkon fut). A memória-tár szinkron marad. A tár olvasói előbb kivárják a sort (`urit`), így a kör utáni
+    azonnali visszajelzés (a kabin 👍/👎, a következő üzenet jele) a friss sort látja."""
     gy = Gyujto(cel, kerdes, beszelgetes=beszelgetes, kor_id=kor_id, csak_claude=csak_claude)
     tok = _AKTIV.set(gy)
     try:
@@ -270,7 +308,11 @@ def kor(cel: str, kerdes: str, *, beszelgetes: str = "", kor_id: str = "", csak_
     finally:
         _AKTIV.reset(tok)
         try:
-            (tar or nyomtar()).rogzit(gy.lezar())
+            t = tar or nyomtar()
+            if getattr(t, "hatter", False):
+                _IRO.tesz(t, gy.lezar())
+            else:
+                t.rogzit(gy.lezar())
         except Exception as e:      # a nyom hiánya nem állíthatja meg a választ
             logger.warning("nyom: a kör (%s) rögzítése nem sikerült: %s", gy.nyom.kor_id, e)
 
@@ -279,11 +321,39 @@ def aktiv() -> Gyujto | None:
     return _AKTIV.get()
 
 
+@contextmanager
+def szunet():
+    """A blokk modellhívásai és eszközei NEM a kör nyomába mennek (pl. a Faber-szándékfelismerő Haiku-hívása, ami nem
+    felel a kérésre, és első hívásként a táblaszintet is ő adná)."""
+    tok = _AKTIV.set(None)
+    try:
+        yield
+    finally:
+        _AKTIV.reset(tok)
+
+
+_MELLEK: contextvars.ContextVar[bool] = contextvars.ContextVar("nyom_mellek", default=False)
+
+
+@contextmanager
+def mellek():
+    """A blokkban a modellhívások MELLÉKHÍVÁSOK: a kör ára és tokenje nő, de a kör szintje, modellje, táblaszintje,
+    csonka- és tartalékjele nem változik. A feladat-ügynök vitapartnere (pl. egy Sonnet-ügynök Opus-vitája) így nem
+    írja át a futás szintjét — különben a tanuló az Opusnak tulajdonítaná a Sonnet-ügynök munkáját."""
+    tok = _MELLEK.set(True)
+    try:
+        yield
+    finally:
+        _MELLEK.reset(tok)
+
+
 def hivas(**kw) -> None:
     """Modellhívás jelentése az aktív körnek; kör nélkül semmit nem tesz (a kapu hívja, mindig biztonságos)."""
     gy = _AKTIV.get()
     if gy is not None:
         try:
+            if _MELLEK.get():
+                kw["mellek"] = True
             gy.hivas(**kw)
         except Exception as e:
             logger.warning("nyom.hivas: %s", e)
@@ -293,6 +363,40 @@ def eszkoz(nev: str, ok: bool = True) -> None:
     gy = _AKTIV.get()
     if gy is not None:
         gy.eszkoz(nev, ok)
+
+
+def eszkoz_ok(nev: str, hiba: str | None, *, args: dict | None = None, elutasitas: bool = False) -> bool:
+    """Egy eszközhívás jó volt-e a nyom szerint. A mérce a HOPSZ ítélete (`hopsz.eszkoz_itelet`): hiba nélkül jó;
+    hibával csak akkor jó, ha az ítélet „zaj” (hálózat, HTTP, keret, a Kommandant kimondott szabálya) — az nem a kör
+    hibája, és nem a modellszinté. A „hiány” és a „bizonytalan” hiba rossz."""
+    if hiba is None:
+        return True
+    try:
+        import hopsz
+        return hopsz.eszkoz_itelet(nev, hiba, args=args, elutasitas=elutasitas).tipus == "zaj"
+    except Exception as e:      # az ítélet hibája ne állítsa meg az eszközt
+        logger.warning("nyom.eszkoz_ok: %s", e)
+        return False
+
+
+def eszkoz_eredmeny(nev: str, eredmeny, *, args: dict | None = None, elutasitas: bool = False,
+                    hiba: str | None = None) -> bool | None:
+    """Eszközhívás jelentése az aktív körnek, az eredményből (`hopsz.hiba_szoveg`) vagy a kész hibaszövegből.
+    Kör nélkül semmit nem tesz (None). SOHA nem dob. A `hopsz.Kor.eszkoz` ezt hívja: a Feldwebel és a feladat-ügynök
+    eszközei így külön bekötés nélkül jelentenek."""
+    gy = _AKTIV.get()
+    if gy is None:
+        return None
+    try:
+        if hiba is None:
+            import hopsz
+            hiba = hopsz.hiba_szoveg(eredmeny)
+        ok = eszkoz_ok(nev, hiba, args=args, elutasitas=elutasitas)
+        gy.eszkoz(str(nev or "?"), ok)
+        return ok
+    except Exception as e:
+        logger.warning("nyom.eszkoz_eredmeny: %s", e)
+        return None
 
 
 def jel(nev: str, ertek=True) -> None:
@@ -350,9 +454,88 @@ class MemNyomtar:
         return self.visszajelez(u.kor_id, ertek)
 
 
+SOR_MAX = 2000          # ennyi írásra váró nyom fölött az új nyom elvész (figyelmeztetéssel): a kör nem várhat
+IRAS_VARAS_S = 3.0      # a tár olvasója legfeljebb ennyit vár a háttér-íróra (utána a meglévő sorokat olvassa)
+
+
+class _Iro:
+    """A nyomtár háttér-írója: EGY démonszál, egy sor. A kör szála csak sorba tesz; a szál ír (`tar.rogzit`), a hiba
+    ott is csak figyelmeztetés. Az `urit` a FUTÓ írást is kivárja (nem csak az üres sort): a szál a nyomot előbb kiveszi
+    a sorból, és csak utána írja — a Hirmagnet futásnaplójának 10-08-i olvasási versenye (b1b9b8ae) itt nem ismétlődik.
+    A szál lustán indul, és forkolt folyamatban újraindul (a szülő szála ott halott)."""
+
+    def __init__(self):
+        self._zar = threading.Condition()
+        self._sor: deque = deque()
+        self._fut = 0
+        self._szal: threading.Thread | None = None
+
+    def tesz(self, tar, n: Nyom) -> None:
+        with self._zar:
+            if len(self._sor) >= SOR_MAX:
+                logger.warning("nyom: a háttér-író sora tele (%d) — a kör (%s) nyoma elvész", SOR_MAX, n.kor_id)
+                return
+            self._sor.append((tar, n))
+            if self._szal is None or not self._szal.is_alive():
+                self._szal = threading.Thread(target=self._hurok, name="nyom-iro", daemon=True)
+                self._szal.start()
+            self._zar.notify_all()
+
+    def _hurok(self) -> None:
+        while True:
+            with self._zar:
+                while not self._sor:
+                    self._zar.wait()
+                tar, n = self._sor.popleft()
+                self._fut += 1
+            try:
+                tar.rogzit(n)
+            except Exception as e:      # a nyom hiánya nem állíthatja meg a választ — itt sem
+                logger.warning("nyom: a kör (%s) rögzítése nem sikerült: %s", n.kor_id, e)
+            finally:
+                with self._zar:
+                    self._fut -= 1
+                    self._zar.notify_all()
+
+    def urit(self, timeout: float = 5.0) -> bool:
+        """Kivárja, hogy minden sorban álló ÉS futó írás végezzen. True: üres; False: lejárt az idő."""
+        if self._szal is not None and threading.current_thread() is self._szal:
+            return not self._sor        # a szál önmagát nem várhatja
+        vege = time.monotonic() + max(0.0, timeout)
+        with self._zar:
+            while self._sor or self._fut:
+                hatra = vege - time.monotonic()
+                if hatra <= 0:
+                    return False
+                self._zar.wait(hatra)
+        return True
+
+    def varakozik(self) -> int:
+        with self._zar:
+            return len(self._sor) + self._fut
+
+
+_IRO = _Iro()
+atexit.register(lambda: _IRO.urit(IRAS_VARAS_S))
+
+
+def urit(timeout: float = 5.0) -> bool:
+    """A háttér-író ürítése (tesztek, leállás, olvasás előtt). True, ha minden nyom kiírva (vagy elbukott, naplózva)."""
+    return _IRO.urit(timeout)
+
+
 class PgNyomtar:
+    #: a kör vége háttérszálon írja (`kor`); az olvasó metódusok előbb kivárják a sort
+    hatter = True
+
     def __init__(self, dsn: str = ""):
         self.dsn = dsn
+
+    @staticmethod
+    def _friss() -> None:
+        if not _IRO.urit(IRAS_VARAS_S):
+            logger.warning("nyom: a háttér-író %.0f mp alatt nem végzett (%d nyom vár) — a tár a meglévő sorokból "
+                           "olvas", IRAS_VARAS_S, _IRO.varakozik())
 
     def rogzit(self, n: Nyom) -> None:
         with pgtar.kapcsolat(self.dsn) as k:
@@ -369,6 +552,7 @@ class PgNyomtar:
         return n
 
     def listaz(self, *, tol: float | None = None, cel_elotag: str = "", limit: int = 10_000) -> list[Nyom]:
+        self._friss()
         with pgtar.kapcsolat(self.dsn) as k:
             pgtar.sema(k, "nyom", SEMA)
             sorok = k.execute(
@@ -378,6 +562,7 @@ class PgNyomtar:
         return [self._nyom(r) for r in sorok]
 
     def utolso(self, beszelgetes: str) -> Nyom | None:
+        self._friss()
         with pgtar.kapcsolat(self.dsn) as k:
             pgtar.sema(k, "nyom", SEMA)
             r = k.execute("SELECT adat, visszajelzes FROM nyom WHERE beszelgetes = %s ORDER BY kezdet DESC LIMIT 1",
@@ -385,6 +570,7 @@ class PgNyomtar:
         return self._nyom(r) if r else None
 
     def visszajelez(self, kor_id: str, ertek: float) -> bool:
+        self._friss()
         with pgtar.kapcsolat(self.dsn) as k:
             pgtar.sema(k, "nyom", SEMA)
             return k.execute("UPDATE nyom SET visszajelzes = %s WHERE kor_id = %s", [ertek, kor_id]).rowcount > 0

@@ -82,6 +82,9 @@ _LIVE_CREDENTIAL_ENV = (
     "TWITTER_CLIENT_SECRET",
     # 2026-11-23: az Echolot szerkesztői kulcsa (OPERATION HOG, hog.py) — a HOG-teszt hamisat állít be
     "ECHOLOT_EDITOR_KEY",
+    # 2026-11-29: a közös Postgres-kapu (pgtar) DSN-jei — ha a fejlesztő héjában élő adatbázisra mutatnak, a nyom, a
+    # tanuló és a széf tesztjei oda írnának. Az élő PG-próba saját változóval megy (pl. `NYOM_TESZT_DSN`).
+    "BRIDGE_PG_DSN", "PIAC_ELTERES_PG_DSN", "ELSO_KOZLES_PG_DSN",
 )
 for _name in _LIVE_CREDENTIAL_ENV:
     os.environ.pop(_name, None)

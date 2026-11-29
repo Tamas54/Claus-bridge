@@ -14,6 +14,11 @@ Szál (`threading.Thread`) nem örököl kontextust, az mindig Telegram.
 
 `nyom`: a kör élő nyoma a felületnek — melyik modell válaszolt valójában (`served_by`-doktrína: a kapu mögött a kért
 SiliconFlow-modell helyett Anthropic is felelhet), és milyen eszközöket hívott az asszisztens, futás közben is.
+
+`kor_id`, `beszelgetes` (11-29, Opus-prompt 01): a webes kör azonosítója és a beszélgetés kulcsa a kör nyomához
+(`nyom.py`). A kabin `api_chat`-je tölti ki (`kabin:<ügynök>`); a `server._asszisztens_kor` ezekkel nyitja a
+`nyom.kor`-t, így a kabin kör-azonosítója = a nyom sorának `kor_id`-je, és a 👍 / 👎 a jó sorra ír. Üres: nem
+kabin-kör (Telegram, ütemező) — ott a nyom saját azonosítót kap.
 """
 from __future__ import annotations
 
@@ -31,6 +36,8 @@ class Kimenet:
         self.tetelek: list[dict] = []
         self.nyom: dict = {"modell": None, "szolgaltato": None, "eszkozok": [], "faber": None, "ugynok": None}
         self.nyitva = True
+        self.kor_id = ""            # a kabin kör-azonosítója = a nyom sorának `kor_id`-je (üres: a nyom maga ad)
+        self.beszelgetes = ""       # `<csatorna>:<azonosító>`, pl. "kabin:feldwebel" — a visszajelzés ehhez köt
 
 
 AKTUALIS: contextvars.ContextVar = contextvars.ContextVar("bridge_kimenet", default=None)

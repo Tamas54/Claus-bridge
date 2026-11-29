@@ -18,6 +18,9 @@ import os
 import json
 import re as _re_module
 import sqlite3
+import contextlib
+import contextvars
+import functools
 import time
 import base64
 import asyncio
@@ -90,6 +93,8 @@ import hog
 import kozles_figyelo
 # STRATÉGIAI MÓD (2026-11-24): vezérkari beszélgetőtárs — reggeli nyitó, hash-láncos állítás-napló, havi pontozás
 import strategiai
+# NYOM (2026-11-29, 01): minden kör (egy kérés → egy válasz) nyoma a Postgresben — ebből tanul a tanuló (tanulo.py)
+import nyom
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -8467,6 +8472,16 @@ async def _anthropic_helyett(payload: dict, purpose: str, kert: str, nevesitett:
     return d, e
 
 
+def _sf_nyom(data: dict | None, kert_modell: str, notes: list) -> None:
+    """A kör nyomának (nyom.py, 01/1): a SiliconFlow válaszolt — vagy a kiesése után HELYETTE az Anthropic. Ez utóbbi
+    hívást a kapu már jelentette (`_konyvel`); a `nyom_sf` ilyenkor csak a váltás jelét teszi a körre, nem számol
+    kétszer. Az elsődleges Anthropic-út (`LLM_ELSODLEGES`) nem ide tartozik: azt a kapu teljesen maga jelenti. Sosem dob."""
+    try:
+        llm_kapu.nyom_sf(data, kert_modell, notes)
+    except Exception as e:  # noqa: BLE001 — a nyom hiánya nem állíthatja meg a választ
+        logger.warning("sf_chat: a nyom nem kapta meg a hívást: %s", e)
+
+
 async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                   failover: bool = True, sf_elso: bool = False,
                   csak_sf: bool = False) -> tuple[dict | None, dict | None, list[str]]:
@@ -8528,6 +8543,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                         purpose or "?", _megszakito.ok())
             _a_data, _a_err = await _anthropic_helyett(payload, purpose, model, _nevesitett, notes)
             if _a_err is None:
+                _sf_nyom(_a_data, model, notes)
                 return _a_data, None, notes
             notes.append(f"az Anthropic-tartalék is elbukott ({_a_err.get('code')})")
             return None, {"code": _megszakito.ok() or "payment", "provider": "siliconflow", "megszakito": True,
@@ -8632,6 +8648,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                         notes.append(f"{attempt}. próbálkozásra sikerült ({mid})")
                     _gondolat_levag(data)
                     _megszakito.siker()
+                    _sf_nyom(data, model, notes)
                     return data, None, notes
                 last_err = err
                 logger.warning("sf_chat[%s] %s kísérlet %d/%d: %s",
@@ -8731,6 +8748,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                     notes.append(f"MODELLVÁLTÁS: a kért `{model}` nem volt elérhető, a választ `{mid}` adta")
                 _gondolat_levag(_csonka)
                 _megszakito.siker()
+                _sf_nyom(_csonka, model, notes)
                 return _csonka, None, notes
             if _fizetes_vege or (last_err and last_err["code"] not in _SF_FAILOVER_WORTHY):
                 break              # modellváltás sem segít egy hibás kérésen — és az elfogyott egyenlegen sem
@@ -8748,6 +8766,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
                        purpose or "?", last_err.get("code"))
         _a_data, _a_err = await _anthropic_helyett(payload, purpose, model, _nevesitett, notes)
         if _a_err is None:
+            _sf_nyom(_a_data, model, notes)
             return _a_data, None, notes
         notes.append(f"az Anthropic-tartalék is elbukott ({_a_err.get('code')})")
     return None, last_err, notes
@@ -8957,6 +8976,24 @@ RIZS_CSEVEGO_DIRECTIVE = (
 )
 
 
+def _sf_ugynok_eszkoz_nyom(nev: str, args: dict, eredmeny) -> None:
+    """Az SF-ügynök eszközhívása a kör nyomába (01/2); az „ok”-ról a HOPSZ-ítélet dönt (`nyom.eszkoz_eredmeny`). A
+    kínai-őr elutasítása (`{"error": "tool_not_allowed", "message": …}`: `_sf_ugynok_elutasitas`, `_sf_kulso_elutasitas`)
+    a Kommandant adatvédelmi szabálya — a HOPSZ a kimondott okkal kapja, mert a `hopsz.hiba_szoveg` csak a kódot venné
+    ki, és az ítélet „bizonytalan” lenne: a szabály betartása a nyomban ne legyen a kör hibája. Sosem dob."""
+    try:
+        d = None
+        if isinstance(eredmeny, str) and '"tool_not_allowed"' in eredmeny[:200]:
+            d = json.loads(eredmeny)
+        if isinstance(d, dict) and d.get("error") == "tool_not_allowed":
+            nyom.eszkoz_eredmeny(nev, None, args=args, elutasitas=True,
+                                 hiba=f"SiliconFlow-modellű ügynök — tool_not_allowed: {d.get('message') or ''}")
+            return
+    except (TypeError, ValueError):
+        pass
+    nyom.eszkoz_eredmeny(nev, eredmeny, args=args)
+
+
 async def _rizs_eszkozhurok(model_id: str, messages: list, *, purpose: str, max_tokens: int = 2000,
                             temperature: float = 0.7, max_kor: int = RIZS_HUROK_MAX_KOR,
                             max_hivas: int = RIZS_HUROK_MAX_HIVAS, ido_s: float = RIZS_HUROK_IDO_S
@@ -8977,20 +9014,36 @@ async def _rizs_eszkozhurok(model_id: str, messages: list, *, purpose: str, max_
                                       f"megvan"}, ensure_ascii=False)
 
     async def _egy(nev: str, args) -> str:
+        # A kör nyomába (nyom.py, 01/2) minden VÉGREHAJTOTT vagy elutasított hívás bekerül; az „ok”-ról a HOPSZ-ítélet
+        # dönt (`nyom.eszkoz_eredmeny` → `hopsz.eszkoz_itelet`). A lapozás nem eszközhívás; a keret utáni kérés nem fut.
         args = args if isinstance(args, dict) else {}
         if nev == kivonat.LAPOZ_NEV:
             return tar.lapoz(args)
         if len(hivott) >= max_hivas:
+            nyom.jel("eszkozkeret", max_hivas)
             return keret_hiba
         hivott.append(nev)
         if nev not in SUBAGENT_TOOL_NAMES:
-            return (_sf_ugynok_elutasitas(nev, args)
-                    or json.dumps({"error": f"nincs ilyen eszközöd: {nev!r}"}, ensure_ascii=False))
+            valasz = (_sf_ugynok_elutasitas(nev, args)
+                      or json.dumps({"error": f"nincs ilyen eszközöd: {nev!r}"}, ensure_ascii=False))
+            _sf_ugynok_eszkoz_nyom(nev, args, valasz)
+            return valasz
         logger.info("%s eszköz: %s %s", purpose, nev, (_summarize_tool_args(args) or str(args.get("eszkoz") or ""))[:80])
-        return await tar.feldolgoz(nev, args, await _dispatch_subagent_tool(nev, args), feladat=feladat)
+        try:
+            eredmeny = await _dispatch_subagent_tool(nev, args)
+        except Exception as e:
+            nyom.eszkoz_eredmeny(nev, None, args=args, hiba=f"{type(e).__name__}: {str(e)[:300]}")
+            raise
+        _sf_ugynok_eszkoz_nyom(nev, args, eredmeny)
+        return await tar.feldolgoz(nev, args, eredmeny, feladat=feladat)
 
     for kor in range(max_kor):
         zaro = kor == max_kor - 1 or len(hivott) >= max_hivas or time.monotonic() - t0 > ido_s
+        if zaro and kor:
+            # a modell még eszközt hívott, de a hurok plafonja (kör, hívásszám, idő) lezárja: a kör nyomának jel (01/3)
+            _gy = nyom.aktiv()
+            if _gy is not None:
+                _gy.korplafon = True
         # a modell saját beállítása, mint az ai_query/ai_task úton (`_model_extra`): Kimi gondolkodás nélkül — a
         # K3.1 Pro alapból gondolkodik, és élesben mérve (11-23) a 400 tokenes körben a gondolat elvitte a keretet
         payload = {"model": model_id, "temperature": temperature, "max_tokens": max_tokens, **_model_extra(model_id),
@@ -10869,6 +10922,7 @@ async def _telegram_push(text: str):
 
     Bridge UI v2 (2026-11-22): ha egy webes beszélgetési kör fut (`kimenet.AKTUALIS`), a szöveg annak a körnek
     szól — a felület mutatja, Telegramra nem megy. Minden más (Telegram-kör, ütemező, lezárt kör) változatlan."""
+    _kor_kimondta(text)
     if kimenet.elkap(text):
         return
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -11822,9 +11876,145 @@ def _valasz_idezettel(msg: dict, text: str) -> str:
         return text
     if len(idezet) > IDEZET_MAX_KAR:
         idezet = idezet[:IDEZET_MAX_KAR].rstrip() + "…"
-    return f"{text}\n\n↩ (válasz erre az üzenetre: «{idezet}»)"
+    return f"{text}{IDEZET_ELOTAG}{idezet}»)"
 
 
+#: A `_valasz_idezettel` toldaléka. Ami előtte áll, az a Kommandant SAJÁT szava (a kör nyomának kérdése és jele csak azt
+#: nézi: az idézett Bridge-üzenet „rossz”-a nem a Kommandant jele).
+IDEZET_ELOTAG = "\n\n↩ (válasz erre az üzenetre: «"
+
+
+# ══ A KOMMANDANT KÖRÉNEK NYOMA (2026-11-29, 01/3–4, nyom.py) ════════════════════════════════════════════════════════
+# Egy bejövő üzenet = egy kör: a Telegram, a kabin (`_asszisztens_kor`), a hangüzenet és a melléklet is a
+# `_handle_telegram_message`-be fut be, ezért a gyűjtő annak a burka (`_kommandant_kor`). A kör ELEJÉN a Kommandant
+# üzenete minősíti az ELŐZŐ kört („nem ezt kértem” → −1, „köszi” → +1); a kör végén a nyom a tárba kerül (Postgresnél
+# háttérszálon). A nyom hiánya SOHA nem állít meg kört: minden lépés elnyeli a saját hibáját.
+#
+# Az LLM NÉLKÜLI utak (Faber-parancs és -szándék, cli-Claus-posta, Feldwebel-parancs, tweet- és naptár-jóváhagyás) is
+# nyomot hagynak, saját céllal és `llm_nelkul` jellel: így a következő üzenet jele erre a körre megy, nem egy korábbi
+# LLM-körre (a „mehet” utáni „nem ezt kértem” ne a fél órával korábbi választ büntesse). A tanuló ezeket nem számolja:
+# szintjük nincs (`tanulo.osszesit` csak az ismert szintű nyomot veszi).
+
+KOR_CEL_ALAP = "bridge/bejovo"              # amíg az út el nem dől (pl. kivétel az elején)
+#: A Feldwebel purpose-a a kapunak (`feldwebel/responder.py`). A stratégiai mód (`feldwebel/strategiai/telegram`) és a
+#: mélyebb szint (`feldwebel/melyebb/telegram`) ugyanabba a `feldwebel|<jelleg>` osztályba esik (`nyom.cel_csalad`).
+KOR_CEL_FELDWEBEL = "feldwebel/telegram"
+
+#: A futó Kommandant-kör állapota: a kimondott szövegek (`_telegram_push`) és a kimondott végső válasz (None: még nincs).
+_KOR_ALLAPOT: contextvars.ContextVar = contextvars.ContextVar("bridge_kor_allapot", default=None)
+
+
+def _sajat_szoveg(text: str) -> str:
+    """A Kommandant saját szavai: a Telegram „Válasz” gombjával idézett előzmény nélkül."""
+    return str(text or "").split(IDEZET_ELOTAG, 1)[0]
+
+
+def _kor_beszelgetes(chat_id: str, csatorna: str) -> tuple[str, str]:
+    """(beszélgetés, kör-azonosító). Kabinban a kimenet mondja meg (`Kimenet.beszelgetes`, `.kor_id`: a kabin 👍/👎 így a
+    jó sorra ír); ha még nincs rajta, `kabin:<chat_id>`. Telegramon `telegram:<chat_id>`, a kör-azonosítót a nyom adja."""
+    k = kimenet.AKTUALIS.get()
+    if k is not None and getattr(k, "nyitva", False):
+        return (str(getattr(k, "beszelgetes", "") or "") or f"kabin:{chat_id}", str(getattr(k, "kor_id", "") or ""))
+    if csatorna == "web":
+        return f"kabin:{chat_id}", ""
+    return f"{csatorna or 'telegram'}:{chat_id}", ""
+
+
+def _kommandant_jele(uzenet: str, beszelgetes: str) -> float | None:
+    """A bejövő üzenet minősíti ugyanennek a beszélgetésnek az előző körét (a `csatornak.Kozpont.bejovo` mintája).
+    Szinkron (Postgres-olvasás, a háttér-író kivárásával): szálból hívd. Sosem dob."""
+    try:
+        tar = nyom.nyomtar()
+        elozo = tar.utolso(beszelgetes)
+        jel = nyom.visszajelzes_szovegbol(uzenet, elozo.kerdes if elozo else "")
+        if jel is not None:
+            tar.visszajelez_utolso(beszelgetes, jel)
+        return jel
+    except Exception as e:  # noqa: BLE001 — a jel hiánya nem állíthatja meg a kört
+        logger.warning("nyom: a Kommandant jele nem íródott (%s): %s", beszelgetes, e)
+        return None
+
+
+@contextlib.contextmanager
+def _nyom_szunet():
+    """A blokk modellhívásai NEM a kör nyomába mennek. A Faber-szándékfelismerő (Haiku) nem felel a kérésre, és a kör
+    első hívásaként a táblaszintet is ő adná (`nyom.Gyujto.hivas` az elsőt tartja meg) — a tanuló árnyék-összevetése
+    így a válaszoló modell szintjét látja. Ha a nyom-modulban nincs meg a gyűjtő változója, a blokk változatlanul fut
+    (a szünet hiánya a nyomot torzítja, a kört nem állítja meg)."""
+    with nyom.szunet():
+        yield
+
+
+def _kor_ut(cel: str, *, llm: bool = True) -> None:
+    """Az út eldőlt: a nyom célja ez (és vele az osztálya). LLM-úton a válasz csak a kimondott végső válasz
+    (`_kor_valasz`); ha nem jön (API-hiba, üres válasz, kivétel), a kör üres válaszú — a hibaüzenet nem „sikeres” kör.
+    LLM nélküli úton a kör kimondott szövege (nyugta, parancs-válasz) a válasz. Sosem dob."""
+    try:
+        gy = nyom.aktiv()
+        if gy is not None and cel:
+            gy.nyom.cel = cel
+            gy.nyom.osztaly = nyom.osztalyoz(cel, gy.nyom.kerdes)
+        a = _KOR_ALLAPOT.get()
+        if a is not None and llm and a["valasz"] is None:
+            a["valasz"] = ""
+    except Exception as e:  # noqa: BLE001
+        logger.warning("nyom: a kör útja nem jelölhető (%s): %s", cel, e)
+
+
+def _kor_valasz(szoveg) -> None:
+    """A kör kimondott végső válasza (több megszólított ügynöknél egymás után). Kör nélkül semmit nem tesz."""
+    a = _KOR_ALLAPOT.get()
+    if a is None or not isinstance(szoveg, str):
+        return
+    a["valasz"] = f"{a['valasz']}\n\n{szoveg}" if a["valasz"] else szoveg
+
+
+def _kor_kimondta(szoveg) -> None:
+    """A `_telegram_push` első lépése: a futó kör kimondott szövege (LLM nélküli útnál ez a kör válasza)."""
+    a = _KOR_ALLAPOT.get()
+    if a is not None:
+        a["kimondott"].append(str(szoveg or ""))
+
+
+def _kor_zar(gy: "nyom.Gyujto", allapot: dict) -> None:
+    try:
+        v = allapot["valasz"]
+        gy.valasz = v if v is not None else "\n\n".join(s for s in allapot["kimondott"] if s)
+        if not gy.nyom.hivasok:
+            gy.nyom.jelek["llm_nelkul"] = True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("nyom: a kör (%s) nem zárható: %s", getattr(gy.nyom, "kor_id", "?"), e)
+
+
+def _kommandant_kor(fv):
+    """A Kommandant-kör burka (01/3–4): a jel az előző körre, aztán `nyom.kor` a kör köré (`csak_claude`: személyes
+    beszélgetés). A belső függvény aláírása és forrása változatlan (a huzalozás-tesztek azt olvassák)."""
+    @functools.wraps(fv)
+    async def burok(text: str, chat_id: str, csatorna: str = "telegram"):
+        beszelgetes, kor_id = _kor_beszelgetes(chat_id, csatorna)
+        sajat = _sajat_szoveg(text)
+        try:
+            await asyncio.to_thread(_kommandant_jele, sajat, beszelgetes)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("nyom: a Kommandant jele nem futott: %s", e)
+        allapot = {"kimondott": [], "valasz": None}
+        tok = _KOR_ALLAPOT.set(allapot)
+        try:
+            with nyom.kor(KOR_CEL_ALAP, sajat, beszelgetes=beszelgetes, kor_id=kor_id, csak_claude=True) as gy:
+                try:
+                    return await fv(text, chat_id, csatorna)
+                except BaseException as e:
+                    gy.nyom.jelek["kivetel"] = type(e).__name__
+                    allapot["valasz"] = ""
+                    raise
+                finally:
+                    _kor_zar(gy, allapot)
+        finally:
+            _KOR_ALLAPOT.reset(tok)
+    return burok
+
+
+@_kommandant_kor
 async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "telegram"):
     """Process an incoming Telegram message from Kommandant.
 
@@ -11834,6 +12024,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     _forras = "a webes felületről" if csatorna == "web" else "Telegramról"
     # 0. Faber-parancs (/tanulj, /faber, /vissza): aláírva a 'faber' címzettnek, LLM nélkül (faber_relay.py)
     if faber_relay.parancs_e(text):
+        _kor_ut("faber/parancs", llm=False)
         conn = get_db()
         try:
             mid = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "parancs", text.strip(), now())
@@ -11852,6 +12043,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     # akkor itt is látnom kéne tudni”. Az üzenet a 'cli-claus' postájába megy (a gépen a figyelő hozza be a sessionbe,
     # a válasz onnan jön a Telegramra); a nyugta megmondja, figyel-e most a gép (a figyelő lekérdezése = életjel).
     if _cim == "claus":
+        _kor_ut("claus/posta", llm=False)
         conn = get_db()
         try:
             cur = conn.execute(
@@ -11874,11 +12066,13 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         # A kifejezett tweet-jóváhagyás („posztold ki a tervezetet: …”) a Feldwebelé (twitter_poszt.kezel), LLM nélkül.
         # A HOG-kérés („csináljunk erre HOG-ot”) is a Feldwebelé (hog_keszit), nem a Faber kódkérése — hacsak a
         # Kommandant nem a Fabert szólította meg.
-        _sz = None if (melleklet.van_melleklet(text) or _cim in cimzett.LLM_UGYNOKOK or _cim == "feldwebel"
-                       or twitter_poszt.kifejezett(text) is not None
-                       or (hog.szandek(text) and _cim != "faber")) \
-            else await faber_relay.szandek(text, feldwebel_kerdezett=_feldwebel_kerdezett(chat_id)
-                                           or _feldwebel_naptarra_var(chat_id))
+        # A felismerő modellhívása nem a kör válasza: a nyomba nem kerül (`_nyom_szunet`).
+        with _nyom_szunet():
+            _sz = None if (melleklet.van_melleklet(text) or _cim in cimzett.LLM_UGYNOKOK or _cim == "feldwebel"
+                           or twitter_poszt.kifejezett(text) is not None
+                           or (hog.szandek(text) and _cim != "faber")) \
+                else await faber_relay.szandek(text, feldwebel_kerdezett=_feldwebel_kerdezett(chat_id)
+                                               or _feldwebel_naptarra_var(chat_id))
     except Exception as e:  # noqa: BLE001
         logger.warning("Faber-szándékfelismerés hiba (a Bridge-beszélgetés megy tovább): %s", e)
         _sz = None
@@ -11889,6 +12083,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         _sz = {"szandek": "jovahagy" if cimzett.biztatas(text) else "allapot", "szoveg": text, "repo": None,
                "kerelem": None}
     if _sz:
+        _kor_ut("faber/szandek", llm=False)
         _sz["csatorna"] = csatorna          # a Faber oda válaszol, ahonnan a kérdés jött (kabin vagy Telegram)
         conn = get_db()
         try:
@@ -11921,6 +12116,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         try:
             from feldwebel.commands import handle_command
             if await handle_command(text, chat_id):
+                _kor_ut("parancs/feldwebel", llm=False)
                 return  # Command was handled
         except Exception as e:
             logger.error("Feldwebel command error: %s", e)
@@ -11935,6 +12131,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         # Call specific agents by mention. A KAPU MÖGÖTT (2026-11-22): a `sf_chat` dönt Anthropic és SiliconFlow
         # között, újrapróbál, és a váltást kimondja — korábban ez közvetlen SiliconFlow-POST volt, státusz nélkül.
         from html import escape as html_escape
+        _kor_ut("telegram/chat/" + "+".join(mentioned))     # a név szerint szólított ügynök útja (purpose)
         for agent_id in mentioned:
             try:
                 # ESZKÖZÖKKEL (2026-11-23): a megszólított ügynök a teljes saját készletünkkel dolgozik (web, Echolot,
@@ -11956,6 +12153,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
                 if not content or not content.strip():
                     await _telegram_push(f"{cimzett.fejlec(agent_id)} — üres válasz")
                     continue
+                _kor_valasz(content)
                 content = _with_sf_notes(content, _t_notes)
                 # KI VÁLASZOLT VALÓJÁBAN (`served_by`): a kapu mögött a kért SiliconFlow-modell helyett Anthropic is
                 # felelhet. A webes kör élőben látja, és a tárgyban is megmarad (a felület előzménye onnan olvassa).
@@ -11993,7 +12191,8 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     if FELDWEBEL_ENABLED:
         try:
             from feldwebel.responder import respond
-            await respond(text, chat_id)
+            _kor_ut(KOR_CEL_FELDWEBEL)
+            _kor_valasz(await respond(text, chat_id))      # a Feldwebel kimondott végső válasza (rövid úton is)
             return
         except Exception as e:
             logger.error("Feldwebel responder error: %s", e)
@@ -12007,6 +12206,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
             system_prompt = (build_agent_context(agent_id="deepseek")
                              + SUBAGENT_TOOLS_DIRECTIVE + NO_TEXT_MARKER_DIRECTIVE + RIZS_CSEVEGO_DIRECTIVE)
             model_id = SILICONFLOW_MODELS.get("deepseek", "deepseek-ai/DeepSeek-V4-Pro")
+            _kor_ut("telegram/chat/tartalek")
             # a tartalék is a közös, korlátos eszközhurokban (ugyanaz a készlet, ugyanazok a tiltások)
             content, data, _t_err, _t_notes, _ = await _rizs_eszkozhurok(model_id, [
                 {"role": "system", "content": system_prompt},
@@ -12016,6 +12216,7 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
                 await _telegram_push(f"<b>BRIDGE</b> — API hiba: {html_escape(str(_t_err.get('message', ''))[:500])}")
                 return
             if content and content.strip():
+                _kor_valasz(content)
                 content = _with_sf_notes(content, _t_notes)
                 kimenet.modell(data, ugynok="deepseek")
                 await _telegram_push(f"<b>DEEPSEEK</b>\n\n{html_escape(content[:3800])}")
@@ -12957,6 +13158,109 @@ async def _nachtschicht_ejszaka():
         logger.error("Nachtschicht hiba: %s", e, exc_info=True)
 
 
+# ══ TANULÓ (2026-11-29, 01/6, 01/8, 01/9; tanulo_bekotes.py) ═══════════════════════════════════════════════════════
+# Naponta egyszer 03:30 (Budapest) az éjszakai lépés: a tanuló táblája a nyomokból (`tanulo.frissit`), és a „nem a
+# modell a szűk keresztmetszet” osztályokból kérelem a Fabernek a HOPSZ kapuján át. Hétfőn reggel (07:00 után) a heti
+# jelentés a Nachtschicht-jelentés útján: Telegram + a Feldwebel-előzmény CSAK-CLAUDE jellel (a SiliconFlow-ügynökök
+# kontextusa kizárja: `futar_kliens.vedett_elozmeny`), a messages táblába nem kerül. Árnyék módban a jelentés csak
+# mond: a szinteken semmi nem változik. A futás napja/hete a Postgres kulcs–érték tárban (`pgtar.kv`): újraindulás után
+# sem fut kétszer; DSN nélkül memóriában (újraindulásig).
+
+TANULO_EJSZAKA = (3, 30)                 # Budapest, óra, perc — naponta
+TANULO_HETI = (7, 0)                     # Budapest, hétfő — a Nachtschicht-jelentés (7:00 előtt) után
+TANULO_KULCS_EJSZAKA = "tanulo_ejszaka_utolso"
+TANULO_KULCS_HETI = "tanulo_heti_utolso"
+TANULO_FELADO = "tanulo"
+_TANULO_FUTO: set = set()
+#: folyamaton belüli gyorstár: kulcs → az utolsó futás napja/hete (így a kulcs–érték tárat naponta egyszer olvassuk)
+_TANULO_JELOLVE: dict = {}
+
+
+def _tanulo_jelol(kulcs: str, ertek: str, kv=None) -> bool:
+    """True: a lépés most indul (a jelölő beírva, MIELŐTT fut). False: ezen a napon/héten már futott. Szinkron
+    (Postgres): szálból hívd. A tár hibájánál a folyamaton belüli jelölő marad (ebben a folyamatban egyszer fut)."""
+    if _TANULO_JELOLVE.get(kulcs) == ertek:
+        return False
+    _TANULO_JELOLVE[kulcs] = ertek
+    try:
+        import pgtar
+        tar = kv if kv is not None else pgtar.kv()
+        if (tar.olvas(kulcs) or {}).get("ertek") == ertek:
+            return False
+        tar.ir(kulcs, {"ertek": ertek, "ido": time.time()})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("tanuló: a futás jelölője nem írható (%s): %s — ebben a folyamatban egyszer fut", kulcs, e)
+    return True
+
+
+def _tanulo_indit(coro) -> None:
+    feladat = asyncio.get_running_loop().create_task(coro)
+    _TANULO_FUTO.add(feladat)
+    feladat.add_done_callback(_TANULO_FUTO.discard)
+
+
+async def _tanulo_hiv(nev: str):
+    """`tanulo_bekotes.<nev>()` szálon (Postgrest ír/olvas). A modul hiánya vagy hibája csak figyelmeztetés → None."""
+    try:
+        import tanulo_bekotes
+        r = await asyncio.to_thread(getattr(tanulo_bekotes, nev))
+        return await r if asyncio.iscoroutine(r) else r
+    except Exception as e:  # noqa: BLE001 — a cron-szál menjen tovább
+        logger.warning("tanuló: a(z) %s nem futott: %s", nev, e)
+        return None
+
+
+async def _tanulo_ejszaka() -> None:
+    r = await _tanulo_hiv("ejszakai")
+    if isinstance(r, dict):
+        logger.info("tanuló: éjszakai lépés kész — %s nyom, %s osztály, %s eltérés, %d Faber-kérelem",
+                    r.get("nyomok"), r.get("osztalyok"), r.get("elteresek"), len(r.get("kerelmek") or []))
+
+
+async def _tanulo_jelentes_kuld(szoveg: str) -> None:
+    """A heti jelentés a Nachtschicht-jelentés útján: Telegram (webes kör nélkül), és a Feldwebel-előzménybe CSAK-CLAUDE
+    jellel — a Kommandant válasza erre a jelentésre a Feldwebelnél folytatódik, de SiliconFlow-modell nem látja."""
+    from html import escape as html_escape
+    await _telegram_push(f"🧠 <b>TANULÓ — heti jelentés</b>\n\n{html_escape(szoveg)}")
+    if FELDWEBEL_ENABLED:
+        try:
+            from feldwebel.history import add_message
+            add_message(TELEGRAM_CHAT_ID or "web", "assistant", szoveg, TANULO_FELADO + futar_kliens.CLAUDE_CSAK_JEL)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("tanuló: a heti jelentés nem került a Feldwebel-előzménybe: %s", e)
+
+
+async def _tanulo_heti() -> None:
+    szoveg = await _tanulo_hiv("heti_jelentes")
+    if isinstance(szoveg, str) and szoveg.strip():
+        await _tanulo_jelentes_kuld(szoveg.strip())
+
+
+async def tanulo_cron_lepes(most_bp: datetime, *, kv=None) -> list[str]:
+    """A cron-szál percenkénti hívása → mi indult most (`ejszaka`, `heti`). Az éjszakai lépés 03:30 után naponta
+    egyszer (a kihagyott 03:30 — újraindulás — a nap későbbi részében pótlódik); a heti jelentés hétfőn 07:00 után
+    hetente egyszer, és csak a mai éjszakai lépés UTÁN (friss táblából). Háttérfeladatként futnak: a cron megy tovább."""
+    indult: list[str] = []
+    try:
+        ora_perc = (most_bp.hour, most_bp.minute)
+        nap = most_bp.date().isoformat()
+        if (ora_perc >= TANULO_EJSZAKA and _TANULO_JELOLVE.get(TANULO_KULCS_EJSZAKA) != nap
+                and await asyncio.to_thread(_tanulo_jelol, TANULO_KULCS_EJSZAKA, nap, kv)):
+            _tanulo_indit(_tanulo_ejszaka())
+            indult.append("ejszaka")
+        ev, het, _ = most_bp.isocalendar()
+        het_kulcs = f"{ev}-W{het:02d}"
+        if (most_bp.weekday() == 0 and ora_perc >= TANULO_HETI and not _TANULO_FUTO
+                and _TANULO_JELOLVE.get(TANULO_KULCS_EJSZAKA) == nap
+                and _TANULO_JELOLVE.get(TANULO_KULCS_HETI) != het_kulcs
+                and await asyncio.to_thread(_tanulo_jelol, TANULO_KULCS_HETI, het_kulcs, kv)):
+            _tanulo_indit(_tanulo_heti())
+            indult.append("heti")
+    except Exception as e:  # noqa: BLE001 — az ütemező hibája ne állítsa meg a cront
+        logger.error("tanuló: ütemezési hiba: %s", e)
+    return indult
+
+
 def _strategiai_elozmeny(szoveg: str) -> None:
     """A reggeli nyitó a Feldwebel-beszélgetésbe, stratégiai jellel: a Kommandant válasza erre stratégiai folytatás."""
     if FELDWEBEL_ENABLED:
@@ -13032,11 +13336,16 @@ async def _pyramid_szolo(ki: str, system: str, user: str) -> dict:
     Tudásbázis, memória, Gmail, naptár NINCS benne: a prompt csak a vita szálát hordozza."""
     model_id = SILICONFLOW_MODELS.get(ki, ki)
     system = (system + _temporal_directive(ki) + SUBAGENT_TOOLS_DIRECTIVE + NO_TEXT_MARKER_DIRECTIVE)
-    with llm_kapu.keret_plafon(pyramid_vita.PLAFON):
-        content, data, err, notes, hivott = await _rizs_eszkozhurok(
-            model_id, [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            purpose=f"vita/{ki}", max_tokens=pyramid_vita.MAX_TOKENS, temperature=0.7,
-            max_kor=3, max_hivas=pyramid_vita.ESZKOZ_MAX, ido_s=300.0)
+    # A szóló egy kör (nyom.py, 01/3). A vita azonosítója a szóló promptjának fejében áll (`pyramid_vita.szolo_prompt`:
+    # „VITA #<id>: …”) — a szóló-függvény aláírása nem hordozza.
+    _vid = _re_module.search(r"VITA #(\d+)", user or "")
+    with nyom.kor(f"vita/{ki}", user, beszelgetes=f"vita:{_vid.group(1) if _vid else ''}") as _gy:
+        with llm_kapu.keret_plafon(pyramid_vita.PLAFON):
+            content, data, err, notes, hivott = await _rizs_eszkozhurok(
+                model_id, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                purpose=f"vita/{ki}", max_tokens=pyramid_vita.MAX_TOKENS, temperature=0.7,
+                max_kor=3, max_hivas=pyramid_vita.ESZKOZ_MAX, ido_s=300.0)
+        _gy.valasz = content if err is None else ""
     return {"szoveg": content, "hiba": err, "jegyzetek": list(notes or []), "eszkozok": list(hivott or []),
             "csonka": bool(data and _sf_is_truncated(data)), "modell": (data or {}).get("model") or model_id}
 
@@ -13385,6 +13694,9 @@ async def _cron_loop():
 
             # NACHTSCHICHT (2026-11-22): 05:50-kor (Budapest) naponta egyszer, háttérfeladatként (nachtschicht.py)
             nachtschicht.cron_lepes(now_local, get_db=get_db, memoria_ir=memoria_ir, futtat=_nachtschicht_ejszaka)
+            # TANULÓ (2026-11-29): 03:30-kor (Budapest) naponta egyszer a tábla + a Faber-jelek; hétfőn 07:00 után a heti
+            # jelentés (tanulo_bekotes.py; árnyék módban csak jelent, a szinteken nem változtat)
+            await tanulo_cron_lepes(now_local)
 
             # KÖZLÉS-FIGYELŐ (2026-11-23): tervkör 07:00 / 12:00 (és induláskor), a közlési ablakok háttérfeladatként
             kozles_figyelo.cron_lepes(now_local)

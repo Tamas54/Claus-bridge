@@ -15,6 +15,9 @@ MIT AD
   * `szint_valaszt(payload, purpose)` — a szintválasztás EGY helyen, táblázatosan (`SZINT_TABLA`).
   * `strukturalt(...)` — pydantic-sémás kimenet (a Telegram-szándékfelismerőnek).
   * `allapot()` — a havi költés a `/api/status`-hoz.
+  * NYOM ÉS TANULÓ (11-29): minden fizetett hívás a kör nyomába megy (`_konyvel` → `nyom.hivas`; a SiliconFlow-
+    ágon a `server.sf_chat` hívja a `nyom_sf`-et), és a `chat` a kézi tábla után megkérdezi a tanulót
+    (`tanulo.szint`; alapból árnyék: a szint nem változik, csak a `notes` és a napló mondja, mit tenne).
 
 A bekötés a `server.sf_chat`-ben van (a közös tölcsér, lásd `sf_onjavitas_huzalozas`): ott dől el, ki az
 elsődleges, és ott történik a tartalékra váltás — KIMONDVA, a `notes`-ban (néma modellváltás nincs).
@@ -853,7 +856,13 @@ def strategiai_kimerult() -> bool:
     return strategiai_allapot()["kimerult"]
 
 
-def _konyvel(usage, modell: str, szint: str, purpose: str, *, batch: bool = False) -> float:
+def _konyvel(usage, modell: str, szint: str, purpose: str, *, batch: bool = False, tabla_szint: str = "",
+             csonka: bool = False, tartalek: bool = False, valaszolo: str = "") -> float:
+    """Egy fizetett Anthropic-hívás könyvelése: havi és stratégiai számláló, napló, és (11-29, 01) a kör nyoma.
+
+    `tabla_szint`: amit a kézi tábla mondott (a tanuló ELŐTT); `csonka`: a hívó ezt a választ csonkán adja tovább
+    (a köztes, újrapróbált csonkolás NEM az); `tartalek`: a szerveroldali tartalék felelt; `valaszolo`: a valóban
+    kiszolgáló modell (`msg.model`). Kör nélkül a nyom-jelentés semmit nem tesz."""
     usd = koltes_usd(usage, modell, batch=batch)
     if strategiai_cel(purpose):
         strategiai_konyvel(usd)
@@ -881,7 +890,18 @@ def _konyvel(usage, modell: str, szint: str, purpose: str, *, batch: bool = Fals
                 "havi költés $%.4f / $%.0f (%d hívás, %s)", purpose or "?", modell,
                 " BATCH (fél ár)" if batch else "", usd, be, olv, irt, _irt_1h(usage), ki, osszes, havi_keret(), n,
                 _KOLTES["honap"])
+    _nyomba(modell=valaszolo or modell, szint=szint, usd=usd, be=be + olv + irt, ki=ki,
+            tabla_szint=tabla_szint or szint, csonka=csonka, tartalek=tartalek, cel=purpose)
     return usd
+
+
+def _nyomba(**kw) -> None:
+    """Modellhívás a kör nyomába (`nyom.hivas`). SOHA nem dob: a nyom hiánya nem állíthatja meg a választ."""
+    try:
+        import nyom
+        nyom.hivas(**kw)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("llm_kapu: a nyom nem kapta meg a hívást: %s", e)
 
 
 def keret_kimerult() -> bool:
@@ -1246,6 +1266,44 @@ def _gondolat_ette(msg) -> bool:
     return not szoveg and "tool_use" not in tipusok and any(t in ("thinking", "redacted_thinking") for t in tipusok)
 
 
+def _csonkolas_ujra(msg, kw: dict, duplazas: int) -> str:
+    """Csonka válasznál a következő lépés: `effort` (a gondolkodás ette meg: ugyanaz a keret alacsony effort-tal),
+    `bovites` (2× keret a `bovites_plafon`-ig), vagy "" (nem csonka, vagy nincs több próba: a válasz KIMONDVA csonka).
+    Egy helyen dönt, hogy a könyvelés (a nyom `csonka` jele) és az újrapróbálás ugyanazt lássa."""
+    if msg.stop_reason != "max_tokens" or duplazas >= CSONKOLAS_DUPLAZAS:
+        return ""
+    if _gondolat_ette(msg) and (kw.get("output_config") or {}).get("effort") != "low":
+        return "effort"
+    if kw["max_tokens"] < bovites_plafon(KIMENET_PLAFON):
+        return "bovites"
+    return ""
+
+
+def _tanulo_szint(payload: dict, purpose: str, szint: str, indok: str, notes: list[str]) -> tuple[str, str]:
+    """A tanuló (`tanulo.szint`) szava a kézi tábla után: `(szint, indok)`. Árnyék módban a szint nem változik, és a
+    megjegyzés CSAK a naplóba és a kör nyomára (`jelek["tanulo"]`) megy — a `notes`-ot a Feldwebel a válasz alá írja,
+    és árnyékban a válaszon semmi nem változhat (01). Ha a szint TÉNYLEG vált (élesben), a megjegyzés a `notes`-ba is
+    megy: KIMONDJA a váltást (néma modellváltás nincs). Hibánál, ismeretlen szintnél a tábla szintje marad. SOHA nem dob."""
+    try:
+        import nyom
+        import tanulo
+        gy = nyom.aktiv()
+        szint2, megj = tanulo.szint(nyom.osztalyoz(purpose, _utolso_kommandant_szoveg(payload)), szint,
+                                    kor_id=gy.nyom.kor_id if gy is not None else "")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("llm_kapu[%s]: a tanuló nem szólhatott (%s) — a kézi tábla dönt", purpose or "?", e)
+        return szint, indok
+    valt = szint2 != szint and szint2 in SZINTEK
+    if megj:
+        logger.info("llm_kapu[%s] %s (tábla: %s)", purpose or "?", megj, szint)
+        nyom.jel("tanulo", megj)
+        if valt:
+            notes.append(megj)
+    if valt:
+        return szint2, f"{indok}+{megj or 'tanulo'}"
+    return szint, indok
+
+
 async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, batch: BatchMenet | None = None
                ) -> tuple[dict | None, dict | None, list[str]]:
     """Anthropic chat OpenAI-szerű payloadra. `(data, error, notes)`, mint a `sf_chat`.
@@ -1271,6 +1329,10 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
         return None, {"code": "ismeretlen_modell", "provider": "anthropic",
                       "message": f"a kötött modell ({modell}) nem ismert Claude-modell (ARAK)"}, notes
     szint, indok = szint_valaszt(payload, purpose)
+    tabla_szint = szint
+    # 11-29 (01/5): a tanuló a kézi tábla UTÁN. Kötött modellnél, batch-ben és kimerült stratégiai keretnél nem szól.
+    if modell is None and batch is None and not strategiai_kimerult():
+        szint, indok = _tanulo_szint(payload, purpose, szint, indok, notes)
     cfg = SZINTEK[szint] if modell is None else rogzitett_cfg(modell, szint)
     if modell is not None:
         indok = f"kotott_modell({modell})"
@@ -1315,7 +1377,10 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
                 if koltes:
                     err["koltes_usd"] = round(koltes, 6)
                 return None, err, notes
-        usd = _konyvel(msg.usage, cfg["modell"], szint, purpose, batch=utvonal == "batch")
+        ujra = _csonkolas_ujra(msg, kw, duplazas)
+        usd = _konyvel(msg.usage, cfg["modell"], szint, purpose, batch=utvonal == "batch", tabla_szint=tabla_szint,
+                       csonka=msg.stop_reason == "max_tokens" and not ujra, tartalek=_tartalek_futott(msg),
+                       valaszolo=str(getattr(msg, "model", "") or ""))
         koltes += usd
         _u = msg.usage
         szamla_ir(be=int(_u.input_tokens or 0) + int(getattr(_u, "cache_read_input_tokens", 0) or 0)
@@ -1335,22 +1400,21 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
             kat = getattr(getattr(msg, "stop_details", None), "category", None)
             return None, {"code": "refusal", "provider": "anthropic", "koltes_usd": round(koltes, 6),
                           "message": f"Anthropic refusal: a `{msg.model}` elutasította a kérést (kategória: {kat})"}, notes
-        if msg.stop_reason == "max_tokens" and duplazas < CSONKOLAS_DUPLAZAS:
-            # LEGFELJEBB EGY újrapróbálás (11-23): ha a gondolkodás ette meg a keretet (nincs szöveg, csak gondolat),
-            # ugyanaz a keret alacsony effort-tal; különben egy bővítés a `bovites_plafon`-ig.
-            if _gondolat_ette(msg) and (kw.get("output_config") or {}).get("effort") != "low":
-                notes.append(f"a(z) `{cfg['modell']}` {kw['max_tokens']} tokenes keretét a GONDOLKODÁS ette meg — "
-                             f"újrapróbálva alacsony effort-tal, UGYANAZZAL a kerettel")
-                kw["output_config"] = {**(kw.get("output_config") or {}), "effort": "low"}
-                duplazas += 1
-                continue
-            if kw["max_tokens"] < bovites_plafon(KIMENET_PLAFON):
-                nxt = min(kw["max_tokens"] * 2, bovites_plafon(KIMENET_PLAFON))
-                notes.append(f"a {kw['max_tokens']} tokenes keret KEVÉS volt a(z) `{cfg['modell']}`-nek "
-                             f"(csonkolt válasz) — {nxt}-re emelve, újrapróbálva (egyszer)")
-                kw["max_tokens"] = nxt
-                duplazas += 1
-                continue
+        # LEGFELJEBB EGY újrapróbálás (11-23): ha a gondolkodás ette meg a keretet (nincs szöveg, csak gondolat),
+        # ugyanaz a keret alacsony effort-tal; különben egy bővítés a `bovites_plafon`-ig (`_csonkolas_ujra`).
+        if ujra == "effort":
+            notes.append(f"a(z) `{cfg['modell']}` {kw['max_tokens']} tokenes keretét a GONDOLKODÁS ette meg — "
+                         f"újrapróbálva alacsony effort-tal, UGYANAZZAL a kerettel")
+            kw["output_config"] = {**(kw.get("output_config") or {}), "effort": "low"}
+            duplazas += 1
+            continue
+        if ujra == "bovites":
+            nxt = min(kw["max_tokens"] * 2, bovites_plafon(KIMENET_PLAFON))
+            notes.append(f"a {kw['max_tokens']} tokenes keret KEVÉS volt a(z) `{cfg['modell']}`-nek "
+                         f"(csonkolt válasz) — {nxt}-re emelve, újrapróbálva (egyszer)")
+            kw["max_tokens"] = nxt
+            duplazas += 1
+            continue
         if msg.stop_reason == "max_tokens":
             notes.append(f"a válasz a(z) `{cfg['modell']}` {kw['max_tokens']} tokenes keretén is csonkolt")
         if _tartalek_futott(msg):
@@ -1385,7 +1449,8 @@ async def strukturalt(system: str, szoveg: str, sema, *, szint: str = "olcso", m
         err = _hiba(e)
         logger.warning("llm_kapu[%s] strukturált hívás hiba: %s", purpose or "?", err["message"][:300])
         return None, err
-    _konyvel(msg.usage, cfg["modell"], szint, purpose)
+    _konyvel(msg.usage, cfg["modell"], szint, purpose, csonka=msg.stop_reason == "max_tokens",
+             valaszolo=str(getattr(msg, "model", "") or ""))
     if msg.stop_reason == "refusal":
         return None, {"code": "refusal", "message": "Anthropic refusal"}
     if msg.stop_reason == "max_tokens":
@@ -1662,3 +1727,70 @@ def helyettesitett(data: dict | None, kert_modell: str = "") -> str | None:
     if kert_modell and valodi != kert_modell:
         return valodi
     return None
+
+
+# ══ A SILICONFLOW-ÁG NYOMA (2026-11-29, 01/1) ═══════════════════════════════
+#
+# Az Anthropic-ág maga jelent a kör nyomának (`_konyvel` → `nyom.hivas`). A SiliconFlow-válasz a `server.sf_chat`-ben
+# születik; ott a visszatéréskor ez a segéd jelent. A jelek a `sf_chat` MEGLÉVŐ jegyzeteiből jönnek, új állapot nincs.
+
+#: A VÉGSŐ válasz csonkaságát kimondó jegyzetek (`sf_chat`: „… — CSONKA válasz”, „a korábbi CSONKA válasz megy
+#: tovább”; a kapu: „… keretén is csonkolt”). A köztes, újrapróbált csonkolás („(csonkolt válasz) — …-re emelve”) NEM
+#: ilyen: annak a végén teljes válasz jött.
+SF_CSONKA_JELEK = ("CSONKA válasz", "is csonkolt")
+#: A tartalékra váltás jegyzetei: SF-modellváltás a láncon, Anthropic → SiliconFlow, SiliconFlow → Anthropic.
+SF_TARTALEK_JELEK = ("MODELLVÁLTÁS", "ANTHROPIC-KIESÉS", "SILICONFLOW-KIESÉS")
+_SF_SZINT_KIS = {k.lower(): v for k, v in SF_SZINT.items()}
+
+
+def sf_tabla_szint(*modellek: str) -> str:
+    """Az első ismert modell szintje (`SF_SZINT` → `_TABLA_SZINT`, kis-nagybetűre érzéketlenül); ismeretlennél az
+    `alap` sor szintje."""
+    for m in modellek:
+        szabaly = SF_SZINT.get(m or "") or _SF_SZINT_KIS.get((m or "").lower())
+        if szabaly:
+            return _TABLA_SZINT[szabaly]
+    return _TABLA_SZINT["alap"]
+
+
+def nyom_sf(data: dict | None, kert_modell: str, notes: list[str]) -> None:
+    """A SiliconFlow válaszának jelentése az aktív kör nyomának (`nyom.hivas`). A `server.sf_chat` hívja minden olyan
+    visszatéréskor, amikor a SiliconFlow válaszolt. Kör nélkül semmit nem tesz; SOHA nem dob.
+
+      szint        a VÁLASZOLÓ modell szintje (`SF_SZINT` → `_TABLA_SZINT`), ha az nem ismert, a kérté, végül `alap`;
+      tabla_szint  a KÉRT modell szintje (ezt mondta a tábla), ugyanígy visszaesve;
+      usd          `sf_koltes_usd` (ha a válaszban nincs `model`, a kért modell árával);
+      be / ki      `usage.prompt_tokens` / `usage.completion_tokens`;
+      csonka       `finish_reason == "length"`, vagy a jegyzet a végső választ mondja csonkának (`SF_CSONKA_JELEK`);
+      tartalek     a válaszoló modell ≠ a kért (mindkettő szolgáltatói azonosító), vagy a jegyzet váltást mond.
+
+    Ha a `data` Anthropic-válasz (az `sf_chat` tartaléka), a hívást a kapu már jelentette: itt nincs új hívás, csak a
+    SiliconFlow → Anthropic váltás jele kerül a körre (ha a jegyzet kimondja). Így a hívó minden sikeres
+    visszatéréskor nyugodtan hívhatja."""
+    try:
+        import nyom
+        gy = nyom.aktiv()
+        if gy is None or not isinstance(data, dict):
+            return
+        jegyzetek = [str(n) for n in (notes or [])]
+        valtas = any(j in n for n in jegyzetek for j in SF_TARTALEK_JELEK)
+        valaszolo = str(data.get("model") or "")
+        kert = str(kert_modell or "")
+        if data.get("provider") == "anthropic" or valaszolo.startswith("claude-"):
+            if valtas:
+                gy.tartalek = True
+            return
+        u = data.get("usage") or {}
+        try:
+            finish = ((data.get("choices") or [{}])[0] or {}).get("finish_reason")
+        except (AttributeError, IndexError, TypeError):
+            finish = None
+        mas_modell = bool(valaszolo and "/" in valaszolo and "/" in kert and valaszolo.lower() != kert.lower())
+        nyom.hivas(modell=valaszolo or kert, szint=sf_tabla_szint(valaszolo, kert),
+                   tabla_szint=sf_tabla_szint(kert, valaszolo),
+                   usd=sf_koltes_usd(data if valaszolo else {**data, "model": kert}),
+                   be=int(u.get("prompt_tokens") or 0), ki=int(u.get("completion_tokens") or 0),
+                   csonka=finish == "length" or any(j in n for n in jegyzetek for j in SF_CSONKA_JELEK),
+                   tartalek=mas_modell or valtas)
+    except Exception as e:  # noqa: BLE001 — a nyom hiánya nem állíthatja meg a választ
+        logger.warning("llm_kapu.nyom_sf: %s", e)

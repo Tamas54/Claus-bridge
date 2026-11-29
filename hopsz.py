@@ -380,10 +380,17 @@ class Kor:
 
     def eszkoz(self, nev: str, args, eredmeny, *, elutasitas: bool = False) -> None:
         try:
-            self.hivasok.append((str(nev or "?"), args if isinstance(args, dict) else {}, hiba_szoveg(eredmeny),
-                                 bool(elutasitas)))
+            hivas = (str(nev or "?"), args if isinstance(args, dict) else {}, hiba_szoveg(eredmeny), bool(elutasitas))
+            self.hivasok.append(hivas)
         except Exception as e:  # noqa: BLE001
             logger.debug("hopsz: a hívás nem rögzíthető: %s", e)
+            return
+        # 11-29 (01): ugyanez a hívás a kör nyomába is (nyom.py) — a Feldwebel és a feladat-ügynök eszközei így jelentenek
+        try:
+            import nyom
+            nyom.eszkoz_eredmeny(hivas[0], None, args=hivas[1], elutasitas=hivas[3], hiba=hivas[2])
+        except Exception as e:  # noqa: BLE001
+            logger.debug("hopsz: a nyom nem kapta meg a hívást: %s", e)
 
     def leletek(self, kimenet: str = "", *, vedett: bool = False) -> list[Lelet]:
         ki = []
@@ -502,9 +509,14 @@ def repo_eszkozhoz(eszkoz: str | None) -> str:
     return ESZKOZ_REPO.get(str(eszkoz or ""), "bridge")
 
 
-def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None) -> int | None:
+def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None, forras: str = "hopsz",
+          szoveg: str | None = None) -> int | None:
     """A kapu (kapcsoló, 7 napos duplikáció, napi plafon), aztán EGY aláírt kérelem a Fabernek (repo: a hibás
-    eszköz szolgáltatásáé — `repo_eszkozhoz` —, különben bridge)."""
+    eszköz szolgáltatásáé — `repo_eszkozhoz` —, különben bridge).
+
+    11-29 (09, „egy kapu, ne öt”): a többi Faber-forrás (a tanuló: `tanulo_bekotes.ejszakai`) is ezen a kapun megy, a
+    saját `forras`-ával és kész kívánság-szövegével (`szoveg`; ha nincs, a HOPSZ-szöveg: `kivansag`). A szöveg így is
+    a `kitakar`-on megy át; az ismétlés-tiltás és a napi plafon a forrásoktól függetlenül közös."""
     if not aktiv() or lelet.tipus != "hiany":
         return None
     get_db, memoria_ir, token_f = _DEPS.get("get_db"), _DEPS.get("memoria_ir"), _DEPS.get("bot_token")
@@ -530,13 +542,13 @@ def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None
             logger.warning("HOPSZ: a napi plafon (%d) betelt — kimarad: %s · %s", napi_max(), lelet.eszkoz,
                            lelet.hibatipus)
             return None
-        szoveg = kivansag(lelet, feladat=feladat, probalt=probalt)
+        kiv = kitakar(szoveg) if szoveg else kivansag(lelet, feladat=feladat, probalt=probalt)
         repo = repo_eszkozhoz(lelet.eszkoz)
         if repo != "bridge":
-            szoveg += (f" (A hiba a(z) {lelet.eszkoz} szolgáltatás válaszából jött, ezért a(z) {repo} repóban "
-                       "keresd; ha mégis a Bridge oldalán van — kulso_mcp —, mondd ki a jelentésben.)")
-        adat = faber_relay.szandek_adat({"szandek": "kivansag", "szoveg": szoveg, "repo": repo, "kerelem": None,
-                                         "forras": "hopsz", "eszkoz": lelet.eszkoz, "alairas": sig})
+            kiv += (f" (A hiba a(z) {lelet.eszkoz} szolgáltatás válaszából jött, ezért a(z) {repo} repóban "
+                    "keresd; ha mégis a Bridge oldalán van — kulso_mcp —, mondd ki a jelentésben.)")
+        adat = faber_relay.szandek_adat({"szandek": "kivansag", "szoveg": kiv, "repo": repo, "kerelem": None,
+                                         "forras": forras or "hopsz", "eszkoz": lelet.eszkoz, "alairas": sig})
         conn = get_db()
         try:
             mid = faber_relay.tovabbit(conn, token, "szandek", adat, datetime.now(timezone.utc).isoformat())
@@ -547,5 +559,6 @@ def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None
         d["alairasok"][sig] = most
         d["nap"], d["db"] = nap, db + 1
         _allapot_ir(get_db, memoria_ir, d)
-    logger.warning("HOPSZ → Faber (Bridge #%s): %s · %s — %s", mid, lelet.eszkoz, lelet.hibatipus, lelet.ok)
+    logger.warning("HOPSZ → Faber (Bridge #%s, %s): %s · %s — %s", mid, forras or "hopsz", lelet.eszkoz,
+                   lelet.hibatipus, lelet.ok)
     return mid
