@@ -542,3 +542,26 @@ def test_utemezo_terv_induleskor_es_ablak_inditas(monkeypatch, get_db):
     assert indult == ["HU_MUNKANELKULISEG|2026-10|2026-11-26"]                         # egyszer
     assert len(tg.uzenetek) == 1 and tg.uzenetek[0].startswith("📅 Közlés-figyelő — a következő 24 óra:\n"
                                                                "• 11-26 08:30 🇭🇺 KSH munkanélküliség (okt.)")
+
+
+def test_ujrainditas_utan_a_terv_nem_megy_ki_ujra(monkeypatch, get_db):
+    """A Kommandant, 11-29: „valamiért dadog” — a „következő 24 óra” üzenet minden deploy után újra kiment (aznap
+    hatszor ugyanaz a Destatis-tétel), mert a bejelentettek halmaza csak a folyamatban élt. A tartós tár sora a jel:
+    újraindulás (= üres folyamat-állapot, ugyanaz a tár) után a már felvett esemény nem megy ki újra; új esemény igen."""
+    ora = Ora(_t("2026-11-26T06:00:00+01:00"))
+    m = Makronom(ora, {("HU", "unemployment"): (macro(4.6, "2026-09", source="Eurostat une_rt_m"), None, None)})
+    tar = kf.MemoriaTar()                              # a tartós tár szerepében: túléli az „újraindulást”
+    monkeypatch.setattr(kf, "figyel", lambda e, **kw: asyncio.sleep(0))
+    monkeypatch.setattr(kf, "_most", lambda: _t("2026-11-26T06:00:00+01:00"))
+
+    def folyamat():
+        kf._alaphelyzet()                              # új folyamat: üres memória-állapot
+        tg = Telegram()
+        kf.beallit(get_db=get_db, telegram=tg, hiv=m, tar=tar, cfg=CFG)
+        _run(kf.terv_kor())
+        return tg
+
+    elso = folyamat()
+    assert len(elso.uzenetek) == 1 and "KSH munkanélküliség" in elso.uzenetek[0]
+    for _ in range(3):                                  # három deploy egymás után
+        assert folyamat().uzenetek == []

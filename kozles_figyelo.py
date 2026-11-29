@@ -1294,8 +1294,11 @@ async def terv_kor(most: datetime | None = None) -> dict:
     most = _utc(most) or _most()
     cfg, tar, hiv = _dep("cfg"), _dep("tar"), _dep("hiv")
     t = await tervez(most=most, hiv=hiv, cfg=cfg)
+    friss: set[str] = set()                  # amit EZ a kör vett fel a tárba — csak ezt jelentjük be (lásd lent)
     for e in t["esemenyek"]:
-        if not tar.beszur(e):
+        if tar.beszur(e):
+            friss.add(e["kulcs"])
+        else:
             regi = tar.esemeny(e["kulcs"]) or {}
             potol = {k: e[k] for k in ("elozo", "elorejelzes") if e.get(k) and not regi.get(k)}
             if potol and regi.get("allapot") == "tervezett":
@@ -1306,7 +1309,11 @@ async def terv_kor(most: datetime | None = None) -> dict:
     await potlas(most=most, cfg=cfg, hiv=hiv, tar=tar, telegram=_dep("telegram"), get_db=_dep("get_db"),
                  naplo=_dep("naplo"))
     _figyelesek_inditasa(most)
-    ujak = [e for e in t["esemenyek"] if e["kulcs"] not in _BEJELENTVE
+    # DADOGÁS (a Kommandant, 11-29: „valamiért dadog”): a bejelentett kulcsok halmaza csak a folyamatban élt, így
+    # minden újraindulás (deploy) után ugyanaz a terv újra kiment — aznap hatszor. A tartós tárban az esemény sora
+    # a bejelentés jele: az esemény akkor új, ha ez a kör szúrta be (`beszur` → igaz). Két egyszerre futó példány
+    # (deploy-átfedés) közül is csak az egyik kapja meg. Memóriatárral (DSN nélkül) ez a régi viselkedés.
+    ujak = [e for e in t["esemenyek"] if e["kulcs"] in friss and e["kulcs"] not in _BEJELENTVE
             and e["allapot"] in ("tervezett", "nincs_olvaso")]
     if ujak and _dep("telegram") is not None and os.environ.get("KOZLES_FIGYELO_TERV_TELEGRAM", "1").strip() != "0":
         _BEJELENTVE.update(e["kulcs"] for e in ujak)
