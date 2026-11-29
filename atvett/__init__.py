@@ -9,6 +9,12 @@ SZÁNDÉKOSAN KIMARADT (házi szabály: SQLite nincs; és ami csak macOS-en él)
               embeddings, apple_*, imessage — a tárolást és a keresést az `adattar.py` adja Postgresen;
   channels:   imessage_daemon, slack_daemon, a whatsapp_baileys Node-hídja.
 
+`calling_agent_toolkit/`: a Universal Calling Agent Toolkit (Vasik Mansuri, Apache-2.0) Python-csomagja VÁLTOZATLANUL:
+telefonszolgáltató-illesztők (Twilio, Plivo, Telnyx, Vonage, RTP) kimenő hívással, hangfolyam-kezelés (G.711,
+újramintavételezés, 20 ms-os keretek), átirat-egyeztetés, aláírás-ellenőrzés. Függősége nincs. A Bridge-hez a
+`megbizas.py` (felhatalmazás, a párhuzamos hívások rendje) és az Opus-prompt 11 illeszti. Ami NINCS benne: a beszélő
+modell (magyar élő beszéd) — azt mérni kell.
+
 Ez a modul teszi importálhatóvá: `import atvett` után `import openjarvis.channels.signal_channel` működik.
 """
 import os

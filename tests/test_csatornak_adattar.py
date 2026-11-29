@@ -63,6 +63,15 @@ def test_minden_atvett_modul_importalhato_es_nincs_benne_sqlite():
         importlib.import_module(csatornak.modul_nev(nev))     # a név → fájl megfeleltetés minden csatornára áll
 
 
+def test_az_atvett_telefonos_keszlet_importalhato_es_tud_kimeno_hivast():
+    import atvett  # noqa: F401
+    from calling_agent_toolkit.providers import twilio
+    assert hasattr(twilio.TwilioCallControl, "start_outbound_call") and hasattr(twilio.TwilioCallControl, "validate_webhook")
+    import pathlib
+    gyoker = pathlib.Path(atvett.__file__).parent / "calling_agent_toolkit"
+    assert not any("import sqlite3" in f.read_text(encoding="utf-8") for f in gyoker.rglob("*.py"))
+
+
 # ── csatornaközpont ──
 
 def test_gazda_uzenete_fut_es_a_valasz_oda_megy_ahonnan_jott(kp):

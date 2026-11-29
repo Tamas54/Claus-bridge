@@ -21,9 +21,12 @@ A magmodulok megvannak, tesztelve. Ezeket HASZNÁLD, ne írd újra. A fejléc-do
 | `eljaras.py` | útmutató-könyvtár olvasó + megtanult eljárások (tisztítás, verzió, zár, lefokozás) | tesztelve, PG-n kipróbálva |
 | `csatornak.py` | csatornaközpont az átvett 30 csatornához (engedélylista, egyszeri futás, válasz oda, ahonnan jött) | tesztelve hamis csatornával |
 | `adattar.py` | Postgres-index és kereső az átvett 21 adatkapcsolóhoz, szinkron | tesztelve, PG-n kipróbálva |
+| `megbizas.py` | a telefonos ügyintéző megbízása, megfelelés, a párhuzamos hívások rendje (egy lekötés, visszamondás) | tesztelve hamis telefonnal |
+| `kassza.py` | a Kassza számolása: fogyási ütem, napok hátra, „ismeretlen ≠ nulla”, riasztási küszöbök | tesztelve |
+| `atvett/calling_agent_toolkit/` | telefonszolgáltató-illesztők kimenő hívással, hangfolyam (Apache-2.0, változatlan, 5 ezer sor) | importálható; élesben nem próbálva |
 | `atvett/openjarvis/` | az OpenJarvis `channels/` és `connectors/` VÁLTOZATLANUL (15 ezer sor) + vékony pótlások | mind az 56 modul importálható |
 | `utmutatok/` | a Nod 25 feladat-útmutatója (SKILL.md, angol) | a betöltő olvassa |
-| `tests/test_nyom_tanulo.py`, `test_szef_eljaras.py`, `test_csatornak_adattar.py` | 53 teszt | zöld; a teljes készlet 2388 zöld |
+| `tests/test_nyom_tanulo.py`, `test_szef_eljaras.py`, `test_csatornak_adattar.py`, `test_megbizas_kassza.py` | 70 teszt | zöld |
 
 Ami NINCS kész: semmi nincs bekötve a futó Bridge-be. A `server.py`, a Feldwebel, a kabin és a cron nem tud róluk.
 Ez a te munkád.
@@ -43,6 +46,17 @@ A szám a sorrend. Egy munkamenet egy promptot visz végig.
 8. `08` eseményvezérelt előkészítés és feladat-főkönyv.
 9. `09` Faber a felhőben: a Bridge-infrastruktúra belső ügynöke, a tanulóval mint érzékelővel. A `01` és a `02` után
    bármikor előrevehető; az első lépése csak mérés és döntés.
+
+10. `10` Kassza (a saját pénz mint adatréteg) és a tárca első éles köre. A Fázis 0 egy nap, és a mostani bajt oldja meg
+    (a SiliconFlow kétszer futott 402-re): a `01` után azonnal előrevehető.
+11. `11` telefonos ügyintéző, Bilokáció, Tanú — az első lépés MÉRÉS (a magyar élő beszéd), építeni csak utána.
+12. `12` mindennapi rétegek: Cégtár, Irattár, Mérleg, Itthon, Ártár, Emberek, Fül, Pult, Ház — munkamenetenként egy.
+13. `13` Generáladapter „Kézfogás” — a Studio repójában, kész terv szerint.
+
+A `10`–`13` forrása a Bridge közös memóriája: a Kommandant és web-Claus novemberi tervei (`read_memory`). Ahol egy
+prompt memóriakulcsra hivatkozik, azt EGÉSZBEN olvasd el: a döntés és a javaslat ott külön van jelölve.
+Az `terv_operation_umbau_sia_openbot_2026_11_15` (a kabin OpenBot-alapra költöztetése) NINCS ebben a sorban: a kabin
+azóta saját úton épült meg; ha a Kommandant elő akarja venni, külön kéri.
 
 ## Vasszabályok (a Kommandant szabályai; megszegve a munka nem elfogadható)
 

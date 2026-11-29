@@ -35,18 +35,20 @@ infrastruktúrájáért felel (Bridge, Echolot, StatData, Studio, Lexonomics —
 
 ## Előbb mérj és dönts (jelentsd a Kommandantnak, mielőtt építesz)
 
-1. **A motor.** A Kommandant szabálya (11-22): „az apit használjuk: azt tudjuk ellenőrizni” — a felhős Faber API-n
-   fut, nem előfizetéses parancssoron. Három jelölt; a hivatalos dokumentációból derítsd ki (a `claude-api` skill),
-   ne emlékezetből: (a) Claude Agent SDK a saját konténerünkben; (b) Anthropic Managed Agents (kezelt homokozó);
-   (c) GitHub-oldali futás (Claude Code GitHub Action). Szempontok: van-e fájl- és parancseszköz, hogyan korlátozható
-   az eszközkészlet (a mai `--allowedTools` / `--disallowedTools` megfelelője), hol fut a kód, mennyibe kerül egy
-   átlagos kérelem. Mérd meg EGY valódi, már megoldott Faber-kérelmen (a `~/faber/log` naplóiból), mennyi lett volna.
+1. **A motor: Opus** (a Kommandant döntése, 11-29), API-n — „az apit használjuk: azt tudjuk ellenőrizni” (11-22),
+   nem előfizetéses parancssoron. A modell tehát eldőlt; a FUTTATÓT te választod ki mérésre, a hivatalos
+   dokumentációból (a `claude-api` skill), ne emlékezetből: (a) Claude Agent SDK a saját konténerünkben;
+   (b) Anthropic Managed Agents (kezelt homokozó); (c) GitHub-oldali futás (Claude Code GitHub Action). Szempontok:
+   van-e fájl- és parancseszköz, hogyan korlátozható az eszközkészlet (a mai `--allowedTools` / `--disallowedTools`
+   megfelelője), hol fut a kód, és mennyibe kerül egy átlagos kérelem Opusszal. Mérd meg EGY valódi, már megoldott
+   Faber-kérelmen (a `~/faber/log` naplóiból), mennyi lett volna, és jelentsd a havi becslést. A megítélő és
+   visszamérő lépések determinisztikusak maradnak: Opus csak a javítást írja.
 2. **Hol fut.** Külön szolgáltatás a Bridge mellett (nem a Bridge folyamata: egy elszabadult javítás ne vigye el a
    Telegram-agyat). Railway-szolgáltatás vagy a Hostman-gép (`ssh lexonomics`) — a Kommandant dönt a mérésed alapján.
-3. **A tudásbázis.** A `~/memoria-rag` a Kommandant gépén él, és az alkotmány munkamódja ezzel kezd („előbb keres”).
-   A felhőből a futáron át érhető el, amíg a gép be van kapcsolva. Döntés kell: marad a futár (kikapcsolt gépnél Faber
-   tudásbázis nélkül dolgozik, és ezt KIMONDJA a jelentésben), vagy a tudásbázis kódtérképe (`-f kod -f commit`)
-   tükröződik a felhőbe. Ne költöztesd a teljes tudásbázist ennek a promptnak a keretében.
+3. **A tudásbázis a gépen marad** (a Kommandant döntése, 11-29). Az alkotmány munkamódja ezzel kezd („előbb
+   keres”): a felhős Faber a futáron át kérdezi (`futar_kliens.py`, a `tudasbazis` művelet), amíg a gép be van
+   kapcsolva. Kikapcsolt gépnél tudásbázis nélkül dolgozik a repóból és a Bridge-memóriából, és ezt KIMONDJA a
+   jelentésben („a tudásbázist nem értem el: nem tudtam megnézni, megoldottuk-e már máshol”). Tükrözés a felhőbe nincs.
 4. **Mely repók vannak GitHubon.** A felhős Faber git-távolról dolgozik. Ami csak a gépen él (ellenőrizd:
    `memoria-rag`, `~/faber`), az a gépi Fabernél marad.
 
