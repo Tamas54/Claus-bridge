@@ -24,6 +24,8 @@ A magmodulok megvannak, tesztelve. Ezeket HASZNÁLD, ne írd újra. A fejléc-do
 | `megbizas.py` | a telefonos ügyintéző megbízása, megfelelés, a párhuzamos hívások rendje (egy lekötés, visszamondás) | tesztelve hamis telefonnal |
 | `kassza.py` | a Kassza számolása: fogyási ütem, napok hátra, „ismeretlen ≠ nulla”, riasztási küszöbök | tesztelve |
 | `atvett/calling_agent_toolkit/` | telefonszolgáltató-illesztők kimenő hívással, hangfolyam (Apache-2.0, változatlan, 5 ezer sor) | importálható; élesben nem próbálva |
+| `ugy.py` | az Ügyvivő magja: ügy, létra, `kovetkezo` (mi a teendő most), a szabályok kódban, ügytár | tesztelve |
+| `probak/helyi_hivas.py` | a telefonos ügynök helyi próbája (mikrofon + hangszóró); a mérése a `11`-ben | kipróbálva a Kommandanttal |
 | `atvett/openjarvis/` | az OpenJarvis `channels/` és `connectors/` VÁLTOZATLANUL (15 ezer sor) + vékony pótlások | mind az 56 modul importálható |
 | `utmutatok/` | a Nod 25 feladat-útmutatója (SKILL.md, angol) | a betöltő olvassa |
 | `tests/test_nyom_tanulo.py`, `test_szef_eljaras.py`, `test_csatornak_adattar.py`, `test_megbizas_kassza.py` | 70 teszt | zöld |
@@ -52,6 +54,9 @@ A szám a sorrend. Egy munkamenet egy promptot visz végig.
 11. `11` telefonos ügyintéző, Bilokáció, Tanú — az első lépés MÉRÉS (a magyar élő beszéd), építeni csak utána.
 12. `12` mindennapi rétegek: Cégtár, Irattár, Mérleg, Itthon, Ártár, Emberek, Fül, Pult, Ház — munkamenetenként egy.
 13. `13` Generáladapter „Kézfogás” — a Studio repójában, kész terv szerint.
+14. `14` **Ügyvivő** — a Kommandant szerint a legjobb átütő funkció (11-29): ügyet visz hetekig, a létra szerint, de csak
+    azt lépi magától, amit ügyenként előre megengedtek. Levél-lépcsőkkel a `02` és a `08` után indítható.
+15. `15` Érintettség — a világ-rétegek és a személyes rétegek illesztése; egy pár egyszerre, az első a jog × iratok.
 
 A `10`–`13` forrása a Bridge közös memóriája: a Kommandant és web-Claus novemberi tervei (`read_memory`). Ahol egy
 prompt memóriakulcsra hivatkozik, azt EGÉSZBEN olvasd el: a döntés és a javaslat ott külön van jelölve.
@@ -104,6 +109,13 @@ docker rm -f atvetel-proba-pg
 Mondd meg: mi lett kész, mit mértél (parancs és eredmény), mi nem készült el és miért, és mi a Kommandant döntése
 (új Railway-változó, élesítés). Ne írj tervdokumentumot a repóba. Ha egy közös megnézés kell (kabin-felület), nyisd
 meg Chrome-ban, és hagyd nyitva a lapot.
+
+## Amit a Kommandant kifejezetten NEM kért — ne építsd meg
+
+- **Kiérdemelt önállóság** (11-29: „nem merem még”): semmi ne következtessen a korábbi jóváhagyásokból arra, hogy
+  legközelebb nem kell kérdezni. Önállóságot csak a megbízó kimondott szabálya, állandó utasítása vagy egy ügyre adott
+  előzetes engedélye ad. A tanuló (`01`) modellszintet javasol és jelent — jogosultságot soha nem tágít.
+- Az OpenBot-alapra költöztetés (Umbau), a skill-katalógusok tömeges behúzása, helyi modell finomhangolása.
 
 ## Nyitott döntések — ezeket a Kommandant hozza meg, ne te
 
