@@ -56,6 +56,12 @@ VEDETT_JELLEG = ("tanacs",)
 
 #: A szint neve a Kommandantnak szóló szövegben (a kulcs ékezet nélküli, a jelentés ékezetes, névelővel).
 SZINT_NEV = {"olcso": "olcsó", "kozep": "közép", "okos": "okos"}
+#: A mód neve a jelentésben (a kapcsoló értéke ékezet nélkül van: TANULO_MOD=ki|arnyek|el).
+MOD_NEV = {"ki": "kikapcsolva", "arnyek": "árnyék", "el": "éles"}
+
+
+def mod_nev() -> str:
+    return MOD_NEV.get(mod(), mod())
 
 
 def _sz(szint: str) -> str:
@@ -314,7 +320,7 @@ def jelentes(t: Tabla, *, havi_korok: dict[str, int] | None = None) -> str:
     elteres = [d for d in t.dontesek.values() if d.javasolt != d.tabla_szint]
     if not t.dontesek:
         return "Tanuló: még nincs elég nyom."
-    sorok = [f"Tanuló ({mod()}): {t.nyomok} nyom, {len(t.dontesek)} osztály, {len(elteres)} eltérés a kézi táblától."]
+    sorok = [f"Tanuló ({mod_nev()}): {t.nyomok} nyom, {len(t.dontesek)} osztály, {len(elteres)} eltérés a kézi táblától."]
     for d in sorok_rendez(elteres):
         havi = (havi_korok or {}).get(d.osztaly)
         penz = (f" Havi hatás: {d.megtakaritas_usd * havi:+.2f} USD." if havi and d.megtakaritas_usd else

@@ -258,7 +258,7 @@ def heti_jelentes(*, nyomtar=None, tar=None, most: float | None = None) -> str:
             return URES_JELENTES
         if t.dontesek and not elteresek(t) and not jeloltek:
             gyanus = gyanus_dontesek(t)
-            return (f"Tanuló ({tanulo.mod()}): {t.nyomok} nyom, {len(t.dontesek)} osztály, nincs eltérés a kézi "
+            return (f"Tanuló ({tanulo.mod_nev()}): {t.nyomok} nyom, {len(t.dontesek)} osztály, nincs eltérés a kézi "
                     f"táblától, és nincs eljárás-jelölt"
                     + (f"; ⚠ nem a modell a szűk keresztmetszet: {', '.join(d.osztaly for d in gyanus)}" if gyanus
                        else "") + ".")

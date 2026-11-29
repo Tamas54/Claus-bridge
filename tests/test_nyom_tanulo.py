@@ -325,3 +325,11 @@ def test_a_jelentes_szovege_nevelovel_es_ekezettel():
     assert d.indok.startswith("a közép szint itt mérten rossz") and "az okos szintről" in d.indok
     t = tanulo.Tabla(keszult=1.0, nyomok=32, dontesek={d.osztaly: d})
     assert "↑? feldwebel|elemzes: közép → okos. A közép szint" in tanulo.jelentes(t)
+
+
+def test_a_jelentes_fejleceben_a_mod_ekezetes_neve(monkeypatch):
+    d = tanulo.dont("feldwebel|elemzes", {"kozep": tanulo.Stat(n=32, siker=6.4, usd=0.1)}, "kozep")
+    t = tanulo.Tabla(keszult=1.0, nyomok=3, dontesek={d.osztaly: d})
+    for ertek, nev in (("arnyek", "árnyék"), ("el", "éles"), ("ki", "kikapcsolva")):
+        monkeypatch.setenv("TANULO_MOD", ertek)
+        assert tanulo.jelentes(t).startswith(f"Tanuló ({nev}): 3 nyom")

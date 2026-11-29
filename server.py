@@ -14141,7 +14141,15 @@ async def _cron_loop():
 
 
 def _start_cron_scheduler():
-    """Start cron loop in a background thread with its own event loop."""
+    """Start cron loop in a background thread with its own event loop.
+
+    `BRIDGE_CRON=0` (a tesztsor, tests/conftest.py): nem indul. 11-29: a modul importja indította a valódi cron-szálat
+    a tesztek alatt is, és a percenkénti `kozles_figyelo.cron_lepes` a tesztek bekötésén indított figyelőt (időzítéstől
+    függő bukás a test_kozles_figyelo-ban). Élesben a változó nincs beállítva: a cron indul, mint eddig."""
+    if os.environ.get("BRIDGE_CRON", "1").strip().lower() in ("0", "ki", "off", "false", "no", "nem"):
+        logger.info("Cron scheduler: BRIDGE_CRON=0 — nem indul")
+        return
+
     def _run():
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)

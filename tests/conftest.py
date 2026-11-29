@@ -52,6 +52,9 @@ if _REPO_ROOT not in sys.path:
 # --- 1. Database: force every run onto a throwaway file --------------------
 _SANDBOX_DIR = tempfile.mkdtemp(prefix="claus-bridge-tests-")
 os.environ["BRIDGE_DB_PATH"] = os.path.join(_SANDBOX_DIR, "sandbox_bridge.db")
+# 2026-11-29: a server.py importja nem indítja el a valódi cron-szálat (percenként futna a tesztek alatt, és a modulok
+# közös állapotán — pl. kozles_figyelo — a tesztek bekötésével indítana feladatot).
+os.environ["BRIDGE_CRON"] = "0"
 atexit.register(shutil.rmtree, _SANDBOX_DIR, True)
 
 
