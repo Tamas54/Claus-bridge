@@ -106,6 +106,7 @@ import adat_bekotes
 # AUTOMATIZMUS (2026-11-29, Opus-prompt 07/D): egy recept helyett modell nélküli Python-lépés a cronból (a kapcsolók
 # — AUTOMATIZMUS, AUTOMATIZMUS_ARNYEK — alapból üresek: ilyenkor semmi nem változik)
 import automatizmus
+import elokeszites
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -13866,6 +13867,17 @@ automatizmus.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csator
                      tarol=_automatizmus_tarol)
 
 
+def _elokeszites_ctx():
+    from feldwebel import get_ctx
+    return get_ctx()
+
+
+# ELŐKÉSZÍTÉS NAPKÖZBEN (11-29, 08/A, elokeszites.py): a Google-szolgáltatások FRISS kapcsolaton (hívásonként), a
+# Feldwebel olvasó eszközei, a közös értesítő. Alapból ÁRNYÉK (ELOKESZITES=arnyek): ügyet gyűjt a kabinba, nem értesít.
+elokeszites.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csatorna_bekotes.ertesit,
+                    ctx_fv=_elokeszites_ctx)
+
+
 async def _cron_loop():
     """Runs every 60s, checks scheduled recipes and executes them. Also cleans old uploads.
 
@@ -13954,6 +13966,9 @@ async def _cron_loop():
 
             # NACHTSCHICHT (2026-11-22): 05:50-kor (Budapest) naponta egyszer, háttérfeladatként (nachtschicht.py)
             nachtschicht.cron_lepes(now_local, get_db=get_db, memoria_ir=memoria_ir, futtat=_nachtschicht_ejszaka)
+            # ELŐKÉSZÍTÉS (2026-11-29, 08/A): napközben, változásra — a jel kódból, modell csak változásra (elokeszites.py;
+            # ELOKESZITES=ki leállítja; alapból árnyék: értesítés nincs, az ügyek a kabinban gyűlnek)
+            elokeszites.cron_lepes(now_local)
             # TANULÓ (2026-11-29): 03:30-kor (Budapest) naponta egyszer a tábla + a Faber-jelek; hétfőn 07:00 után a heti
             # jelentés (tanulo_bekotes.py; árnyék módban csak jelent, a szinteken nem változtat)
             await tanulo_cron_lepes(now_local)

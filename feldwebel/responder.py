@@ -631,6 +631,15 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _store_bridge_reply(ctx, text, _tw, agent_id, eszkozok=["tweet"], szerep=sz)
             return _tw
 
+        # ELŐKÉSZÍTÉS (2026-11-29, 08/A): „#E12 halaszd holnapig”, „#E12 nem kell”, „kevesebb ilyet #E12” — vagy válasz
+        # az előkészítés értesítésére. A kód dönt, LLM nélkül (elokeszites.szobeli_kezel); ami nem ilyen, None: tovább.
+        import elokeszites as _elokeszites
+        _ek = await _elokeszites.szobeli_kezel(ctx, text, chat_id)
+        if _ek is not None:
+            _nyom_eszkoz("elokeszites", _ek)
+            _store_bridge_reply(ctx, text, _ek, agent_id, eszkozok=["elokeszites"], szerep=sz)
+            return _ek
+
         # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
         # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
         _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))

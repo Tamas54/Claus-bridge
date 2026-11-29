@@ -146,13 +146,27 @@ class MemAdattar:
 
     def __init__(self):
         self._dok: dict[str, tuple[Dok, str, list[str]]] = {}
+        self._frissitve: dict[str, float] = {}      # a Postgres `frissitve` oszlopának párja (az előkészítés jele)
 
     def felvesz(self, d: Dok) -> bool:
         h = d.hash()
         if d.doc_id in self._dok and self._dok[d.doc_id][1] == h:
             return False
         self._dok[d.doc_id] = (d, h, reszekre(d.tartalom) or [d.cim])
+        self._frissitve[d.doc_id] = max(time.time(), self._frissitve.get(d.doc_id, 0.0) + 1e-6)
         return True
+
+    def valtozott(self, tol: float, *, limit: int = 20, kizart=NYILVANOS) -> list[dict]:
+        """A `tol` (unix mp) UTÁN felvett vagy megváltozott dokumentumok, a régebbitől (`PgAdattar.valtozott`)."""
+        ki = [{"doc_id": d.doc_id, "forras": d.forras, "cim": d.cim, "szerzo": d.szerzo, "url": d.url,
+               "idopont": d.idopont, "frissitve": self._frissitve.get(i, 0.0), "reszlet": (reszek[0] if reszek else "")[:600]}
+              for i, (d, _, reszek) in self._dok.items()
+              if self._frissitve.get(i, 0.0) > tol and d.forras not in kizart]
+        return sorted(ki, key=lambda x: x["frissitve"])[:limit]
+
+    def utolso_frissites(self, *, kizart=NYILVANOS) -> float:
+        return max([f for i, f in self._frissitve.items() if i in self._dok and self._dok[i][0].forras not in kizart]
+                   or [0.0])
 
     def torol_forras(self, forras: str) -> int:
         torlendo = [i for i, (d, _, _) in self._dok.items() if d.forras == forras]
@@ -224,6 +238,26 @@ class PgAdattar:
         with pgtar.kapcsolat(self.dsn) as k:
             pgtar.sema(k, "adattar", SEMA)
             return {r["forras"]: r["n"] for r in k.execute("SELECT forras, count(*) AS n FROM adat_dok GROUP BY forras")}
+
+    def valtozott(self, tol: float, *, limit: int = 20, kizart=NYILVANOS) -> list[dict]:
+        """A `tol` (unix mp) UTÁN felvett vagy megváltozott dokumentumok, a régebbitől — az előkészítés változásjelzője
+        (elokeszites.py). A nyilvános forrás (`kizart`: hírfolyam) nem indít előkészítést. Részletnek az első rész."""
+        with pgtar.kapcsolat(self.dsn) as k:
+            pgtar.sema(k, "adattar", SEMA)
+            sorok = k.execute(
+                "SELECT d.doc_id, d.forras, d.cim, d.szerzo, d.url, extract(epoch FROM d.idopont) AS idopont, "
+                "extract(epoch FROM d.frissitve) AS frissitve, (SELECT r.szoveg FROM adat_resz r WHERE r.doc_id = "
+                "d.doc_id ORDER BY r.sorszam LIMIT 1) AS reszlet FROM adat_dok d WHERE d.frissitve > to_timestamp(%s) "
+                "AND NOT (d.forras = ANY(%s)) ORDER BY d.frissitve LIMIT %s", [tol, list(kizart), limit]).fetchall()
+        return [{**r, "idopont": float(r["idopont"]), "frissitve": float(r["frissitve"]),
+                 "reszlet": str(r["reszlet"] or "")[:600]} for r in sorok]
+
+    def utolso_frissites(self, *, kizart=NYILVANOS) -> float:
+        with pgtar.kapcsolat(self.dsn) as k:
+            pgtar.sema(k, "adattar", SEMA)
+            r = k.execute("SELECT extract(epoch FROM max(frissitve)) AS m FROM adat_dok WHERE NOT (forras = ANY(%s))",
+                          [list(kizart)]).fetchone()
+        return float(r["m"] or 0.0)
 
     def keres(self, kerdes: str, *, forrasok=None, tol: float | None = None, limit: int = 8,
               csak_nyilvanos: bool = False) -> list[Talalat]:

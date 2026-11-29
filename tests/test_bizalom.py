@@ -154,6 +154,8 @@ def _regisztralt_eszkozok() -> set[str]:
               vita.ESZKOZ_DEF["function"]["name"], eszkoz_ut.BETOLTO_NEV, kivonat.LAPOZ_NEV}
     nevek |= {t["function"]["name"] for t in nachtschicht.SAJAT_DEFS} | feladat_ugynok.EGYUTT
     nevek |= set(feladat_ugynok.ENGEDETT) | set(nachtschicht.ENGEDETT)
+    import elokeszites      # 11-29 (08/A): a megfigyelő eszközei
+    nevek |= set(elokeszites.ESZKOZOK)
     return nevek
 
 

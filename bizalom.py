@@ -169,6 +169,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",
+    # 11-29 (Opus-prompt 08/A, elokeszites.py): a megfigyelő ügy-mentése — a kabinba ír, kifelé nem hat
+    "ugy_ment": "tervezet",
     # ── a feladat-ügynök együttműködése ──
     "megvitat": "tervezet", "utasit": "ir",
     # ── a tényleges kifelé ható végrehajtások (a javaslat utáni lépés; részben a 03/06/07 promptok neve) ──
@@ -468,6 +470,8 @@ BELSO_EREDMENY = frozenset({
     # 11-29 (07/C): a `szolgaltatas` a Bridge saját nyugtája (link, a felvettek neve — a szerver szövege nem); a felvett
     # szerver válasza (`mcp_<név>`) maga adatblokk (mcp_bekotes.hiv)
     "szolgaltatas",
+    # 11-29 (08/A): az előkészítés ügy-mentésének nyugtája (a Bridge szövege)
+    "ugy_ment",
 })
 
 

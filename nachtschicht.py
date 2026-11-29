@@ -383,9 +383,9 @@ TORZS_JELEKHEZ = 4                     # ennyi erős levél-jelhez hozza el a te
 
 @dataclass
 class Jel:
-    id: str            # "L:<levél>", "N:<esemény>", "F:<feladat>", "T:<teendő>", "U:<üzenet>"
+    id: str            # "L:<levél>", "N:<esemény>", "F:<feladat>", "T:<teendő>", "U:<üzenet>", "D:<dokumentum>"
     forras: str
-    erosseg: str       # eros | kozepes
+    erosseg: str       # eros | kozepes | gyenge (a gyenge csak a nappali előkészítésben: `jelek(gyenge=True)`)
     ok: str
     cim: str
     ido: str = ""
@@ -479,11 +479,71 @@ def uzenet_jel(u: dict) -> Jel | None:
                str(u.get("message") or "")[:160], str(u.get("timestamp") or ""))
 
 
+#: Lezárult feladat (a nappali előkészítésnek: az eredményével a Kommandantnak dolga lehet).
+LEZART_FELADAT = ("completed", "done", "kesz", "kész")
+
+
+def dok_jel(d: dict) -> Jel | None:
+    """Saját adatforrás dokumentuma (adattár: Drive, Notion, Obsidian, Outlook): határidő-jel → erős, kérés → közepes."""
+    szoveg = f"{d.get('cim') or ''} {d.get('reszlet') or ''}"
+    jid, cim, ido = f"D:{d.get('doc_id')}", str(d.get("cim") or "(cím nélkül)")[:160], str(d.get("ido") or "")
+    hatarido = HATARIDO_JEL.search(szoveg)
+    if hatarido:
+        return Jel(jid, "dokumentum", "eros", f"dokumentum határidő-jellel („{hatarido.group(0)}”)", cim, ido)
+    keres = KERES_JEL.search(szoveg)
+    if keres:
+        return Jel(jid, "dokumentum", "kozepes", f"dokumentum kéréssel („{keres.group(0)}”)", cim, ido)
+    return None
+
+
+def jelek(*, most: datetime, naptar=(), levelek=(), feladatok=(), teendok=(), uzenetek=(), dokumentumok=(),
+          gyenge: bool = False) -> list:
+    """A KÖZÖS jelfelismerő (LLM nélkül): mi erős jel, mi közepes — és mi NEM jel (az kimarad). A Nachtschicht
+    (`jeleket_keres`) és a nappali előkészítés (`elokeszites.py`) is ezt hívja; a szabályt itt kell javítani.
+
+    `gyenge` (a nappali előkészítésnek): ami nem gépi zaj, az „gyenge” jellel bent marad — a személyes levél kulcsszó
+    nélkül, a lezárult feladat, a dokumentum kulcsszó nélkül —, mert ott egy olcsó modell-lépés dönt a kötegről. A gépi
+    levél határidő nélkül, a születésnap, a munkahely-jelölés így is kiesik. A Nachtschicht gyenge jel nélkül fut."""
+    ki = []
+    for e in naptar:
+        j = naptar_jel(e)
+        if j:
+            ki.append(j)
+    for l in levelek:
+        j = level_jel(l)
+        if j is None and gyenge and not GEPI_FELADO.search(str(l.get("from_email") or l.get("from") or "")):
+            j = Jel(f"L:{l.get('id')}", "level", "gyenge", "személyes levél (kulcsszó nélkül)",
+                    str(l.get("subject") or "(tárgy nélkül)")[:160], str(l.get("date") or ""))
+        if j:
+            ki.append(j)
+    for f in feladatok:
+        j = feladat_jel(f, most)
+        if j is None and gyenge and str(f.get("status") or "").lower() in LEZART_FELADAT:
+            j = Jel(f"F:{f.get('id')}", "feladat", "kozepes", "lezárult feladat (az eredménye)",
+                    str(f.get("title") or "")[:160], str(f.get("updated_at") or ""))
+        if j:
+            ki.append(j)
+    for t in teendok:
+        j = teendo_jel(t, most)
+        if j:
+            ki.append(j)
+    for u in uzenetek:
+        j = uzenet_jel(u)
+        if j:
+            ki.append(j)
+    for d in dokumentumok:
+        j = dok_jel(d)
+        if j is None and gyenge:
+            j = Jel(f"D:{d.get('doc_id')}", "dokumentum", "gyenge", "megváltozott dokumentum",
+                    str(d.get("cim") or "(cím nélkül)")[:160], str(d.get("ido") or ""))
+        if j:
+            ki.append(j)
+    return sorted(ki, key=lambda j: (j.erosseg != "eros", j.forras, j.ido))
+
+
 def jeleket_keres(a: Anyag) -> list:
-    jelek = [j for j in ([naptar_jel(e) for e in a.naptar] + [level_jel(l) for l in a.levelek]
-                         + [feladat_jel(f, a.most) for f in a.feladatok] + [teendo_jel(t, a.most) for t in a.teendok]
-                         + [uzenet_jel(u) for u in a.uzenetek]) if j]
-    return sorted(jelek, key=lambda j: (j.erosseg != "eros", j.forras, j.ido))
+    return jelek(most=a.most, naptar=a.naptar, levelek=a.levelek, feladatok=a.feladatok, teendok=a.teendok,
+                 uzenetek=a.uzenetek)
 
 
 def panasz_jeloltek(uzenetek: list) -> list:

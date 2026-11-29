@@ -217,6 +217,11 @@ SZINT_TABLA = (
     # 11-22, NACHTSCHICHT (nachtschicht.py): a rövid tervező lépés Opus, az éjszakai munka (eszközhurok, írás) Sonnet
     ("nachtschicht_terv", "a Nachtschicht tervező lépése (`nachtschicht/terv`): mit fog ma kérni a Kommandant", "okos"),
     ("nachtschicht", "a Nachtschicht munkája (`nachtschicht/…`): háttéranyag, levéltervezet, beadványvázlat", "kozep"),
+    # 11-29, ELŐKÉSZÍTÉS NAPKÖZBEN (elokeszites.py, 08/A): a változott tételek kötegére egy olcsó igen/nem, és csak
+    # igenre (vagy kétségre) a megfigyelő, aki olvas és tervezetet ment
+    ("elokeszites_szuro", "az előkészítés szűrője (`elokeszites/szuro`): van-e a változott tételek közt nyitott teendő",
+     "olcso"),
+    ("elokeszites", "az előkészítés megfigyelője (`elokeszites/…`): elolvassa a változást, és kész munkát ment", "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
     # 11-30, LEUTNANT (leutnant.py): a Kommandant hadnagya, állandó ügynök általános feladatokra. A Kommandant: „a Sonnet
@@ -319,8 +324,9 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 
 #: A Kommandant leveleivel dolgozó célok (e-mail-osztályozó, szál-összegző, válaszvázlat, feladat-kivonat): ezek
 #: rendesen is Claude-on mennek (LLM_ELSODLEGES=anthropic), de Anthropic-kiesésnél a tölcsér a SiliconFlow-ra esett
-#: volna vissza — a levéllel együtt. Jel nélkül is személyesek.
-SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract")
+#: volna vissza — a levéllel együtt. Jel nélkül is személyesek. 11-29 (08/A): a nappali előkészítés (`elokeszites/`)
+#: levelet, naptárt, saját adatot olvas — az is.
+SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -421,6 +427,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
     cel = (purpose or "").lower()
     if cel.startswith("nachtschicht"):
         szabaly = "nachtschicht_terv" if cel.startswith("nachtschicht/terv") else "nachtschicht"
+    elif cel.startswith("elokeszites"):
+        szabaly = "elokeszites_szuro" if cel.startswith("elokeszites/szuro") else "elokeszites"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
     elif cel.startswith("leutnant/"):          # a cél bármely szava („dispatch”, „brief”…) előtt: a Leutnant Sonnet

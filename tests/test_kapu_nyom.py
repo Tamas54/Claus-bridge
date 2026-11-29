@@ -506,6 +506,9 @@ NYOMTAR_ENGEDETT = {
     "server.py": "a kör eleji visszajelzés (01/4: `utolso`, `visszajelez_utolso`)",
     "bizalom.py": "a kabin „Mit tettem” lapja: csak a bizalmi kapu jelével bíró körök (`listaz_jellel`), kérdésszöveg "
                   "nélkül",
+    "elokeszites.py": "a 08/A mérése (a prompt kéri: „a nyomból”): csak a saját körei az `elokeszites` jellel "
+                      "(`listaz_jellel`), azokból csak számok a kabinnak; és a Kommandant jele a megfigyelő körére "
+                      "(`visszajelez`). A nyom tartalma promptba nem kerül",
 }
 #: tömeges olvasás (`listaz`: sok kör kérdésszövege) csak a tanuló moduljaiban
 TOMEGES_ENGEDETT = {"nyom.py", "tanulo.py", "tanulo_bekotes.py"}
