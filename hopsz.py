@@ -130,7 +130,9 @@ KIFELE = frozenset({
     "send_email", "send_message", "send_file_email", "export_task", "create_calendar_event", "capture_send_email",
     "calendar_create", "agora", "story_comments", "draft_reply", "post_tweet", "tweet_posztol", "tweet_tervezet",
     "hog_publish", "creator_publish", "press_pub_new", "press_pub_set", "press_pub_delete", "post_comment",
-    "agora_editor", "newsletter", "engine_monitor", "engine_run", "schedule_recipe"})
+    "agora_editor", "newsletter", "engine_monitor", "engine_run", "schedule_recipe",
+    # 11-29 (03): a böngésző kifelé ható lépése és a széfes belépés — a „nem éles” / kapu-elutasítás szabály, nem hiány
+    "bongeszo", "belepes"})
 #: A kínai ügynökhöz (Kimi, DeepSeek, GLM) vagy általuk olvasott tárba vivő utak — az adatvédelmi tiltás (11-22) CSAK
 #: ezekre áll (ALAPELV, 11-23: „azért építjük az eszközöket, hogy használjuk”; futar_kliens.SF_FELE).
 KINAI_UGYNOKHOZ = frozenset({

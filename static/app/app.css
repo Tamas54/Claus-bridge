@@ -648,3 +648,41 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .mt-arnyek b { font-weight: 600; }
 .mt-bizonytalan { margin-top: 6px; color: var(--problem); font-size: 13px; }
 .mt-penz { margin-top: 4px; }
+
+/* ── SZÉF ÉS ÉLŐ ÁTVÉTEL (2026-11-29, Opus-prompt 03). Színt csak tokenből: ami a Kommandantra vár (zárt széf, átvétel,
+   „Elmentsem a széfbe?”), bíbor (--needs); az elsődleges gomb arany (.gomb-fo, --accent). ─────────────────────── */
+.szef-zarva, .szef-ajanlat, .bg-ok { background: var(--needs-soft); color: var(--ink); border-left: 3px solid var(--needs);
+  border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.szef-zarva b, .szef-ajanlat > b, .bg-ok b { color: var(--needs); }
+.szef-ajanlat { display: grid; gap: 10px; box-shadow: var(--shadow); }
+.szef-cim { margin: 18px 0 8px; font-size: 13px; font-weight: 650; color: var(--ink-2); letter-spacing: 0.02em; }
+.szef-lista { display: grid; gap: 2px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 4px 0; }
+.szef-sor { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--hair-2); }
+.szef-sor:last-child { border-bottom: 0; }
+.szef-nev { display: grid; flex: 1; min-width: 180px; }
+.szef-nev .halk { font-size: 12px; overflow-wrap: anywhere; }
+.szef-urlap { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; }
+.szef-urlap .gomb-sor, .szef-ajanlat .gomb-sor { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.szef-ajanlat input { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--hair); background: var(--bg); color: var(--ink); }
+.szef-naplo { display: grid; gap: 0; }
+.szef-naplo-sor { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 6px 4px; border-bottom: 1px solid var(--hair-2); font-size: 13px; }
+.szef-naplo-sor .mt-ido { margin-left: 0; min-width: 64px; }
+.szef-naplo-sor .halk { font-size: 12px; overflow-wrap: anywhere; }
+.szef-naplo-sor.bizonytalan { color: var(--problem); }
+.bg-lap { max-width: 1100px; margin: 0 auto; padding: 8px 0 24px; display: grid; gap: 10px; }
+.bg-fej { display: grid; gap: 8px; }
+.bg-cim { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--card);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+.bg-oldal { font: 600 13px/1.4 var(--mono); overflow-wrap: anywhere; }
+.bg-lapcim { font-size: 12px; }
+.bg-ok { margin-bottom: 0; }
+.bg-keret { background: var(--bg-2); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; line-height: 0; }
+.bg-kep { width: 100%; height: auto; cursor: crosshair; user-select: none; background: var(--card-2); min-height: 120px; }
+.bg-bevitel { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.bg-beir { flex: 1 1 260px; min-width: 0; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--hair);
+  background: var(--card); color: var(--ink); }
+.bg-beir:focus { outline: 2px solid var(--focus); outline-offset: 0; }
+.bg-ter { flex: 1 0 8px; }
+.bg-jelzes { font-size: 12px; min-height: 1em; }
+.bg-sugo { font-size: 12px; }
+@media (max-width: 720px) { .bg-ter { display: none; } .bg-bevitel .gomb-fo { width: 100%; } }

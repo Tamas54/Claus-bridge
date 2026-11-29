@@ -29,6 +29,7 @@ A magmodulok megvannak, tesztelve. Ezeket HASZNÁLD, ne írd újra. A fejléc-do
 | `atvett/openjarvis/` | az OpenJarvis `channels/` és `connectors/` VÁLTOZATLANUL (15 ezer sor) + vékony pótlások | mind az 56 modul importálható |
 | `utmutatok/` | a Nod 25 feladat-útmutatója (SKILL.md, angol) | a betöltő olvassa |
 | `bizalom.py` (02) | bizalmi kapu: műveletosztály, `itel`, `kapu`, pontosan egyszer futó jóváhagyás (`action_drafts` kind='kapu'), szabályok PG-ben, `adatblokk`, „Mit tettem” | bekötve a Feldwebelbe, a feladat-ügynökbe, a Nachtschichtbe; **`BIZALOM_MOD=arnyek`** (ítél, nem állít meg). Minden ÚJ kifelé ható képesség (03/05/06/07) csak `bizalom.elesitve()` mellett futhat, és a `bizalom.kapu`-n át |
+| `bongeszo_illeszto.py`, `ugyintezes.py` (03) | ügyintéző böngésző a széffel: a brave-mcp `brave_page` illesztője (`szef.Bongeszo`), a Feldwebel `bongeszo` + `belepes` eszköze (a `web_melyebb` kategóriában), a lépés osztálya a kódé (`lepes_osztaly`), élő átvétel és Széf-lap a kabinban; próbaportál: `probak/belepo_oldal/` | olvasás fut; belépés, beküldés csak `bizalom.elesitve()` + `BONGESZO_BELEPES` / `BONGESZO_LEPESEK` mellett, átvétel `BONGESZO_ATVETEL` mellett — mind alapból KI. A motor bővítése (`inspect`, titkos gépelés, kitakart kép) a brave-mcp `feat/bongeszo-03-szef` ágán, még nincs pusholva |
 | `tests/test_nyom_tanulo.py`, `test_szef_eljaras.py`, `test_csatornak_adattar.py`, `test_megbizas_kassza.py` | 70 teszt | zöld |
 
 Ami NINCS kész: semmi nincs bekötve a futó Bridge-be. A `server.py`, a Feldwebel, a kabin és a cron nem tud róluk.

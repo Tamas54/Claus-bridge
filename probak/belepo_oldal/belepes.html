@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><title>Próbaportál — belépés</title></head>
+<body>
+<div id="suti-banner" class="cookie-consent" role="dialog" aria-label="Süti-beállítások">
+  Ez az oldal sütiket használ. <button id="suti-elfogad" type="button"
+    onclick="document.getElementById('suti-banner').remove()">Elfogadom</button>
+</div>
+<h1>Próbaportál</h1>
+<form id="belepo" method="post" action="/belepes">
+  <label for="felhasznalo">Felhasználónév</label> <input id="felhasznalo" name="felhasznalo" autocomplete="username">
+  <label for="jelszo">Jelszó</label> <input id="jelszo" name="jelszo" type="password" autocomplete="current-password">
+  <button id="belep" type="submit">Belépés</button>
+</form>
+<p><a id="sugo" href="/sugo">Súgó</a></p>
+</body></html>

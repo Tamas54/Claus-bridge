@@ -89,7 +89,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ms = (iso) => (iso ? Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1')) : 0);
 const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
 const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
-  : n.tipus === 'mittettem' ? 'mt' : 'p');
+  : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'szef' ? 'sz' : n.tipus === 'bongeszo' ? 'bg' : 'p');
+// SZÉF ÉS BÖNGÉSZŐ (11-29, Opus-prompt 03): saját lapok, nem beszélgetés — a frissítés nem rajzolja újra őket
+const LAP_NEZET = ['szef', 'bongeszo'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -374,7 +376,18 @@ function balRajzol() {
   }, el('span', { class: 'jel' }, '✓'), el('span', {}, 'Mit tettem'),
   bz.bizonytalan ? el('span', { class: 'szamlalo sarga', title: 'bizonytalan lépés: ellenőrizd' }, bz.bizonytalan)
     : el('span', { class: 'halk' }, bz.mod === 'el' ? 'éles' : bz.mod === 'ki' ? 'ki' : 'árnyék'));
-  const elemek = [mtSor, el('button', {
+  // SZÉF ÉS ÉLŐ ÁTVÉTEL (11-29, Opus-prompt 03): a rád váró böngésző bíbor számlálóval
+  const bgVar = a.bongeszo?.var || 0;
+  const szSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'szef' ? ' aktiv' : ''}`,
+    title: 'A mentett belépéseid: a Bridge használja őket, a modell soha nem látja a jelszót', onclick: () => nezetValt({ tipus: 'szef' }),
+  }, el('span', { class: 'jel' }, '🔑'), el('span', {}, 'Széf'));
+  const bgSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'bongeszo' ? ' aktiv' : ''}`,
+    title: 'A Bridge böngészője: átveheted, ha rád vár', onclick: () => nezetValt({ tipus: 'bongeszo' }),
+  }, el('span', { class: 'jel' }, '▣'), el('span', {}, 'Böngésző'),
+  bgVar ? el('span', { class: 'szamlalo sarga', title: 'rád vár: vedd át' }, bgVar) : null);
+  const elemek = [mtSor, szSor, bgSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -610,6 +623,12 @@ function fejlecRajzol() {
     ki = 'vita'; cim = S.vita ? `Vita #${S.vita.id} · ${S.vita.cim}` : `Vita #${n.id}`;
     al = !S.vita ? '' : S.vita.pyramid ? `Pyramid-vita · ${S.vita.pyramid.allapot_szoveg} · indította: ${S.vita.ki}`
       : `${S.vita.allapot === 'open' ? 'nyitott' : 'lezárt'} · indította: ${S.vita.ki}`;
+  } else if (n.tipus === 'szef') {
+    ki = 'postalada'; cim = 'Széf';
+    al = 'mentett belépések — a Bridge beírja őket, a modell soha nem látja a jelszót';
+  } else if (n.tipus === 'bongeszo') {
+    ki = 'postalada'; cim = 'Böngésző';
+    al = 'a Bridge böngészője — ha rád vár, itt átveszed, aztán visszaadod';
   } else if (n.tipus === 'mittettem') {
     ki = 'postalada'; cim = 'Mit tettem';
     al = `a kifelé ható lépéseim, és amiért megtettem · bizalmi kapu: ${S.adat?.bizalom?.mod_nev || '…'}`;
@@ -618,7 +637,9 @@ function fejlecRajzol() {
   }
   S.ref.fejId.replaceChildren(
     n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#')
-      : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓') : avatar(ki),
+      : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓')
+        : n.tipus === 'szef' ? el('span', { class: 'avatar semleges' }, '🔑')
+          : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
 }
 
@@ -905,6 +926,20 @@ async function tortenetBetolt({ csendes = false } = {}) {
     atiratRajzol({ gorget: !csendes ? true : null });
     return;
   }
+  if (n.tipus === 'szef') {
+    const m = await api('/api/ui/szef');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    szefRajzol(m);
+    return;
+  }
+  if (n.tipus === 'bongeszo') {
+    const m = await api('/api/ui/bongeszo');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    bongeszoRajzol(m, n.id);
+    return;
+  }
   if (n.tipus === 'mittettem') {
     const m = await api('/api/ui/mittettem');
     if (nezetKulcs() !== kulcs) return;
@@ -944,6 +979,7 @@ async function regebbiBetolt() {
 }
 
 function nezetValt(n) {
+  bongeszoAll();
   S.nezet = n;
   ir('kabin.nezet', n);
   S.tetelek = []; S.vita = null; S.tovabb = false;
@@ -962,6 +998,13 @@ function szerkesztoEpit() {
   if (n.tipus === 'vita') { vitaSzerkesztoEpit(); return; }
   if (n.tipus === 'postalada') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' }, 'A postaládára nem lehet válaszolni — írj Clausnak, ő továbbadja.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'szef' || n.tipus === 'bongeszo') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' }, n.tipus === 'szef'
+      ? 'Jelszót itt sem mutatok: csak felvenni és törölni lehet. Belépést Clausnak mondj: „lépj be a … oldalra”.'
+      : 'Amíg nálad van a böngésző, Claus nem lép. Ha kész vagy: „Visszaadom”.'));
     S.ref.input = null;
     return;
   }
@@ -1573,6 +1616,181 @@ function mitTettemRajzol(m) {
       'Ami ide kerül: levél, fájlküldés, naptárbejegyzés, poszt, belépés — és mindegyik mellett a szavad.')));
 }
 
+// ── SZÉF (11-29, Opus-prompt 03) ──────────────────────────────
+// Lista (a modell-nézet mezői: név, weboldal, a felhasználónév eleje, van-e hitelesítő kulcs), új belépés, törlés és a
+// használati napló. Jelszót a lap SOHA nem mutat; a felvétel jelszómezője a küldés után azonnal ürül. Ha nincs kulcs
+// (SZEF_KULCS), egy bíbor mondat mondja ki, mi a teendő — a kulcsot nem a lap generálja.
+const SZEF_ESEMENY = { mentve: 'mentve', engedelyezve: 'használatra engedve', beirva: 'beírva', bekuldve: 'beírva és beküldve',
+  elutasitva: 'elutasítva', bizonytalan: 'bizonytalan (megszakadt)', torolve: 'törölve' };
+
+function szefRajzol(m) {
+  const lap = el('div', { class: 'mt-lap szef-lap' });
+  if (!m.nyitva) lap.append(el('div', { class: 'szef-zarva', role: 'status' }, el('b', {}, 'A széf zárva. '),
+    String(m.uzenet || '').replace(/^A széf zárva:\s*(.)/, (_, c) => c.toUpperCase())));
+  const k = m.kapcsolok || {};
+  const be = (x) => (x ? 'be' : 'ki');
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'A mentett belépéseidet a Bridge írja be a weboldalra; a modell csak a nevet, a weboldalt és a felhasználónév első két betűjét látja. '),
+    el('div', { class: 'halk' }, `Bizalmi kapu: ${k.BIZALOM_MOD === 'el' ? 'éles' : k.BIZALOM_MOD === 'ki' ? 'ki' : 'árnyék'} · széfes belépés: ${be(k.BONGESZO_BELEPES)} · `
+      + `kifelé ható böngésző-lépés: ${be(k.BONGESZO_LEPESEK)} · élő átvétel: ${be(k.BONGESZO_ATVETEL)}${k.motor === false ? ' · nincs böngészőmotor' : ''}`)));
+  const lista = (m.belepesek || []).map((b) => el('div', { class: 'szef-sor' },
+    el('div', { class: 'szef-nev' }, el('b', {}, b.nev), el('span', { class: 'halk' }, b.weboldal)),
+    el('span', { class: 'halk' }, b.felhasznalo || ''), b.hitelesito_kod ? el('span', { class: 'chip' }, 'hitelesítő kód') : null,
+    el('button', { class: 'gomb gomb-kicsi gomb-vesz', type: 'button', onclick: async (ev) => {
+      if (!confirm(`Törlöd a(z) „${b.nev}” belépést? Nem vonható vissza.`)) return;
+      ev.target.disabled = true;
+      try { await api('/api/ui/szef/torol', { method: 'POST', body: { id: b.id } }); ertesit('Törölve.'); tortenetBetolt().catch(hibaKezel); } catch (e) { ev.target.disabled = false; hibaKezel(e); }
+    } }, 'Törlés')));
+  lap.append(el('h3', { class: 'szef-cim' }, 'Mentett belépések'),
+    lista.length ? el('div', { class: 'szef-lista' }, lista) : el('div', { class: 'ures' }, 'Még nincs mentett belépés.'));
+  const mezo = (cimke, attrs) => el('label', { class: 'urlap-mezo' }, cimke, el('input', attrs));
+  const f = el('form', { class: 'urlap szef-urlap', autocomplete: 'off' },
+    el('div', { class: 'urlap-sor' }, mezo('Név (amiről felismered)', { name: 'nev', required: true, maxlength: '80', placeholder: 'Munkahelyi riportok' }),
+      mezo('Weboldal', { name: 'weboldal', required: true, placeholder: 'https://reports.example.com', inputmode: 'url' })),
+    el('div', { class: 'urlap-sor' }, mezo('Felhasználónév vagy e-mail', { name: 'felhasznalo', required: true, autocomplete: 'off' }),
+      mezo('Jelszó', { name: 'jelszo', type: 'password', required: true, minlength: '4', autocomplete: 'new-password' })),
+    mezo('Hitelesítő kulcs (nem kötelező — a QR-kód melletti kulcs vagy otpauth:// link)', { name: 'totp', autocomplete: 'off', spellcheck: 'false' }),
+    el('div', { class: 'gomb-sor' }, el('button', { class: 'gomb gomb-fo', type: 'submit', disabled: !m.nyitva }, 'Mentés a széfbe')));
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(f));
+    f.jelszo.value = ''; f.totp.value = '';            // a titok azonnal ki a mezőből
+    try {
+      await api('/api/ui/szef/uj', { method: 'POST', body: d });
+      ertesit('Elmentve a széfbe.');
+      tortenetBetolt().catch(hibaKezel);
+    } catch (e) { hibaKezel(e); }
+  });
+  lap.append(el('h3', { class: 'szef-cim' }, 'Új belépés'), f);
+  const naplo = (m.naplo || []).map((n) => el('div', { class: `szef-naplo-sor${n.esemeny === 'bizonytalan' ? ' bizonytalan' : ''}` },
+    el('span', { class: 'mt-ido' }, relativ(new Date((n.ido || 0) * 1000).toISOString())), el('b', {}, n.nev || '?'),
+    el('span', {}, SZEF_ESEMENY[n.esemeny] || n.esemeny), n.reszlet ? el('span', { class: 'halk' }, n.reszlet) : null));
+  lap.append(el('h3', { class: 'szef-cim' }, 'Használati napló'),
+    naplo.length ? el('div', { class: 'szef-naplo' }, naplo) : el('div', { class: 'ures' }, 'Még nem használtam belépést.'));
+  S.ref.atirat.replaceChildren(lap);
+}
+
+// ── ÉLŐ ÁTVÉTEL (11-29, Opus-prompt 03) ───────────────────────
+// A Bridge böngészőjének képe (képkocka-lekérés ~0,8 mp-enként, a jelszómezők kitakarva), a Kommandant bevitele:
+// kattintás a képre (koordinátával), gépelés a fókuszban lévő mezőbe, Enter / Tab / görgetés / vissza; „Visszaadom”.
+// Ha jelszót írt egy https-oldalon, a visszaadás után bíbor kérdés: „Elmentsem a széfbe?” — csak igenre ment.
+const BG = { idozito: null, id: null, kep: null, folyik: false };
+function bongeszoAll() { clearInterval(BG.idozito); BG.idozito = null; BG.id = null; }
+
+function atvetelMegjegyez() {
+  const v = new URLSearchParams(location.search).get('atvetel');
+  if (!v) return;
+  if (/^[0-9a-f]{6,32}$/.test(v)) ir('kabin.atvetel', { id: v, t: Date.now() });
+  history.replaceState(null, '', '/app/');
+}
+
+const OK_NEV = { captcha: 'ellenőrző feladvány (captcha)', kod: 'e-mailes vagy SMS-kód', belepes: 'belépés', ellenorzes: 'ellenőrzés', egyeb: 'segítség' };
+
+function bongeszoRajzol(m, kertId) {
+  bongeszoAll();
+  const lista = m.atvetelek || [];
+  const at = lista.find((x) => x.id === kertId) || lista[0];
+  if (!at) {
+    S.ref.atirat.replaceChildren(el('div', { class: 'mt-lap' }, el('div', { class: 'atirat-ures' },
+      el('b', {}, 'Nincs rád váró böngésző.'),
+      m.bekapcsolva ? 'Ha Claus elakad egy oldalon (captcha, e-mailes kód, nincs mentett fiók), itt átveheted.'
+        : 'Az élő átvétel ki van kapcsolva (BONGESZO_ATVETEL).')));
+    return;
+  }
+  BG.id = at.id;
+  const kep = el('img', { class: 'bg-kep', alt: 'A Bridge böngészője', draggable: 'false' });
+  const cimSor = el('div', { class: 'bg-cim' }, el('span', { class: 'bg-lakat' }, '…'), el('b', { class: 'bg-oldal' }, at.oldal || ''), el('span', { class: 'halk bg-lapcim' }, at.cim || ''));
+  const kerdes = el('div', { class: 'bg-ok' }, el('b', {}, `Rád vár: ${OK_NEV[at.ok] || at.ok}. `), at.uzenet || '');
+  const beir = el('input', { class: 'bg-beir', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'Kattints a mezőre a képen, aztán írd ide…', 'aria-label': 'Gépelés a böngészőbe' });
+  const jelzes = el('span', { class: 'halk bg-jelzes', 'aria-live': 'polite' });
+  async function bevisz(b) {
+    try {
+      const r = await api(`/api/ui/bongeszo/${at.id}/bevitel`, { method: 'POST', body: b });
+      if (b.tipus === 'gepel' && r.jelszomezo) jelzes.textContent = 'Jelszómező: a beírt szöveget a modell nem látja.';
+      setTimeout(frissKep, 150);
+    } catch (e) { hibaKezel(e); }
+  }
+  async function frissKep() {
+    if (BG.folyik || BG.id !== at.id) return;
+    BG.folyik = true;
+    try {
+      const k = await api(`/api/ui/bongeszo/${at.id}/kep`);
+      if (k.kep && BG.id === at.id) kep.src = k.kep;
+      cimSor.querySelector('.bg-oldal').textContent = k.oldal || '';
+      cimSor.querySelector('.bg-lapcim').textContent = k.cim || '';
+      cimSor.querySelector('.bg-lakat').textContent = k.https ? '🔒' : '⚠';
+      cimSor.querySelector('.bg-lakat').title = k.https ? 'biztonságos (https) oldal' : 'nem https-oldal: jelszót ide ne írj';
+    } catch (e) {
+      if (e.status === 404) { bongeszoAll(); tortenetBetolt().catch(hibaKezel); } else hibaKezel(e);
+    } finally { BG.folyik = false; }
+  }
+  kep.addEventListener('click', (ev) => {
+    const r = kep.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * (kep.naturalWidth / r.width);
+    const y = (ev.clientY - r.top) * (kep.naturalHeight / r.height);
+    bevisz({ tipus: 'kattint', x: Math.round(x), y: Math.round(y) });
+    beir.focus();
+  });
+  beir.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const sz = beir.value; beir.value = '';
+      (sz ? bevisz({ tipus: 'gepel', szoveg: sz }) : Promise.resolve()).then(() => bevisz({ tipus: 'billentyu', gomb: 'Enter' }));
+    } else if (ev.key === 'Tab') {
+      ev.preventDefault();
+      const sz = beir.value; beir.value = '';
+      (sz ? bevisz({ tipus: 'gepel', szoveg: sz }) : Promise.resolve()).then(() => bevisz({ tipus: 'billentyu', gomb: 'Tab' }));
+    }
+  });
+  const gomb = (felirat, b, cim) => el('button', { class: 'gomb gomb-kicsi', type: 'button', title: cim || felirat, onclick: () => bevisz(b) }, felirat);
+  const kuld = el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => { const sz = beir.value; beir.value = ''; if (sz) bevisz({ tipus: 'gepel', szoveg: sz }); } }, 'Beírom');
+  const vissza = el('button', { class: 'gomb gomb-fo', type: 'button', onclick: () => visszaad(at, vissza) }, 'Visszaadom');
+  const lap = el('div', { class: 'bg-lap' }, el('div', { class: 'bg-fej' }, cimSor, kerdes),
+    el('div', { class: 'bg-keret' }, kep),
+    el('div', { class: 'bg-bevitel' }, beir, kuld, gomb('Enter', { tipus: 'billentyu', gomb: 'Enter' }), gomb('Tab', { tipus: 'billentyu', gomb: 'Tab' }),
+      gomb('↑', { tipus: 'gorget', irany: 'fel' }, 'görgetés fel'), gomb('↓', { tipus: 'gorget', irany: 'le' }, 'görgetés le'),
+      gomb('‹ Vissza', { tipus: 'vissza' }, 'az előző oldal'), el('span', { class: 'bg-ter' }), vissza),
+    jelzes, el('div', { class: 'halk bg-sugo' }, 'Amíg nálad van, Claus nem lép és nem néz. A jelszómezők a képen kitakarva; a beírt jelszót csak akkor mentem el, ha a visszaadás után igent mondasz.'));
+  S.ref.atirat.replaceChildren(lap);
+  frissKep();
+  BG.idozito = setInterval(() => { if (document.visibilityState === 'visible') frissKep(); }, 800);
+}
+
+async function visszaad(at, gomb) {
+  gomb.disabled = true;
+  try {
+    const r = await api(`/api/ui/bongeszo/${at.id}/visszaad`, { method: 'POST', body: {} });
+    bongeszoAll();
+    const f = r.folytatas || {};
+    const tovabb = () => {
+      if (f.csatorna === 'kabin' && f.szoveg) {
+        nezetValt({ tipus: 'ugynok', id: 'feldwebel' });
+        kuldes(f.szoveg).catch(hibaKezel);          // a folytatás a kabinban: egy rendes kör, a te buborékoddal
+      } else {
+        ertesit('Visszaadtad. A folytatás a Telegramon megy.');
+        tortenetBetolt().catch(hibaKezel);
+      }
+    };
+    if (!r.mentes_ajanlat) { tovabb(); return; }
+    const a = r.mentes_ajanlat;
+    const nev = el('input', { value: a.nev || '', maxlength: '80', 'aria-label': 'A belépés neve' });
+    const felh = el('input', { value: a.felhasznalo || '', autocomplete: 'off', 'aria-label': 'Felhasználónév' });
+    const valasz = async (igen) => {
+      try {
+        const m = await api(`/api/ui/bongeszo/${at.id}/ment`, { method: 'POST', body: { igen, nev: nev.value, felhasznalo: felh.value } });
+        ertesit(m.mentve ? 'Elmentve a széfbe.' : 'Nem mentettem; a jelszót töröltem a memóriából.');
+      } catch (e) { hibaKezel(e); }
+      tovabb();
+    };
+    S.ref.atirat.replaceChildren(el('div', { class: 'mt-lap' }, el('div', { class: 'szef-ajanlat', role: 'dialog', 'aria-label': 'Elmentsem a széfbe?' },
+      el('b', {}, 'Elmentsem a széfbe?'),
+      el('div', {}, `Jelszót írtál ide: ${a.weboldal}. Ha elmentem, legközelebb magam lépek be (a jelszót akkor sem látja a modell).`),
+      el('div', { class: 'urlap-sor' }, el('label', { class: 'urlap-mezo' }, 'Név', nev), el('label', { class: 'urlap-mezo' }, 'Felhasználónév', felh)),
+      el('div', { class: 'gomb-sor' }, el('button', { class: 'gomb gomb-fo', type: 'button', onclick: () => valasz(true) }, 'Igen, mentsd'),
+        el('button', { class: 'gomb', type: 'button', onclick: () => valasz(false) }, 'Nem')))));
+  } catch (e) { gomb.disabled = false; hibaKezel(e); }
+}
+
 function esemenySor(e) {
   const jel = { feladat: '☐', vita: '#', brief: '≡' }[e.tipus] || '·';
   const a = (e.allapot || '').toLowerCase();
@@ -1897,7 +2115,7 @@ async function frissit({ tortenet = false } = {}) {
   }
   const kulcs = nezetKulcs();
   if (S.nezet.tipus === 'vita' && ['fut', 'vegrehajtas'].includes(S.vita?.pyramid?.allapot)) await tortenetBetolt({ csendes: true });
-  if ((tortenet || valtozott) && !S.futok[kulcs] && S.nezet.tipus !== 'vita') {
+  if ((tortenet || valtozott) && !S.futok[kulcs] && S.nezet.tipus !== 'vita' && !LAP_NEZET.includes(S.nezet.tipus)) {
     await tortenetBetolt({ csendes: true });
   }
 }
@@ -1940,7 +2158,11 @@ async function indit() {
   if (S.adat.most) S.eltolas = ms(S.adat.most) - Date.now();
   S.utolsoId = S.adat.utolso_id;
   const mentett = olvas('kabin.nezet', null);
-  if (mentett && (mentett.tipus === 'postalada' || mentett.tipus === 'mittettem' || (mentett.tipus === 'ugynok' && (UGYNOK[mentett.id] || feladatUgynok(mentett.id))) || mentett.tipus === 'vita')) S.nezet = mentett;
+  const atv = olvas('kabin.atvetel', null);
+  if (atv && Date.now() - (atv.t || 0) < 30 * 60 * 1000) {
+    try { localStorage.removeItem('kabin.atvetel'); } catch { /* privát mód */ }
+    S.nezet = { tipus: 'bongeszo', id: atv.id };
+  } else if (mentett && (mentett.tipus === 'postalada' || mentett.tipus === 'mittettem' || LAP_NEZET.includes(mentett.tipus) || (mentett.tipus === 'ugynok' && (UGYNOK[mentett.id] || feladatUgynok(mentett.id))) || mentett.tipus === 'vita')) S.nezet = mentett;
   kabinEpit();
   balRajzol(); fejlecRajzol(); munkapadRajzol();
   S.ref.atirat.replaceChildren(el('div', { class: 'atirat-ures' }, 'Betöltés…'));
@@ -1959,4 +2181,5 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') fiokZar(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
 temaAlkalmaz(olvas('kabin.tema', 'auto'));
 visszaMegjegyez();
+atvetelMegjegyez();
 indit();

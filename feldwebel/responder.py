@@ -24,6 +24,8 @@ from feldwebel import jovahagyas as _jovahagyas
 # BIZALMI KAPU (2026-11-29, bizalom.py): minden nem-olvasó eszköz a kapun át (`_execute_tool`); árnyékban ítél és
 # naplóz, de nem állít meg semmit. A kívülről jött eszköz-eredmény egységes adatblokkban megy a modellhez.
 import bizalom as _bizalom
+# ÜGYINTÉZŐ BÖNGÉSZŐ (2026-11-29, Opus-prompt 03): `bongeszo` + `belepes`; a lépés osztályát a kód adja a kapu előtt
+import ugyintezes as _ugyintezes
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -297,6 +299,9 @@ TOOLS = [
         }}}},
     # ── Bizalmi kapu (2026-11-29, bizalom.py): a Kommandant szóban adott szabályai és állandó utasításai ──
     _bizalom.SZABALY_DEF,
+    # ── Ügyintéző böngésző + széf (2026-11-29, Opus-prompt 03, ugyintezes.py) — halasztva, az `ugyintezes` kategóriában
+    _ugyintezes.BONGESZO_DEF,
+    _ugyintezes.BELEPES_DEF,
 ]
 
 # Tools that need confirmation before execution
@@ -1154,6 +1159,10 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
     `kor` nélkül (a feladat-ügynök és a Nachtschicht hívja, csak olvasó eszközre) háttérkör."""
     a = args if isinstance(args, dict) else {}
     chat_id = (kor or {}).get("chat_id")
+    if name in _ugyintezes.ESZKOZOK:
+        # a böngésző-lépés és a belépés megfigyelt tényei (vezérlő, űrlap, oldal, fiók) a kapu elé — kódból, nem a
+        # modell argumentumából; a végrehajtó a lépés előtt újra összeveti őket
+        a = await _ugyintezes.kapu_elott(name, a, kor)
 
     async def _fut():
         return await _execute_tool_nyers(name, a, ctx, kor, modell=modell, vedett=vedett)
@@ -1185,6 +1194,8 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         return _bizalom.szabaly_eszkoz(args or {}, bk)
     if name == "faber":
         return _faber_uzen(args or {}, ctx)
+    if name in _ugyintezes.ESZKOZOK:
+        return await _ugyintezes.hiv(name, args or {}, kor=kor)
     if name == "ugynok":
         # FELADAT-ÜGYNÖK (2026-11-23): „indíts egy ügynököt, ami…”, „állítsd le a kamatfigyelőt”. Az ügynök Claude-on
         # fut, a naplója SiliconFlow-ügynökhöz nem kerül (feladat_ugynok.py), ezért tudásbázis-tartalmú körben is mehet.

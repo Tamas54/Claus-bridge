@@ -383,10 +383,18 @@ KATEGORIAK: dict[str, dict] = {
         "minta": r"cli[\s-]?claus|web[\s-]?claus|\bfaber|fejleszt|uzend|uzenj|szolj\s+(neki|a\b)|irj\s+neki",
         "utmutato": "",
     },
+    # 11-29 (Opus-prompt 03): az ügyintéző böngésző (`bongeszo`, `belepes`) IDE került, nem saját kategóriába — a
+    # karcsúsítás plafonja (a tipikus kör 7990 / 8000 becsült token) egy új kategória-sort nem enged; az útmutató az
+    # eszközök leírásában van (csak betöltve kerül a kérésbe), így a linkes üzenetek köre sem drágul
     "web_melyebb": {
-        "leiras": "JS-oldal (web_scrape), Echolot Engine (crawl, kinyerés, oldalfigyelés)",
-        "eszkozok": ("web_scrape", "engine"),
-        "minta": r"https?://|www\.|weboldal|honlap|\boldal(on|at|rol)?\b|scrape|crawl|kinyer|figyeld\s+az\s+oldal",
+        "leiras": "JS-oldal, ügyintézés + belépés (széf), Engine (crawl, kinyerés, figyelés)",
+        "eszkozok": ("web_scrape", "engine", "bongeszo", "belepes"),
+        "minta": r"https?://|www\.|weboldal|honlap|\boldal(on|at|rol)?\b|scrape|crawl|kinyer|figyeld\s+az\s+oldal|"
+                 # 11-29 (03): a belépés és az ügyintézés kimondott formái — a puszta „belép” / „lemond” szó nem (a
+                 # stratégiai beszélgetésben „Magyarország belépése”, „lemondott a miniszter” nem műveleti kérés)
+                 r"\blepj\s+be|jelentkezz\s+be|bejelentkez|\bbelepes(t|sel|hez)?\s+(a|az|ide|oda|vele)\b|ugyfelkapu|"
+                 r"ugyintez|\burlapo?t\b|toltsd\s+ki|\bszef(ben|bol|be|et)?\b|mentett\s+(fiok|jelszo|belepes)|"
+                 r"bongeszo(t|vel|ben|d)?\b|kattints|\bmondd\s+le\b|\bfoglal(j|d)\s+(le\s+)?(egy\s+)?(asztal|szob|jegy|idopont)",
         "utmutato": "",
     },
     "kozzetetel": {

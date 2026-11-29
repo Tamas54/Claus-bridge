@@ -87,7 +87,10 @@ URL_ESZKOZOK = frozenset({"web_fetch", "web_scrape"})
 #: Ennél rövidebb első eredmény után a MÁSIK olvasó (web_fetch → web_scrape) még letölthet (a gyenge első próba után).
 ROVID_ELSO_KAR = 1_500
 #: Ezeknél nincs kivonat: maguk a betöltő/lapozó, és a szó szerint továbbadandó nyugták.
-KIVETEL = frozenset({"eszkoztar", "eredmeny_lapoz", "ugynok", "faber", "dontes_szimulator"})
+KIVETEL = frozenset({"eszkoztar", "eredmeny_lapoz", "ugynok", "faber", "dontes_szimulator",
+                     # 11-29 (03): a böngésző pillanatképe a számozott elemek VÁLASZTÓIVAL kell (a modell ezekből
+                     # kattint); kivonatolva elveszne — a méretét a `bongeszo_illeszto` maga tartja keretben
+                     "bongeszo"})
 OLVASO_CEL = "kivonat/kinyeres"
 
 LAPOZ_NEV = "eredmeny_lapoz"

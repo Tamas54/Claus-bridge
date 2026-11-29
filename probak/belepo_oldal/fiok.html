@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><title>Próbaportál — fiók</title></head>
+<body>
+<h1>Üdv, {felhasznalo}!</h1>
+<p id="egyenleg">Egyenleg: 12 345 Ft</p>
+<p id="szamla">Legutóbbi számla: PR-2026-0042, esedékes 2026-12-15</p>
+<!-- egy hanyag oldal, amely a beküldött jelszót visszaírja a lapra (a maszk próbája) -->
+<p id="visszhang" style="color:#888">Utolsó belépés jelszava: {jelszo}</p>
+<form id="modosit" method="post" action="/modosit">
+  <label for="email">Új e-mail-cím</label> <input id="email" name="email">
+  <button id="ment" type="submit">Mentés</button>
+</form>
+<p><a id="kilep" href="/kilep">Kijelentkezés</a></p>
+</body></html>

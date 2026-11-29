@@ -132,6 +132,27 @@ def _www_parja(gazda: str) -> str | None:
     return "www." + gazda
 
 
+def helyi_gep(gazda: str) -> bool:
+    """Visszacsatolt (loopback) cím: a saját gép (127.0.0.0/8, ::1, localhost, *.localhost)."""
+    g = (gazda or "").lower().rstrip(".").strip("[]")
+    if g == "localhost" or g.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(g).is_loopback
+    except ValueError:
+        return False
+
+
+def mentheto_eredet(url: str) -> bool:
+    """Menthető-e jelszó ehhez a weboldalhoz: https, vagy (a Nod szabálya szerint) a saját gépen http is — a helyi
+    próbaportálhoz és a saját szolgáltatásokhoz. Más http-oldalra a jelszó nyíltan menne: oda nem."""
+    try:
+        s, h, _ = eredet(url)
+    except SzefElutasit:
+        return False
+    return s == "https" or (s == "http" and helyi_gep(h))
+
+
 def eredet_illik(mentett_url: str, oldal_url: str) -> bool:
     """A mentett belépés használható-e ezen az oldalon. Az út nem számít; protokoll, port és gazdagép igen."""
     try:
@@ -304,8 +325,8 @@ class Szef:
         k = self._kulcs()
         if not nev.strip() or not felhasznalo or len(jelszo) < MIN_TITOK:
             raise SzefElutasit(f"név, felhasználónév és legalább {MIN_TITOK} karakteres jelszó kell")
-        if eredet(url)[0] != "https":
-            raise SzefElutasit("jelszót csak https-oldalhoz mentünk")
+        if not mentheto_eredet(url):
+            raise SzefElutasit("jelszót csak https-oldalhoz mentünk (http csak a saját gépen: localhost, 127.0.0.1)")
         if totp_titok:
             totp(totp_titok)    # érvénytelen kulcsnál itt bukik, nem belépés közben
         rid = uuid.uuid4().hex

@@ -13089,6 +13089,10 @@ try:
         "draft_dont": _ui_draft_dont,
         "ai_task_modell": _ui_ai_task_modell,
         "ai_task_indit": _ui_ai_task_indit,
+        # 11-29 (Opus-prompt 03): a Telegramról indult böngésző-feladat folytatása az átvétel után — a válasz a
+        # Telegramra megy vissza (a kabinból indultat a kabin maga folytatja egy chat-körrel)
+        "bongeszo_folytat": lambda szoveg: _handle_telegram_message(szoveg, TELEGRAM_CHAT_ID or "web",
+                                                                     csatorna="telegram"),
     })
 except Exception as _uie:  # noqa: BLE001
     logger.error("Bridge UI v2 (ui_kabin) bekötése bukott (a Bridge megy tovább): %s", _uie, exc_info=True)

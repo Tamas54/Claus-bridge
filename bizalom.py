@@ -76,6 +76,7 @@ a védelem a kapu, nem a minta.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import logging
@@ -163,7 +164,7 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "megvitat": "tervezet", "utasit": "ir",
     # ── a tényleges kifelé ható végrehajtások (a javaslat utáni lépés; részben a 03/06/07 promptok neve) ──
     "create_calendar_event": "ir", "tweet_posztol": "kuld", "post_tweet": "kuld", "hog_publish": "kuld",
-    "belepes": "belep", "fizetes": "fizet",
+    "fizetes": "fizet",            # a `belepes` és a `bongeszo` osztálya az argumentumtól függ (_ARG_FUGGO)
     # ── a Bridge MCP-eszközei (server.py + plugins) — a kliens (web-/cli-Claus) dönt, de besorolás itt is van ──
     "action_draft_decide": "ir", "action_drafts_list": "olvas", "action_extract": "tervezet",
     "add_to_discussion": "ir", "analyze_image": "olvas", "capture_calendar_poll": "olvas",
@@ -235,7 +236,29 @@ def _vita(a: dict) -> str:
     return "ir" if m == "parancs" else ISMERETLEN_OSZTALY
 
 
+#: Az ügyintéző böngésző (Opus-prompt 03, `ugyintezes.py`) műveletei. Olvasás, navigáció, gépelés Enter nélkül,
+#: választás egy listából, a kép és az átadás a Kommandantnak: olvasás. A LÉPÉS (kattintás, billentyű) osztályát a
+#: KÓD adja a megfigyelt vezérlőből (`ugyintezes.kapu_elott` → `lepes.osztaly`: felirat, űrlap, keret) — a modell
+#: argumentuma soha; a végrehajtó a lépés előtt újra megnézi, és ha nem egyezik, nem fut.
+BONGESZO_OLVAS = frozenset({"megnyit", "pillanatkep", "kep", "vizsgal", "gorget", "vissza", "zar", "kitolt",
+                            "valaszt", "atad"})
+BONGESZO_LEPES = frozenset({"kattint", "billentyu"})
+
+
+def _bongeszo(a: dict) -> str:
+    m = str(a.get("muvelet") or "")
+    if m in BONGESZO_OLVAS:
+        return "olvas"
+    if m in BONGESZO_LEPES:
+        lepes = a.get("lepes") if isinstance(a.get("lepes"), dict) else {}
+        o = str(lepes.get("osztaly") or "")
+        return o if o in OSZTALYOK else ISMERETLEN_OSZTALY
+    return ISMERETLEN_OSZTALY
+
+
 _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
+    "bongeszo": _bongeszo,
+    "belepes": lambda a: "olvas" if str(a.get("muvelet") or "belep") in ("lista", "illok") else "belep",
     "faber": _faber,
     "ugynok": _ugynok,
     "vita": _vita,
@@ -329,6 +352,9 @@ def cimzettek(muvelet: str, args: dict | None) -> list[str]:
         return ["család"]
     if muvelet == "belepes":
         d = _domain(a.get("url") or a.get("oldal") or a.get("domain") or "")
+        return [d] if d else []
+    if muvelet == "bongeszo" and isinstance(a.get("lepes"), dict):
+        d = _domain(a["lepes"].get("weboldal") or "")
         return [d] if d else []
     if muvelet == "engine" and osztaly(muvelet, a) == "belep":
         par = a.get("parameterek") if isinstance(a.get("parameterek"), dict) else {}
@@ -849,7 +875,7 @@ MUVELET_NEV = {
     "execute_recipe": "recept futtatása", "create_recipe": "új recept", "schedule_recipe": "recept ütemezése",
     "export_task": "export e-mailben", "agora": "Agora-komment", "story_comments": "sztori-komment",
     SZABALY_ESZKOZ: "bizalmi szabály", "vita": "vita-parancs", "utasit": "utasítás másik ügynöknek",
-    "family_chat": "családi üzenet",
+    "family_chat": "családi üzenet", "bongeszo": "böngésző-lépés",
 }
 
 
@@ -879,6 +905,14 @@ def kerdes_szoveg(muvelet: str, args: dict | None) -> str:
         return f"Kiposztoljam az X-re? „{_rovid(a.get('szoveg') or a.get('text'), 300)}”"
     if muvelet == "belepes":
         return f"Belépjek ide: {a.get('url') or a.get('oldal') or '?'}" + (f" ({a['fiok']})?" if a.get("fiok") else "?")
+    if muvelet == "bongeszo" and isinstance(a.get("lepes"), dict):
+        lp = a["lepes"]
+        urlap = lp.get("urlap") if isinstance(lp.get("urlap"), dict) else None
+        cel = f" — beküldi: {str(urlap.get('method') or '?').upper()} {urlap.get('action') or '?'}" if urlap else ""
+        beirt = "; ".join(f"{b.get('mezo') or '?'}: „{_rovid(b.get('ertek'), 60)}”" for b in (lp.get("beirt") or [])[:6])
+        mit = "Megnyomjam" if muvelet == "bongeszo" and a.get("muvelet") != "billentyu" else "Lenyomjam"
+        return (f"{mit} ezt: „{_rovid(lp.get('vezerlo') or lp.get('elem') or '?', 80)}” ({lp.get('oldal') or '?'})"
+                f"{cel}?" + (f" Beírt értékek: {beirt}" if beirt else ""))
     if muvelet == SZABALY_ESZKOZ:
         if str(a.get("muvelet") or "") == "visszavon":
             return f"Visszavonjam a(z) {a.get('kulcs') or '?'} szabályt?"
@@ -1495,12 +1529,16 @@ def bizonytalan_szam(get_db) -> int:
 async def _vegrehajt_soron(get_db, did: int, vegrehajt: Callable[[], Awaitable], it: Itelet, *,
                            jovahagyasbol: bool) -> tuple[str | None, str]:
     """A már igényelt (`fut`) sor végrehajtása. → (eredmény | None, új státusz). Kivétel → `bizonytalan` (és dob)."""
+    tok = _ENGEDELY.set({"forras": it.forras, "idezet": it.idezet, "ut": it.ut, "muvelet": it.muvelet,
+                         "draft_id": did})
     try:
         res = await vegrehajt()
     except Exception as e:
         _lezar(get_db, did, "bizonytalan", {"vegrehajtas": {"ido": _most_iso(), "kivetel": _rovid(e, 300),
                                                              "forras": it.forras, "idezet": it.idezet}})
         raise
+    finally:
+        _ENGEDELY.reset(tok)
     hiba = _hiba_e(res)
     if hiba:
         # a művelet határozottan NEM ment ki: jóváhagyásból újra jóváhagyható (függőbe vissza), közvetlen útból lezárva
@@ -1583,6 +1621,19 @@ def elvet(get_db, draft_id: int) -> bool:
 
 #: Az új képesség, ami minden módban (árnyékban is) a kapun megy át: a bizalmi szabály rögzítése.
 ONALLO_KAPU = frozenset({SZABALY_ESZKOZ})
+
+#: A FUTÓ végrehajtás ítélete (forrás, idézet) — a végrehajtó ebből tudja, MI engedte (a széf `Kitoltes` engedélye,
+#: Opus-prompt 03). Csak a `fut` ítélet (közvetlen vagy jóváhagyott) állítja; árnyékban és a régi úton üres.
+_ENGEDELY: contextvars.ContextVar[dict | None] = contextvars.ContextVar("bizalom_engedely", default=None)
+
+
+def engedely(muvelet: str = "") -> str:
+    """A most futó, a kapu által ENGEDETT művelet engedélye szövegként (`kapu:<forrás> «idézet»`), vagy üres, ha a
+    végrehajtás nem egy `fut` ítélet mögött fut (árnyék, ki, régi út). `muvelet`: ha megadva, egyeznie kell."""
+    e = _ENGEDELY.get()
+    if not e or (muvelet and e.get("muvelet") != muvelet):
+        return ""
+    return f"kapu:{e.get('forras') or e.get('ut') or '?'} «{_rovid(e.get('idezet'), 200)}»"
 
 
 def _json(d: dict) -> str:
@@ -1716,11 +1767,14 @@ async def kapu(muvelet: str, args: dict | None, kor, vegrehajt: Callable[[], Awa
 async def _futtat(muvelet: str, a: dict, k: Kor, it: Itelet, vegrehajt, get_db):
     """`fut` ítélet végrehajtása tartós soron: igényelt javaslat (igen) vagy új 'fut' sor; kivétel → bizonytalan."""
     if get_db is None:
+        tok = _ENGEDELY.set({"forras": it.forras, "idezet": it.idezet, "ut": it.ut, "muvelet": it.muvelet})
         try:
             res = await vegrehajt()
         except Exception:
             _naplo(it, arnyek=False, lefutott=True, bizonytalan=True)
             raise
+        finally:
+            _ENGEDELY.reset(tok)
         _naplo(it, arnyek=False, lefutott=True, eredmeny=res)
         return res
     did = it.draft_id

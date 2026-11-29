@@ -1389,6 +1389,8 @@ async def api_allapot(request: Request):
         "tanulo": tanulo,
         "bizalom": {"mod": bizalom.mod(), "mod_nev": bizalom.MOD_NEV[bizalom.mod()],
                     "bizonytalan": bizalom.bizonytalan_szam(_DEPS["get_db"])},
+        # 11-29 (Opus-prompt 03): a Kommandantra váró böngésző-átvételek (bíbor jelvény a bal sávban)
+        "bongeszo": {"var": len(_ugy().atvetelek())},
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1627,7 +1629,101 @@ async def api_melleklet(request: Request):
 # ══ 10. REGISZTRÁCIÓ ═════════════════════════════════════════════════════
 
 #: Az összes `/api/ui/*` út — a teszt ezen megy végig, hogy süti nélkül mind 401.
+# ══ 13. SZÉF ÉS ÉLŐ ÁTVÉTEL (2026-11-29, Opus-prompt 03, ugyintezes.py) ═════════════════════════════════════
+# A széf-lap: lista (a modell-nézet mezői), új belépés, törlés, használati napló; jelszó megjelenítése NINCS. A jelszó
+# a hitelesített POST törzsében jön; a kezelő nem naplózza (a `_vedett` hibanaplója csak az utat írja, a válasz a hiba
+# típusát), az api_kapu és a szerver hozzáférési naplója csak módszert + utat. Az átvétel: a böngésző képe (kitakart
+# jelszómezőkkel), a Kommandant bevitele (kattintás koordinátával, gépelés a fókuszba), „Visszaadom”, és a mentés
+# ajánlata. Telegramról indult feladatnál a folytatás a Telegramra megy (`deps["bongeszo_folytat"]`).
+
+def _ugy():
+    import ugyintezes
+    return ugyintezes
+
+
+_FOLYTATASOK: set = set()
+
+
+async def _torzs(request: Request) -> dict:
+    try:
+        b = await request.json()
+    except Exception:  # noqa: BLE001 — a törzs szövegét nem visszhangozzuk (jelszó lehet benne)
+        return {}
+    return b if isinstance(b, dict) else {}
+
+
+@_vedett
+async def api_szef(request: Request):
+    return JSONResponse(await asyncio.to_thread(_ugy().szef_allapot))
+
+
+@_vedett
+async def api_szef_uj(request: Request):
+    out = await asyncio.to_thread(_ugy().szef_uj, await _torzs(request))
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_szef_torol(request: Request):
+    b = await _torzs(request)
+    out = await asyncio.to_thread(_ugy().szef_torol, str(b.get("id") or ""))
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_bongeszo(request: Request):
+    u = _ugy()
+    return JSONResponse({"atvetelek": u.atvetelek(), "bekapcsolva": u.atvetel_el()})
+
+
+@_vedett
+async def api_bongeszo_kep(request: Request):
+    out = await _ugy().atvetel_kep(request.path_params["atvetel_id"])
+    return JSONResponse(out, status_code=404 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_bongeszo_bevitel(request: Request):
+    u = _ugy()
+    try:
+        out = await u.atvetel_bevitel(request.path_params["atvetel_id"], await _torzs(request))
+    except u.MotorHiba as e:
+        return JSONResponse({"hiba": str(e)}, status_code=502)
+    return JSONResponse(out, status_code=404 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_bongeszo_visszaad(request: Request):
+    out = _ugy().atvetel_visszaad(request.path_params["atvetel_id"])
+    if out.get("hiba"):
+        return JSONResponse(out, status_code=404)
+    f = out.get("folytatas") or {}
+    if f.get("csatorna") == "telegram" and _DEPS.get("bongeszo_folytat"):
+        # Telegramról indult: a folytatás ott fut, és a válasz is oda megy (a kabin ezt csak kimondja)
+        t = asyncio.get_running_loop().create_task(_DEPS["bongeszo_folytat"](f["szoveg"]))
+        _FOLYTATASOK.add(t)                 # erős hivatkozás, amíg fut (különben a szemétgyűjtő elvihetné)
+        t.add_done_callback(_FOLYTATASOK.discard)
+        out["folytatas"] = {"csatorna": "telegram"}
+    return JSONResponse(out)
+
+
+@_vedett
+async def api_bongeszo_ment(request: Request):
+    b = await _torzs(request)
+    out = await asyncio.to_thread(_ugy().atvetel_ment, request.path_params["atvetel_id"], igen=bool(b.get("igen")),
+                                  nev=str(b.get("nev") or ""), felhasznalo=str(b.get("felhasznalo") or ""))
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
 API_UTAK = [
+    ("/api/ui/szef", ["GET"], api_szef),
+    ("/api/ui/szef/uj", ["POST"], api_szef_uj),
+    ("/api/ui/szef/torol", ["POST"], api_szef_torol),
+    ("/api/ui/bongeszo", ["GET"], api_bongeszo),
+    ("/api/ui/bongeszo/{atvetel_id}/kep", ["GET"], api_bongeszo_kep),
+    ("/api/ui/bongeszo/{atvetel_id}/bevitel", ["POST"], api_bongeszo_bevitel),
+    ("/api/ui/bongeszo/{atvetel_id}/visszaad", ["POST"], api_bongeszo_visszaad),
+    ("/api/ui/bongeszo/{atvetel_id}/ment", ["POST"], api_bongeszo_ment),
     ("/api/ui/allapot", ["GET"], api_allapot),
     ("/api/ui/beszelgetes", ["GET"], api_beszelgetes),
     ("/api/ui/chat", ["POST"], api_chat),
