@@ -89,10 +89,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ms = (iso) => (iso ? Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1')) : 0);
 const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
 const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
-  : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'szef' ? 'sz' : n.tipus === 'bongeszo' ? 'bg'
+  : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'bongeszo' ? 'bg'
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : 'p');
-// SZÉF ÉS BÖNGÉSZŐ (11-29, Opus-prompt 03), ELJÁRÁSOK (04): saját lapok, nem beszélgetés — a frissítés nem rajzolja újra őket
-const LAP_NEZET = ['szef', 'bongeszo', 'eljarasok'];
+// BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04): saját lapok, nem beszélgetés — a frissítés nem rajzolja újra őket
+const LAP_NEZET = ['bongeszo', 'eljarasok'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -377,15 +377,12 @@ function balRajzol() {
   }, el('span', { class: 'jel' }, '✓'), el('span', {}, 'Mit tettem'),
   bz.bizonytalan ? el('span', { class: 'szamlalo sarga', title: 'bizonytalan lépés: ellenőrizd' }, bz.bizonytalan)
     : el('span', { class: 'halk' }, bz.mod === 'el' ? 'éles' : bz.mod === 'ki' ? 'ki' : 'árnyék'));
-  // SZÉF ÉS ÉLŐ ÁTVÉTEL (11-29, Opus-prompt 03): a rád váró böngésző bíbor számlálóval
+  // BÖNGÉSZŐ (11-29, Opus-prompt 03): az élő átvétel és alatta a széf (a mentett belépések); a rád váró böngésző bíbor számlálóval
   const bgVar = a.bongeszo?.var || 0;
-  const szSor = el('button', {
-    class: `beszelgetes-elem${S.nezet.tipus === 'szef' ? ' aktiv' : ''}`,
-    title: 'A mentett belépéseid: a Bridge használja őket, a modell soha nem látja a jelszót', onclick: () => nezetValt({ tipus: 'szef' }),
-  }, el('span', { class: 'jel' }, '🔑'), el('span', {}, 'Széf'));
   const bgSor = el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'bongeszo' ? ' aktiv' : ''}`,
-    title: 'A Bridge böngészője: átveheted, ha rád vár', onclick: () => nezetValt({ tipus: 'bongeszo' }),
+    title: 'A Bridge böngészője és a mentett belépéseid: átveheted, ha rád vár; a jelszót a modell soha nem látja',
+    onclick: () => nezetValt({ tipus: 'bongeszo' }),
   }, el('span', { class: 'jel' }, '▣'), el('span', {}, 'Böngésző'),
   bgVar ? el('span', { class: 'szamlalo sarga', title: 'rád vár: vedd át' }, bgVar) : null);
   // ELJÁRÁSOK (11-29, Opus-prompt 04): a jóváhagyásra váró felfedezett eljárás és az elavult bíbor számlálóval
@@ -397,7 +394,7 @@ function balRajzol() {
   }, el('span', { class: 'jel' }, '§'), el('span', {}, 'Eljárások'),
   ejVar ? el('span', { class: 'szamlalo sarga', title: `${ej.var || 0} jóváhagyásra vár · ${ej.elavult || 0} elavult` }, ejVar)
     : ej.tanult ? el('span', { class: 'halk' }, String(ej.tanult)) : null);
-  const elemek = [mtSor, szSor, bgSor, ejSor, el('button', {
+  const elemek = [mtSor, bgSor, ejSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -633,12 +630,9 @@ function fejlecRajzol() {
     ki = 'vita'; cim = S.vita ? `Vita #${S.vita.id} · ${S.vita.cim}` : `Vita #${n.id}`;
     al = !S.vita ? '' : S.vita.pyramid ? `Pyramid-vita · ${S.vita.pyramid.allapot_szoveg} · indította: ${S.vita.ki}`
       : `${S.vita.allapot === 'open' ? 'nyitott' : 'lezárt'} · indította: ${S.vita.ki}`;
-  } else if (n.tipus === 'szef') {
-    ki = 'postalada'; cim = 'Széf';
-    al = 'mentett belépések — a Bridge beírja őket, a modell soha nem látja a jelszót';
   } else if (n.tipus === 'bongeszo') {
     ki = 'postalada'; cim = 'Böngésző';
-    al = 'a Bridge böngészője — ha rád vár, itt átveszed, aztán visszaadod';
+    al = 'ha rád vár, itt átveszed · a mentett belépéseidet a Bridge írja be, a modell soha nem látja a jelszót';
   } else if (n.tipus === 'eljarasok') {
     ki = 'postalada'; cim = n.id ? `Eljárások · ${S.ejCim?.id === n.id ? S.ejCim.nev : n.id}` : 'Eljárások';
     al = 'útmutatók és megtanult eljárások — a modell csak a nevüket látja, a törzset akkor olvassa, amikor kell';
@@ -651,7 +645,6 @@ function fejlecRajzol() {
   S.ref.fejId.replaceChildren(
     n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#')
       : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓')
-        : n.tipus === 'szef' ? el('span', { class: 'avatar semleges' }, '🔑')
           : n.tipus === 'eljarasok' ? el('span', { class: 'avatar semleges' }, '§')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
@@ -940,18 +933,11 @@ async function tortenetBetolt({ csendes = false } = {}) {
     atiratRajzol({ gorget: !csendes ? true : null });
     return;
   }
-  if (n.tipus === 'szef') {
-    const m = await api('/api/ui/szef');
-    if (nezetKulcs() !== kulcs) return;
-    S.tetelek = []; S.tovabb = false;
-    szefRajzol(m);
-    return;
-  }
   if (n.tipus === 'bongeszo') {
-    const m = await api('/api/ui/bongeszo');
+    const [m, sz] = await Promise.all([api('/api/ui/bongeszo'), api('/api/ui/szef')]);
     if (nezetKulcs() !== kulcs) return;
     S.tetelek = []; S.tovabb = false;
-    bongeszoRajzol(m, n.id);
+    bongeszoRajzol(m, n.id, sz);
     return;
   }
   if (n.tipus === 'eljarasok') {
@@ -1001,6 +987,7 @@ async function regebbiBetolt() {
 
 function nezetValt(n) {
   bongeszoAll();
+  if (n.tipus === 'szef') n = { tipus: 'bongeszo' };       // a Széf a Böngésző lap alá költözött (11-29)
   S.nezet = n;
   ir('kabin.nezet', n);
   S.tetelek = []; S.vita = null; S.tovabb = false;
@@ -1022,10 +1009,9 @@ function szerkesztoEpit() {
     S.ref.input = null;
     return;
   }
-  if (n.tipus === 'szef' || n.tipus === 'bongeszo') {
-    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' }, n.tipus === 'szef'
-      ? 'Jelszót itt sem mutatok: csak felvenni és törölni lehet. Belépést Clausnak mondj: „lépj be a … oldalra”.'
-      : 'Amíg nálad van a böngésző, Claus nem lép. Ha kész vagy: „Visszaadom”.'));
+  if (n.tipus === 'bongeszo') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Amíg nálad van a böngésző, Claus nem lép. Jelszót itt sem mutatok. Belépést Clausnak mondj: „lépj be a … oldalra”.'));
     S.ref.input = null;
     return;
   }
@@ -1772,7 +1758,7 @@ function eljarasReszletRajzol(d) {
 const SZEF_ESEMENY = { mentve: 'mentve', engedelyezve: 'használatra engedve', beirva: 'beírva', bekuldve: 'beírva és beküldve',
   elutasitva: 'elutasítva', bizonytalan: 'bizonytalan (megszakadt)', torolve: 'törölve' };
 
-function szefRajzol(m) {
+function szefLap(m) {
   const lap = el('div', { class: 'mt-lap szef-lap' });
   if (!m.nyitva) lap.append(el('div', { class: 'szef-zarva', role: 'status' }, el('b', {}, 'A széf zárva. '),
     String(m.uzenet || '').replace(/^A széf zárva:\s*(.)/, (_, c) => c.toUpperCase())));
@@ -1816,7 +1802,7 @@ function szefRajzol(m) {
     el('span', {}, SZEF_ESEMENY[n.esemeny] || n.esemeny), n.reszlet ? el('span', { class: 'halk' }, n.reszlet) : null));
   lap.append(el('h3', { class: 'szef-cim' }, 'Használati napló'),
     naplo.length ? el('div', { class: 'szef-naplo' }, naplo) : el('div', { class: 'ures' }, 'Még nem használtam belépést.'));
-  S.ref.atirat.replaceChildren(lap);
+  return lap;
 }
 
 // ── ÉLŐ ÁTVÉTEL (11-29, Opus-prompt 03) ───────────────────────
@@ -1835,15 +1821,17 @@ function atvetelMegjegyez() {
 
 const OK_NEV = { captcha: 'ellenőrző feladvány (captcha)', kod: 'e-mailes vagy SMS-kód', belepes: 'belépés', ellenorzes: 'ellenőrzés', egyeb: 'segítség' };
 
-function bongeszoRajzol(m, kertId) {
+function bongeszoRajzol(m, kertId, sz) {
   bongeszoAll();
   const lista = m.atvetelek || [];
   const at = lista.find((x) => x.id === kertId) || lista[0];
   if (!at) {
-    S.ref.atirat.replaceChildren(el('div', { class: 'mt-lap' }, el('div', { class: 'atirat-ures' },
-      el('b', {}, 'Nincs rád váró böngésző.'),
+    const lap = szefLap(sz || {});
+    lap.prepend(el('div', { class: 'mt-bevezeto bg-nincs', role: 'status' },
+      el('b', {}, 'Nincs rád váró böngésző. '),
       m.bekapcsolva ? 'Ha Claus elakad egy oldalon (captcha, e-mailes kód, nincs mentett fiók), itt átveheted.'
-        : 'Az élő átvétel ki van kapcsolva (BONGESZO_ATVETEL).')));
+        : 'Az élő átvétel ki van kapcsolva (BONGESZO_ATVETEL).'));
+    S.ref.atirat.replaceChildren(lap);
     return;
   }
   BG.id = at.id;
@@ -2307,6 +2295,7 @@ async function indit() {
   if (S.adat.most) S.eltolas = ms(S.adat.most) - Date.now();
   S.utolsoId = S.adat.utolso_id;
   const mentett = olvas('kabin.nezet', null);
+  if (mentett?.tipus === 'szef') { mentett.tipus = 'bongeszo'; delete mentett.id; }   // a Széf a Böngésző lap alá költözött
   const atv = olvas('kabin.atvetel', null);
   if (atv && Date.now() - (atv.t || 0) < 30 * 60 * 1000) {
     try { localStorage.removeItem('kabin.atvetel'); } catch { /* privát mód */ }

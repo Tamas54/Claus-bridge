@@ -141,3 +141,15 @@ def test_a_kliens_ismeri_a_lapokat_es_a_mentes_csak_igenre():
     css = (GYOKER / "static" / "app" / "app.css").read_text(encoding="utf-8")
     resz = css[css.index("/* ── SZÉF ÉS ÉLŐ ÁTVÉTEL"):]
     assert "var(--needs)" in resz and "var(--needs-soft)" in resz
+
+
+def test_a_szef_a_bongeszo_lap_alatt_van_nem_kulon_lapon():
+    """A Kommandant (11-29): „akkor azt a böngészőmotorhoz kell rendelni, mármint a széfet” — a széfet csak a böngésző
+    használja, ezért a kabinban nincs külön Széf-lap: a Böngésző lap alján vannak a mentett belépések. A régi mentett
+    nézet (`kabin.nezet` = szef) és a régi link a Böngésző lapra visz."""
+    js = (GYOKER / "static" / "app" / "app.js").read_text(encoding="utf-8")
+    assert "nezetValt({ tipus: 'szef' })" not in js and "szSor" not in js          # nincs külön sor a bal sávban
+    assert "Promise.all([api('/api/ui/bongeszo'), api('/api/ui/szef')])" in js     # a Böngésző lap a széfet is hozza
+    assert "const lap = szefLap(sz || {});" in js                                  # átvétel nélkül: állapot + széf
+    assert "if (n.tipus === 'szef') n = { tipus: 'bongeszo' };" in js
+    assert "if (mentett?.tipus === 'szef') { mentett.tipus = 'bongeszo';" in js
