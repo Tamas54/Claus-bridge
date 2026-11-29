@@ -117,6 +117,30 @@ async def _fetch_market_basket() -> list:
 
 # ── Google Calendar (szinkron, mert a google-api-python-client sync) ──
 
+def _friss_http(service):
+    """Új kapcsolat HÍVÁSONKÉNT a Google-szolgáltatáshoz (11-29). A naptár-előtöltés 11-25 óta minden reggel
+    `BrokenPipeError`-ral bukott (11-28-án a Gmail is): a Google bontja az üresjáratban álló kapcsolatot, a httplib2
+    pedig EPIPE-nél NEM zárja le a halott socketet — a gyorsítótárban marad, és minden további hívás (az újrapróbálás
+    is) beleszalad, a folyamat újraindulásáig. A httplib2 ráadásul nem szálbiztos, a naptár és a Gmail itt két szálon
+    fut. Ugyanazzal a hitelesítéssel friss `Http`; ha nem építhető, None (a szolgáltatás saját kapcsolata marad)."""
+    try:
+        import google_auth_httplib2
+        import httplib2
+        cred = getattr(getattr(service, "_http", None), "credentials", None)
+        if cred is not None:
+            return google_auth_httplib2.AuthorizedHttp(cred, http=httplib2.Http(timeout=30))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("prefetch: friss Google-kapcsolat nem épült (%s) — a régi marad", e)
+    return None
+
+
+def _vegrehajt(keres, service, http=None):
+    """`keres.execute()` friss kapcsolaton (vagy a megadott `http`-n), átmeneti hibára (ConnectionError, 5xx) két
+    újrapróbálással."""
+    h = http if http is not None else _friss_http(service)
+    return keres.execute(http=h, num_retries=2) if h is not None else keres.execute(num_retries=2)
+
+
 def _fetch_calendar_today(calendar_service) -> list:
     """Mai nap osszes esemenye budapesti napban."""
     if not calendar_service:
@@ -127,12 +151,12 @@ def _fetch_calendar_today(calendar_service) -> list:
         start = (utc_now - timedelta(hours=12)).replace(minute=0, second=0, microsecond=0)
         end = start + timedelta(hours=36)
 
-        result = calendar_service.events().list(
+        result = _vegrehajt(calendar_service.events().list(
             calendarId="primary",
             timeMin=start.isoformat(),
             timeMax=end.isoformat(),
             singleEvents=True, orderBy="startTime", maxResults=30
-        ).execute()
+        ), calendar_service)
 
         # Budapest-i napra szukites
         try:
@@ -184,15 +208,16 @@ def _fetch_gmail_unread(gmail_service, limit: int = 10) -> list:
     if not gmail_service:
         return [{"error": "Gmail service not initialized"}]
     try:
-        result = gmail_service.users().messages().list(
+        h = _friss_http(gmail_service)      # egy friss kapcsolat az egész lekérésre (lásd `_friss_http`)
+        result = _vegrehajt(gmail_service.users().messages().list(
             userId="me", q="is:unread in:inbox", maxResults=limit
-        ).execute()
+        ), gmail_service, h)
         msgs = []
         for m in result.get("messages", []):
-            detail = gmail_service.users().messages().get(
+            detail = _vegrehajt(gmail_service.users().messages().get(
                 userId="me", id=m["id"], format="metadata",
                 metadataHeaders=["From", "Subject", "Date"],
-            ).execute()
+            ), gmail_service, h)
             headers = {h["name"]: h["value"] for h in detail.get("payload", {}).get("headers", [])}
             msgs.append({
                 "from": headers.get("From", ""),
@@ -353,7 +378,9 @@ async def prefetch_daily_briefing(deps: dict) -> str:
         loop.run_in_executor(None, _fetch_open_tasks, get_db, 10),
     )
 
+    import llm_kapu   # a jel: a Kommandant levele, naptára, feladata — kínai modell nem kaphatja (11-29)
     return json.dumps({
+        "adatvedelem": llm_kapu.SZEMELYES_JEL,
         "calendar_today": calendar,
         "gmail_unread": gmail,
         "open_tasks": tasks,

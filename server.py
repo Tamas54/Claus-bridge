@@ -8544,6 +8544,23 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
     model = payload.get("model", "")
     _megszakito = llm_kapu.sf_megszakito
 
+    # ══ SZEMÉLYES ADAT — CSAK CLAUDE (2026-11-29) ════════════════════════
+    # A reggeli brief (`daily_briefing`) a Kommandant leveleit, naptárát és feladatait a `cron_model`-je szerint a
+    # DeepSeeknek címezte — név szerinti ügynökként a SiliconFlow kapta volna (az utóbbi napokban csak a 402-es
+    # megszakító vitte Claude-hoz). A jellel ellátott kérés CSAK az Anthropicé; kiesésnél hiba, nem SiliconFlow.
+    if llm_kapu.szemelyes(payload):
+        notes.append(f"SZEMÉLYES ADAT: a kérést nem a(z) `{model}` kapta, hanem Claude — kínai modell nem kap levelet, "
+                     f"naptárt, saját adatot (a Kommandant szabálya)")
+        if not llm_kapu.elerheto():
+            return None, {"code": "szemelyes_adat", "provider": "anthropic",
+                          "message": "személyes adat: csak Claude kaphatja, és most nincs Anthropic-kulcs — "
+                                     "SiliconFlow-ra nem küldöm"}, notes
+        _nev = (llm_kapu.nevesitett_ugynok(purpose) or model) if model else None
+        _a_data, _a_err = await _anthropic_helyett(payload, purpose, model, _nev, notes)
+        if _a_err is not None:
+            notes.append("az Anthropic nem válaszolt — személyes adat, ezért SiliconFlow-ra nem esik vissza")
+        return _a_data, _a_err, notes
+
     # ══ ANTHROPIC-KAPU (2026-11-22) ══════════════════════════════════════
     # Itt, a közös tölcsérben dől el, ki válaszol — nem a hívóhelyeken (`sf_onjavitas_huzalozas`: a védelem
     # értéke a huzalozásában van). Az elsődleges az `LLM_ELSODLEGES` (alapból `anthropic`, ha van kulcs); a másik

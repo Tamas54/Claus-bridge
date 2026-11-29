@@ -305,6 +305,28 @@ def elerheto() -> bool:
 #: A Bridge-összegző lépései: ezek akkor is a kapu szerint mennek (Claude), ha a cél egy ügynök nevét viseli.
 NEVESITETT_KIVETEL = ("synth",)
 
+#: SZEMÉLYES ADAT — CSAK CLAUDE (11-29). A Kommandant szabálya: kínai modell (Kimi, DeepSeek, GLM) nem kap levelet,
+#: naptárt, saját adatot. Az adatforrás maga teszi a kimenetébe ezt a jelet (pl. a `daily_briefing` előtöltése), és a
+#: közös tölcsér (`server.sf_chat`) minden úton felismeri — háttérszálban, ügynökön, szintézisen át is, mert a jel a
+#: szövegben utazik. Jellel a kérést CSAK az Anthropic kaphatja; ha az nem elérhető, hiba — SiliconFlow-ra nem esik.
+#: CSAK ASCII: a `json.dumps` alapból \u-escape-eli az ékezetet — a jel így minden szerializáláson túléli (teszt őrzi).
+SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
+
+
+def szemelyes(payload: dict) -> bool:
+    """A kérés üzenetei közt van-e a `SZEMELYES_JEL` (szöveg vagy tartalomrész). Sosem dob."""
+    try:
+        for m in (payload or {}).get("messages") or []:
+            c = m.get("content") if isinstance(m, dict) else None
+            if isinstance(c, str) and SZEMELYES_JEL in c:
+                return True
+            if isinstance(c, list) and any(isinstance(r, dict) and SZEMELYES_JEL in str(r.get("text") or "")
+                                           for r in c):
+                return True
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
 
 def nevesitett_ugynok(purpose: str) -> str | None:
     """Ha a hívás egy NÉV SZERINT szólított ügynöké (Kimi, DeepSeek, GLM…: `telegram/chat/kimi`, `ai_query/kimi`,
