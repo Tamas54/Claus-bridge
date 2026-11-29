@@ -41,6 +41,8 @@ A szám a sorrend. Egy munkamenet egy promptot visz végig.
    független a többitől, bármikor előrevehető.
 7. `07` kódmód, saját gép, beszélgetésből beköthető szolgáltatás, automatizmus-gyártás.
 8. `08` eseményvezérelt előkészítés és feladat-főkönyv.
+9. `09` Faber a felhőben: a Bridge-infrastruktúra belső ügynöke, a tanulóval mint érzékelővel. A `01` és a `02` után
+   bármikor előrevehető; az első lépése csak mérés és döntés.
 
 ## Vasszabályok (a Kommandant szabályai; megszegve a munka nem elfogadható)
 

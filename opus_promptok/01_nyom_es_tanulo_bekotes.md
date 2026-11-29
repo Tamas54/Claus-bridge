@@ -36,6 +36,11 @@ Kommandant nem élesít.
 8. **Eljárás-jelöltek.** A heti jelentésbe: `tanulo.eljaras_jeloltek(nyomok)` első 5 eleme. A mentésüket a `04`-es
    prompt köti be.
 
+9. **A tanuló jelei a Fabernek.** A tanulónak nincs saját ügynöke: a számolás a Bridge-ben fut, a cselekvés Faberé
+   (a Kommandant, 11-29). Az éjszakai frissítés után a „nem a modell a szűk keresztmetszet” ítéletű osztályokból
+   kérelem megy a Fabernek a meglévő aláírt úton (`faber_relay.tovabbit`, forrás: `tanulo`), a HOPSZ kapuján át
+   (ismétlés-tiltás, napi plafon). A kérelem összesítést visz, nyers kérdésszöveget nem. A részletek: `09`.
+
 ## Elfogadás
 
 - Egy Telegram-kör után a `nyom` táblában egy sor van: helyes `osztaly`, `szint`, `tabla_szint`, `eszkozok`, `usd`.
