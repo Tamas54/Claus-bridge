@@ -40,6 +40,26 @@ Utána **10 valódi időpontfoglaló hívás** olyan helyre, amit a Kommandant j
 a hívott fél szóba állt-e a géppel. Ezt a számot jelentsd, mielőtt bármi ráépül. Ha rossz, a telefonos ügynök vár,
 és a mérés eredménye bekerül a Bridge-memóriába.
 
+### Az első mérés megvan (11-29): a lánc MŰKÖDIK, de LASSÚ
+
+A Kommandant kipróbálta a gépén (`probak/helyi_hivas.py`: mikrofon és hangszóró, ő volt a panaszügyintéző, 17 forduló).
+Az ítélete: „nagyon lassú … egyébként ügyes.”
+- **Ami jó:** a megbízás kerete tartott (nem fogadott el mást, mint amire felhatalmazták), visszamondta a panaszszámot
+  és az e-mail-címet, visszakérdezett, amikor nem értett valamit, a jelentés szó szerinti idézetekkel készült.
+- **Ami lassú — a (b) lánc, mérve:** beszédvég-érzékelés 0,9 mp + átirat átlag 2,0 mp (legrosszabb 4,1) + Claude Opus 5.5
+  első mondata átlag 2,7 mp (legrosszabb 4,2) + a felolvasás indulása kb. 1 mp. Együtt 5–10 mp csend minden
+  megszólalás után. Ez telefonon használhatatlan. A Haiku 5.5 gyorsabb (0,8–1,2 mp), de megszegte az utasítást.
+- **Következtetés:** az (a) út kell — beszéd→beszéd élő modell, szerveroldali beszédvég-érzékeléssel és közbevágással.
+  Ezt mérd meg ELSŐKÉNT (az OpenAI-kulcs megvan a Kommandant titoktárában; a telepített `openai` SDK-ban van
+  `realtime` kliens — a típusait a csomagból olvasd, ne emlékezetből). A megbízás kerete akkor a beszélő modell
+  utasítása lesz; a megfelelést (`megbizas.megfelel`), a Tanút és a jelentést továbbra is a kód és Claude adja az
+  átiratból. Cél: 1 mp alatti válasz.
+- **Talált hibák, javítandók:** (1) az átíró a neki adott szószedetet adta vissza zajra („Dugattyú, számlaszám, csere…”)
+  — a szószedetet ne add az átírónak; (2) a betűzött számlaszám („er, á”) a jelentésben „ER”-ként jelent meg — az
+  azonosítók a megbízásból kerüljenek a jelentésbe, ne az átiratból; (3) a helyi Whisper GPU-n nem megy
+  (`libcublas.so.12` hiányzik a videoforge2 környezetből), CPU-n lassú; (4) zajos szobában a beszédvég-érzékelés
+  küszöbe 3100 volt — az élő modell szerveroldali érzékelése ezt kiváltja.
+
 ## Feladatok (a mérés igenje után)
 
 1. **`hivo.py`**: a `Bilokacio.hiv` megvalósítása a toolkit hívásvezérlésével és a kiválasztott beszédúttal.
