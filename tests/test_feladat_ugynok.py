@@ -232,8 +232,14 @@ def feldwebel(db, monkeypatch):
     return responder, hivasok, sor, indult
 
 
+def _tartalom(szoveg: str) -> str:
+    """Az eszköz-eredmény a modellnek: 11-29 óta (bizalom.py) a kívülről jött eszközé adatblokkban — benne a JSON."""
+    import bizalom
+    return bizalom.adatblokk_belseje(szoveg) or szoveg
+
+
 def _eszkoz_eredmeny(payload) -> dict:
-    return json.loads([m for m in payload["messages"] if m.get("role") == "tool"][-1]["content"])
+    return json.loads(_tartalom([m for m in payload["messages"] if m.get("role") == "tool"][-1]["content"]))
 
 
 def test_szobeli_inditas_lista_leallitas_megszuntetes(feldwebel, db):
@@ -798,7 +804,7 @@ def test_sf_modellu_ugynok_nem_kapja_a_tudasbazist(db, sf_kulcs, monkeypatch):
     e, _, _ = _futtat(db, rid, Kapu([]), forras=f, sf_kapu=sf)
     assert e["elutasitva"] == ["tudasbazis"] and f.hivasok == [] and e["tudasbazis"] is False
     eszkoz_valasz = [m for m in sf.hivasok[1][1]["messages"] if m.get("role") == "tool"][0]["content"]
-    assert json.loads(eszkoz_valasz)["error"] == F.SF_TUDASBAZIS_ESZKOZ
+    assert json.loads(_tartalom(eszkoz_valasz))["error"] == F.SF_TUDASBAZIS_ESZKOZ
     assert "TITKOS-KB" not in json.dumps(sf.hivasok, ensure_ascii=False)
 
 
@@ -820,7 +826,7 @@ def test_sf_modellu_ugynok_nem_kapja_a_gmailt_es_a_naptarat(db, sf_kulcs, monkey
     e, _, _ = _futtat(db, rid, Kapu([]), forras=Forras(), sf_kapu=sf)
     assert e["elutasitva"] == ["gmail_search"]
     eszkoz_valasz = [m for m in sf.hivasok[1][1]["messages"] if m.get("role") == "tool"][0]["content"]
-    assert json.loads(eszkoz_valasz)["error"] == F.SF_GMAIL_NAPTAR_ESZKOZ
+    assert json.loads(_tartalom(eszkoz_valasz))["error"] == F.SF_GMAIL_NAPTAR_ESZKOZ
 
 
 def test_tudasbazis_korbol_nem_lehet_sf_modellu_ugynok(db):
@@ -920,7 +926,7 @@ def test_megvitat_sf_partnerrel_tudasbazis_nelkul(db, kulcs):
     e2, _, _ = _futtat(db, rid, kapu2, forras=f2)
     assert not [h for h in f2.hivasok if h[0] == "sf_ugynok"] and e2["vitak"] == []
     assert e2["elutasitva"] == ["megvitat"]
-    assert json.loads([m for m in kapu2.hivasok[2][1]["messages"] if m.get("role") == "tool"][-1]["content"])["error"] \
+    assert json.loads(_tartalom([m for m in kapu2.hivasok[2][1]["messages"] if m.get("role") == "tool"][-1]["content"]))["error"] \
         == F.SF_PARTNER_HIBA
     # és ettől az ügynök érintett: a következő futásban sem mehet SF-partnernek semmi
     f3 = Forras()
@@ -940,7 +946,7 @@ def test_megvitat_ismeretlen_partner_es_vita_keret(db, kulcs):
     e, _, _ = _futtat(db, rid, kapu, forras=f)
     assert [h[2] for h in f.hivasok if h[0] == "sf_ugynok"] == ["első"]       # engedély nélkül is kérdezhetett
     assert len(e["vitak"]) == 1 and e["elutasitva"].count("megvitat") == 2
-    eszk = [json.loads(m["content"]) for p, pl in kapu.hivasok for m in pl["messages"] if m.get("role") == "tool"]
+    eszk = [json.loads(_tartalom(m["content"])) for p, pl in kapu.hivasok for m in pl["messages"] if m.get("role") == "tool"]
     assert any("nincs jogod vitatni" in x.get("error", "") for x in eszk)
     assert any("elfogyott a vita-keret" in x.get("error", "") for x in eszk)
 
@@ -1234,7 +1240,7 @@ def test_hiany_or_tartalek_a_keretbol_es_a_hivasi_keretbol(db, kulcs, monkeypatc
     keresesek = [h for h in f.hivasok if h[:2] == ("feldwebel", "web_search")]
     assert len(keresesek) == N.MAX_HIVAS_ESZKOZONKENT                        # 12 az első körben + 4 az utókörben
     assert e["elutasitva"].count("web_search") == N.MAX_HIVAS_ESZKOZONKENT - plafon
-    elso_kor = [json.loads(m["content"]) for m in kapu.hivasok[1][1]["messages"] if m.get("role") == "tool"]
+    elso_kor = [json.loads(_tartalom(m["content"])) for m in kapu.hivasok[1][1]["messages"] if m.get("role") == "tool"]
     assert sum("hívási kerete (12)" in str(x.get("error", "")) for x in elso_kor) == F.UTOKOR_ESZKOZ
     assert "0 Ft" in e["eredmeny"]
     # a futás-keret: az első kör 80%-nál megáll, és a tartalékból EGY záró hívás írja meg a jelentést

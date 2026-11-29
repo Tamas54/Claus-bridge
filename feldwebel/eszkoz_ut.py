@@ -246,6 +246,12 @@ U_MEMORIA = """MEMÓRIA ÉS MÁSODIK VÉLEMÉNY:
 - második vélemény, keresztellenőrzés → `chatgpt` / `gemini`; AI-tanács (Claude + GPT + Gemini) → a kettőt EGY körben,
   egyszerre."""
 
+U_BIZALOM = """BIZALMI SZABÁLY (`bizalmi_szabaly`) — a Kommandant SZÓBAN adja, te csak rögzíted, `szoveg` = a szavai \
+szó szerint. „Cégen kívülre mindig kérdezz” → hatas=kerdez, eszkozok=[send_email, send_file_email], kiveve_domainek.
+„Virinek válaszolhatsz kérdés nélkül” → hatas=enged, cimzettek=[Viri PONTOS címe, előbb keresd ki]; csak ezt fedi.
+„Ha Anna számlát küld, továbbítsd a könyvelőnek” → fajta=allando (felado, kulcsszavak, eszkoz, cimzett).
+Magadtól SOHA ne hozz létre szabályt; a válasz `kerdes`-ét add tovább."""
+
 #: kategória → (egysoros leírás a betöltőnek, eszközök, a szándék mintája ékezet nélkül, útmutató)
 KATEGORIAK: dict[str, dict] = {
     "levelezes": {
@@ -270,12 +276,18 @@ KATEGORIAK: dict[str, dict] = {
         "utmutato": U_AI,
     },
     "feladat_ugynokok": {
-        # a leírás hossza VÁLTOZATLAN (a betöltő leírása minden kör stabil előtagjában ott van — a karcsúsítás plafonja)
-        "leiras": "feladat-ügynökök (ütemezett munkások) és a Pyramid-vita",
-        "eszkozok": ("ugynok", "vita"),
+        # a leírás hossza NEM NŐHET (a betöltő leírása minden kör stabil előtagjában ott van — a karcsúsítás plafonja);
+        # 11-29: a bizalmi szabály (bizalom.py — mikor kérdezzen a Bridge, mit tehet magától) is itt: önállóság-ügy,
+        # mint az ügynököké; külön kategória a stabil előtagot, a levelezésben pedig minden levél-kört drágítana
+        "leiras": "feladat-ügynökök, Pyramid-vita, bizalmi szabály",
+        "eszkozok": ("ugynok", "vita", "bizalmi_szabaly"),
         "minta": r"ugynok|figyelo\b|figyeld|szolj,?\s+ha|"
-                 r"vitas|megvitat|vitaz|\bvita(?!min)|\bparancs|folytassatok|allaspont|ordogugyved|pyramid",
-        "utmutato": U_UGYNOK + U_VITA,
+                 r"vitas|megvitat|vitaz|\bvita(?!min)|\bparancs|folytassatok|allaspont|ordogugyved|pyramid|"
+                 # a bizalmi szabály kimondott formái (a puszta „bizalmi” / „szabály” szó nem: „bizalmi index”)
+                 r"kerdes\s+nelkul|mindig\s+kerdez|kerdezz\s+(meg\s+)?mindig|ne\s+kerdezz|bizalmi\s+szabaly|"
+                 r"milyen\s+szabalya|szabalyt\s+(rogzits|vegy\s+fel|hozz\s+letre|torold|vond\s+vissza)|"
+                 r"allando\s+utasitas|vond\s+vissza\s+a\s+\S+\s+szabaly",
+        "utmutato": U_UGYNOK + U_VITA + "\n\n" + U_BIZALOM,
     },
     "receptek": {
         "leiras": "recipe: lista, futtatás, létrehozás, ütemezés (brief, hírszemle)",

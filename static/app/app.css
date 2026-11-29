@@ -623,3 +623,28 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .tanulo-jelentes summary { cursor: pointer; color: var(--ink-3); font-size: 12px; }
 .tanulo-jelentes summary:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; border-radius: 4px; }
 .tanulo-jelentes-szoveg { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); color: var(--ink-2); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+
+/* ── BIZALMI KAPU (2026-11-29): a kapu javaslata a munkapadon, és a „Mit tettem” lap ─────────────────────────── */
+.draft.kapu { border-color: var(--needs); }
+.draft.kapu .kapu-fej { display: flex; align-items: center; gap: 8px; }
+.draft.kapu .kapu-fej b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.draft.kapu .kapu-kerdes { margin-top: 6px; font-size: 13.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.draft.kapu .kapu-ok { margin-top: 4px; }
+.draft.kapu .kapu-reszlet { margin-top: 6px; font-size: 12px; }
+.draft.kapu .kapu-reszlet code { display: block; margin-top: 4px; padding: 6px 8px; background: var(--code-bg); border-radius: 8px; font: 11.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+.mt-lap { max-width: 760px; margin: 0 auto; padding: 8px 0 24px; }
+.mt-bevezeto { background: var(--card); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px; box-shadow: var(--shadow); line-height: 1.5; }
+.mt-bevezeto .halk { margin-top: 4px; }
+.mt-szam { color: var(--needs); font-weight: 600; }
+.mt-sor { padding: 10px 4px 12px; border-bottom: 1px solid var(--hair-2); }
+.mt-sor.bizonytalan { border-left: 3px solid var(--problem); padding-left: 10px; background: var(--problem-soft); border-radius: var(--radius-sm); }
+.mt-fej { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mt-fej b { font-size: 14.5px; }
+.mt-kinek { color: var(--ink-2); overflow-wrap: anywhere; }
+.mt-ido { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.mt-idezet { margin-top: 6px; border-left: 3px solid var(--accent-line); padding-left: 9px; color: var(--ink); overflow-wrap: anywhere; }
+.mt-arnyek { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.mt-arnyek.mas { color: var(--needs); }
+.mt-arnyek b { font-weight: 600; }
+.mt-bizonytalan { margin-top: 6px; color: var(--problem); font-size: 13px; }
+.mt-penz { margin-top: 4px; }

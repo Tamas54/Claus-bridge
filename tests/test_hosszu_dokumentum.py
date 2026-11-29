@@ -226,7 +226,8 @@ def test_hurokban_terkep_fejezet_es_egesz_egy_korben_a_plafon_nem_fogja():
                                {"role": "user", "content": "x"}], eszkozok, purpose="ugynok/1/futas",
                               szamla=N.Szamla(keret=1.0), chat=chat, vegrehajto=vegrehajto, max_kor=6, tar=tar))
     assert szoveg == "KÉSZ" and letoltes == ["helyi_fajl"]
-    eredm = [m["content"] for m in kuldott[-1]["messages"] if m.get("role") == "tool"]
+    # 11-29 (bizalom.py): a fájl tartalma adatblokkban megy a modellhez — benne a térkép
+    eredm = [__import__("bizalom").adatblokk_belseje(m["content"]) for m in kuldott[-1]["messages"] if m.get("role") == "tool"]
     assert eredm[0].startswith("[DOKUMENTUM-TÉRKÉP") and all(c in eredm[0] for c in CIMEK)
     assert eredm[1].split("\n", 1)[1].startswith("## 9.2 Ár és bér")       # EGY hívással a fejezetre
     assert "".join(e.split("\n", 1)[1] for e in eredm[2:]) == DOK         # az egész, egy körben

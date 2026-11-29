@@ -28,6 +28,7 @@ A magmodulok megvannak, tesztelve. Ezeket HASZNÁLD, ne írd újra. A fejléc-do
 | `probak/helyi_hivas.py` | a telefonos ügynök helyi próbája (mikrofon + hangszóró); a mérése a `11`-ben | kipróbálva a Kommandanttal |
 | `atvett/openjarvis/` | az OpenJarvis `channels/` és `connectors/` VÁLTOZATLANUL (15 ezer sor) + vékony pótlások | mind az 56 modul importálható |
 | `utmutatok/` | a Nod 25 feladat-útmutatója (SKILL.md, angol) | a betöltő olvassa |
+| `bizalom.py` (02) | bizalmi kapu: műveletosztály, `itel`, `kapu`, pontosan egyszer futó jóváhagyás (`action_drafts` kind='kapu'), szabályok PG-ben, `adatblokk`, „Mit tettem” | bekötve a Feldwebelbe, a feladat-ügynökbe, a Nachtschichtbe; **`BIZALOM_MOD=arnyek`** (ítél, nem állít meg). Minden ÚJ kifelé ható képesség (03/05/06/07) csak `bizalom.elesitve()` mellett futhat, és a `bizalom.kapu`-n át |
 | `tests/test_nyom_tanulo.py`, `test_szef_eljaras.py`, `test_csatornak_adattar.py`, `test_megbizas_kassza.py` | 70 teszt | zöld |
 
 Ami NINCS kész: semmi nincs bekötve a futó Bridge-be. A `server.py`, a Feldwebel, a kabin és a cron nem tud róluk.

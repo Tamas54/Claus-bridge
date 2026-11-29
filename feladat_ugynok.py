@@ -80,6 +80,7 @@ from typing import Callable
 import nachtschicht as ns
 import nyom as kornyom              # a kör-nyom (nyom.py) — a `nyom` név itt a futás `Nyom`-ja (helyi változó)
 
+import bizalom
 logger = logging.getLogger("feladat_ugynok")
 
 ELOTAG = "ugynok_"                 # a recept neve
@@ -1743,7 +1744,7 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
             if nyom.hopsz_kor is not None:
                 nyom.hopsz_kor.eszkoz(eszkoz, args, ns._hiba(ok), elutasitas=True)
             return ns._hiba(ok)
-        if eszkoz in ns.ENGEDETT:            # a Nachtschicht végrehajtója (saját hívásszámláló, Termes)
+        if eszkoz in ns.ENGEDETT:            # a Nachtschicht végrehajtója (saját hívásszámláló, Termes, bizalmi kapu)
             e = await ns_v(eszkoz, args, modell)
         else:
             if t.eszkozok.count(eszkoz) >= t.plafon:
@@ -1755,23 +1756,8 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
                 return e
             t.eszkozok.append(eszkoz)
             try:
-                if eszkoz == "calendar_create":
-                    r = naptar_javaslat(get_db, rid, nev, args)
-                    if "error" not in r:
-                        nyom.javaslatok.append({"draft_id": r["draft_id"], "javaslat": r["javaslat"]})
-                    e = json.dumps(r, ensure_ascii=False)
-                elif eszkoz == "tweet_tervezet":
-                    r = tweet_javaslat(get_db, rid, nev, args)
-                    if "error" not in r:
-                        nyom.javaslatok.append({"draft_id": r["draft_id"], "javaslat": r["szoveg"], "fajta": "tweet",
-                                                "karakter": r["karakter"]})
-                    e = json.dumps(r, ensure_ascii=False)
-                elif eszkoz == "megvitat":
-                    e = await _megvitat(args)
-                elif eszkoz == "utasit":
-                    e = await _utasit(args)
-                else:
-                    e = await forras.feldwebel_eszkoz(eszkoz, args, modell)
+                e = await bizalom.kapu(eszkoz, args, _bizalmi_kor, lambda: _sajat(eszkoz, args, modell),
+                                       get_db=get_db)
             except Exception as ex:  # noqa: BLE001 — egy eszköz hibája (keret is) ne vigye el a futást
                 e = ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}")
             if eszkoz in EGYUTT and '"error"' in e[:12]:
@@ -1780,6 +1766,37 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
             nyom.hopsz_kor.eszkoz(eszkoz, args, e, elutasitas=eszkoz in EGYUTT and '"error"' in e[:12])
         if futar_kliens.tudasbazis_tartalom(eszkoz, e):
             nyom.tudasbazis = True
+        return e
+
+    def _bizalmi_kor():
+        """A futás a bizalmi kapunak HÁTTÉRKÖR (nincs kérdezés menet közben); a Kommandant beállítása — az `utasithat`
+        lista — előre engedi a megnevezett utasítást (önállóságot csak a megbízó kimondott beállítása ad)."""
+        return bizalom.hatter_kor(azonosito(rid), engedelyek=[
+            {"eszkoz": "utasit", "cel": cid, "forras": f"beallitas:{azonosito(rid)}",
+             "szoveg": f"a Kommandant beállítása: „{nev}” utasíthatja: {cnev}"} for cid, cnev in ut.items()])
+
+    async def _sajat(eszkoz: str, args: dict, modell: str) -> str:
+        """A futás saját eszközei (javaslat, tervezet, vita, utasítás, a Feldwebel olvasó eszközei) — a kapu MÖGÖTT."""
+        try:
+            if eszkoz == "calendar_create":
+                r = naptar_javaslat(get_db, rid, nev, args)
+                if "error" not in r:
+                    nyom.javaslatok.append({"draft_id": r["draft_id"], "javaslat": r["javaslat"]})
+                e = json.dumps(r, ensure_ascii=False)
+            elif eszkoz == "tweet_tervezet":
+                r = tweet_javaslat(get_db, rid, nev, args)
+                if "error" not in r:
+                    nyom.javaslatok.append({"draft_id": r["draft_id"], "javaslat": r["szoveg"], "fajta": "tweet",
+                                            "karakter": r["karakter"]})
+                e = json.dumps(r, ensure_ascii=False)
+            elif eszkoz == "megvitat":
+                e = await _megvitat(args)
+            elif eszkoz == "utasit":
+                e = await _utasit(args)
+            else:
+                e = await forras.feldwebel_eszkoz(eszkoz, args, modell)
+        except Exception as ex:  # noqa: BLE001 — egy eszköz hibája (keret is) ne vigye el a futást
+            e = ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}")
         return e
     return _v
 

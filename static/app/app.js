@@ -88,7 +88,8 @@ function ir(kulcs, ertek) { try { localStorage.setItem(kulcs, JSON.stringify(ert
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ms = (iso) => (iso ? Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1')) : 0);
 const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
-const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}` : 'p');
+const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
+  : n.tipus === 'mittettem' ? 'mt' : 'p');
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -365,7 +366,15 @@ function balRajzol() {
       'Nincs még. Mondd Clausnak: „indíts egy ügynököt, ami…”, vagy nyomd meg a gombot.')]));
   const p = a.postalada;
   const pUj = p && p.id > (S.latott.postalada || 0);
-  const elemek = [el('button', {
+  // BIZALMI KAPU (11-29): „Mit tettem” — a kifelé ható lépések naplója; a bizonytalan (megszakadt) lépés bíbor jelvény
+  const bz = a.bizalom || {};
+  const mtSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'mittettem' ? ' aktiv' : ''}`,
+    title: `A bizalmi kapu naplója — ${bz.mod_nev || ''}`, onclick: () => nezetValt({ tipus: 'mittettem' }),
+  }, el('span', { class: 'jel' }, '✓'), el('span', {}, 'Mit tettem'),
+  bz.bizonytalan ? el('span', { class: 'szamlalo sarga', title: 'bizonytalan lépés: ellenőrizd' }, bz.bizonytalan)
+    : el('span', { class: 'halk' }, bz.mod === 'el' ? 'éles' : bz.mod === 'ki' ? 'ki' : 'árnyék'));
+  const elemek = [mtSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -601,11 +610,15 @@ function fejlecRajzol() {
     ki = 'vita'; cim = S.vita ? `Vita #${S.vita.id} · ${S.vita.cim}` : `Vita #${n.id}`;
     al = !S.vita ? '' : S.vita.pyramid ? `Pyramid-vita · ${S.vita.pyramid.allapot_szoveg} · indította: ${S.vita.ki}`
       : `${S.vita.allapot === 'open' ? 'nyitott' : 'lezárt'} · indította: ${S.vita.ki}`;
+  } else if (n.tipus === 'mittettem') {
+    ki = 'postalada'; cim = 'Mit tettem';
+    al = `a kifelé ható lépéseim, és amiért megtettem · bizalmi kapu: ${S.adat?.bizalom?.mod_nev || '…'}`;
   } else {
     ki = 'postalada'; cim = 'Postaláda'; al = 'üzenetek neked a Claude-októl és a Bridge-től';
   }
   S.ref.fejId.replaceChildren(
-    n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#') : avatar(ki),
+    n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#')
+      : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
 }
 
@@ -892,6 +905,13 @@ async function tortenetBetolt({ csendes = false } = {}) {
     atiratRajzol({ gorget: !csendes ? true : null });
     return;
   }
+  if (n.tipus === 'mittettem') {
+    const m = await api('/api/ui/mittettem');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    mitTettemRajzol(m);
+    return;
+  }
   const ablak = n.tipus === 'ugynok' ? n.id : 'postalada';
   const j = await api(`/api/ui/beszelgetes?ablak=${encodeURIComponent(ablak)}`);
   if (nezetKulcs() !== kulcs) return;
@@ -942,6 +962,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'vita') { vitaSzerkesztoEpit(); return; }
   if (n.tipus === 'postalada') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' }, 'A postaládára nem lehet válaszolni — írj Clausnak, ő továbbadja.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'mittettem') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Ez a lap napló. Szabályt Clausnak mondj: „cégen kívülre mindig kérdezz”, „Virinek válaszolhatsz kérdés nélkül”.'));
     S.ref.input = null;
     return;
   }
@@ -1438,6 +1464,7 @@ function hogKartya(d) {
 }
 
 function draftKartya(d) {
+  if (d.fajta === 'kapu') return kapuKartya(d);
   if (d.fajta === 'tweet') return tweetKartya(d);
   if (d.fajta === 'hog') return hogKartya(d);
   const sor = el('div', { class: 'kartya-gombok' });
@@ -1460,6 +1487,90 @@ function draftKartya(d) {
   return el('div', { class: 'draft' }, el('b', {}, `${d.fajta === 'calendar' ? '📅' : '⏰'} ${d.cim}`),
     el('small', {}, [d.mikor ? `${d.mikor} · ` : '', d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök javaslata` : 'e-mailből kinyert javaslat']),
     d.reszlet ? el('div', { class: 'halk', style: 'margin-top:4px' }, d.reszlet) : null, sor, hiba);
+}
+
+// ── BIZALMI KAPU (2026-11-29, bizalom.py) ─────────────────────
+// A kapu javaslata a munkapadon: a PONTOS művelet (kinek, mit), a kérdés, és miért kérdez. A Jóváhagyom a tárolt
+// argumentumokat futtatja, egyszer; az Elvetem semmit. Bíbor keret: a Te döntésedre vár.
+function kapuKartya(d) {
+  const sor = el('div', { class: 'kartya-gombok' });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: !d.hiba }, d.hiba ? `Előző próba: ${d.hiba}` : '');
+  const dont = async (dontes) => {
+    sor.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const j = await api('/api/ui/draft/dont', { method: 'POST', body: { id: d.id, dontes } });
+      const r = j.eredmeny || {};
+      ertesit(dontes === 'reject' ? 'Elvetve — nem futott le.' : `Megtörtént: ${d.muvelet_nev}.${r.ajanlat ? ` ${r.ajanlat}` : ''}`);
+      await frissit({});
+    } catch (e) {
+      if (e instanceof Hiba401) return;
+      hiba.hidden = false; hiba.textContent = e.message;
+      sor.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    }
+  };
+  sor.append(el('button', { class: 'gomb gomb-fo gomb-kicsi', onclick: () => dont('approve') }, 'Jóváhagyom'),
+    el('button', { class: 'gomb gomb-kicsi', onclick: () => dont('reject') }, 'Elvetem'));
+  const kinek = (d.cimzettek || []).join(', ');
+  return el('div', { class: 'draft kapu' },
+    el('div', { class: 'kapu-fej' }, el('b', {}, `🛡 ${d.muvelet_nev}${kinek ? ` → ${kinek}` : ''}`), allapotChip('rád vár', 'var')),
+    el('small', {}, [d.hatter ? 'háttérmunka javaslata' : 'Claus kérdezi', d.ido ? ` · ${relativ(d.ido)}` : ''].join('')),
+    el('div', { class: 'kapu-kerdes' }, d.kerdes || d.cim),
+    d.ok ? el('div', { class: 'halk kapu-ok' }, `Miért kérdez: ${d.ok}`) : null,
+    d.kivonat ? el('details', { class: 'kapu-reszlet' }, el('summary', {}, 'A pontos művelet'), el('code', {}, d.kivonat)) : null,
+    sor, hiba);
+}
+
+// „MIT TETTEM”: minden kifelé ható lépés — mit, kinek, mikor, és a Te szavad, amiért megtörtént („mert ezt mondtad”);
+// a kör ára. Árnyékban (a kapu még nem dönt) mellette: mit döntött volna. A bizonytalan lépést ellenőrizd.
+const UT_NEV = { osztaly: 'olvasás / tervezet', szabaly: 'a szabályod', igen: 'a „igen”-ed', biro: 'a szavad (a bíró szerint)',
+  biro_szabaly: 'a szabályod (a bíró szerint)', allando: 'az állandó utasításod', beallitas: 'a beállításod', kabin: 'a kabin gombja',
+  cimzett: 'a címzett nincs a szavadban', hatter: 'háttérmunka, nincs szabály', valtozott: 'eltér attól, amire igent mondtál',
+  biro_hiba: 'a bíró nem felelt', forras_hiba: 'a bíró forrása nem a Te szavad', nincs_szo: 'nincs mai szavad', kapu_hiba: 'a kapu hibája' };
+const DONTES_NEV = { fut: 'lefuttatta volna', kerdez: 'megkérdezett volna', elutasit: 'nem futtatta volna' };
+
+function penzSzoveg(t) {
+  const r = [];
+  if (t.kor_usd) r.push(`a kör ára $${Number(t.kor_usd).toFixed(3)}`);
+  if (t.biro_usd) r.push(`a bíróé $${Number(t.biro_usd).toFixed(4)}`);
+  return r.join(' · ');
+}
+
+function mitTettemSor(t) {
+  const allapot = t.allapot === 'bizonytalan' ? allapotChip('bizonytalan', 'hiba') : t.allapot === 'hiba'
+    ? allapotChip('nem sikerült', 'hiba') : t.allapot === 'fut' ? allapotChip('fut', 'fut') : allapotChip('megtörtént', 'kesz');
+  const kinek = (t.cimzettek || []).join(', ');
+  const nodes = [el('div', { class: 'mt-fej' }, el('b', {}, t.muvelet_nev || t.muvelet), kinek ? el('span', { class: 'mt-kinek' }, `→ ${kinek}`) : null,
+    el('span', { class: 'mt-ido', title: t.ido || '' }, relativ(t.ido)), allapot)];
+  if (t.idezet) nodes.push(el('div', { class: 'mt-idezet' }, el('span', { class: 'halk' }, 'Mert ezt mondtad: '), `„${t.idezet}”`));
+  else if (!t.arnyek) nodes.push(el('div', { class: 'halk' }, `Amiért: ${UT_NEV[t.ut] || t.ut || '?'}`));
+  if (t.arnyek) {
+    const mas = t.dontes !== 'fut';
+    // az indok mondja meg, miért; a bíró útjának neve csak a lefuttatottnál kell (mi fedte)
+    const miert = t.indok || (UT_NEV[t.ut] || t.ut || '');
+    nodes.push(el('div', { class: `mt-arnyek${mas ? ' mas' : ''}` },
+      el('b', {}, 'Árnyék — a kapu '), `${DONTES_NEV[t.dontes] || t.dontes}`, miert ? `: ${miert}` : ''));
+  }
+  if (t.allapot === 'bizonytalan') {
+    const hol = /^send_|email/.test(t.muvelet || '') ? ' (levélnél: az Elküldött mappa)' : '';
+    nodes.push(el('div', { class: 'mt-bizonytalan' }, `Megszakadt végrehajtás — nem tudom, megtörtént-e. Magamtól nem ismétlem: ellenőrizd${hol}.`,
+      t.hiba ? el('div', { class: 'halk' }, t.hiba) : null));
+  }
+  const penz = penzSzoveg(t);
+  if (penz) nodes.push(el('div', { class: 'halk mt-penz' }, penz));
+  return el('article', { class: `mt-sor${t.allapot === 'bizonytalan' ? ' bizonytalan' : ''}` }, nodes);
+}
+
+function mitTettemRajzol(m) {
+  const fej = el('div', { class: 'mt-bevezeto' },
+    m.mod === 'arnyek' ? [el('b', {}, 'A bizalmi kapu árnyékban fut. '), 'Minden úgy történt, mint eddig; mellette látod, mit döntött volna. ',
+      m.arnyek_kerdezett ? el('span', { class: 'mt-szam' }, `${m.arnyek_kerdezett} lépésnél kérdezett volna.`) : 'Eddig mindent lefuttatott volna.']
+      : m.mod === 'el' ? [el('b', {}, 'A bizalmi kapu éles. '), 'Kifelé csak az ment, amit a szavad, a szabályod vagy az állandó utasításod fedett.']
+        : [el('b', {}, 'A bizalmi kapu ki van kapcsolva. '), 'Ítélet nincs; a lépések a régi úton futnak.'],
+    el('div', { class: 'halk' }, `Az utolsó ${m.nap} nap · a bíró: ${m.biro_modell}${m.bizonytalan ? ` · ${m.bizonytalan} bizonytalan lépés` : ''}`));
+  const sorok = (m.tetelek || []).map(mitTettemSor);
+  S.ref.atirat.replaceChildren(el('div', { class: 'mt-lap' }, fej,
+    sorok.length ? sorok : el('div', { class: 'atirat-ures' }, el('b', {}, 'Még nincs kifelé ható lépés a naplóban.'),
+      'Ami ide kerül: levél, fájlküldés, naptárbejegyzés, poszt, belépés — és mindegyik mellett a szavad.')));
 }
 
 function esemenySor(e) {
@@ -1829,7 +1940,7 @@ async function indit() {
   if (S.adat.most) S.eltolas = ms(S.adat.most) - Date.now();
   S.utolsoId = S.adat.utolso_id;
   const mentett = olvas('kabin.nezet', null);
-  if (mentett && (mentett.tipus === 'postalada' || (mentett.tipus === 'ugynok' && (UGYNOK[mentett.id] || feladatUgynok(mentett.id))) || mentett.tipus === 'vita')) S.nezet = mentett;
+  if (mentett && (mentett.tipus === 'postalada' || mentett.tipus === 'mittettem' || (mentett.tipus === 'ugynok' && (UGYNOK[mentett.id] || feladatUgynok(mentett.id))) || mentett.tipus === 'vita')) S.nezet = mentett;
   kabinEpit();
   balRajzol(); fejlecRajzol(); munkapadRajzol();
   S.ref.atirat.replaceChildren(el('div', { class: 'atirat-ures' }, 'Betöltés…'));

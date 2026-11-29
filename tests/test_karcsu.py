@@ -446,7 +446,11 @@ def test_a_feldwebel_kore_a_nagy_eredmenyt_kivonatolja(kor, monkeypatch):
     monkeypatch.setattr(llm_kapu, "chat", olvaso)
     _run(responder.respond("szia", "42"))
     m = [x for x in hivasok[1]["messages"] if x.get("tool_call_id") == "t1"][0]
-    assert m["content"].startswith("[KIVONAT") and m["content"].endswith("LÉNYEG")
+    # 11-29 (bizalom.py): a kívülről jött eredmény (itt: weboldal) adatblokkban megy — benne a kivonat
+    import bizalom
+    belso = bizalom.adatblokk_belseje(m["content"])
+    assert m["content"].startswith('<kulso_adat forras="web_fetch">') and belso is not None
+    assert belso.startswith("[KIVONAT") and belso.endswith("LÉNYEG")
 
 
 def test_az_ugynok_hurka_is_kivonatol_es_a_szamlabol_fizet(monkeypatch):
@@ -483,5 +487,7 @@ def test_az_ugynok_hurka_is_kivonatol_es_a_szamlabol_fizet(monkeypatch):
     assert [t["function"]["name"] for t in kuldott[0]["tools"]] == ["web_fetch", kivonat.LAPOZ_NEV]
     assert kuldott[0]["tools"] == kuldott[1]["tools"]
     eredmeny = [m for m in kuldott[1]["messages"] if m.get("role") == "tool"][0]["content"]
+    import bizalom                                   # 11-29: a weboldal eredménye adatblokkban, benne a kivonat
+    eredmeny = bizalom.adatblokk_belseje(eredmeny)
     assert eredmeny.startswith("[KIVONAT") and eredmeny.endswith("KIVONAT-SZÖVEG")
     assert szamla.usd == pytest.approx(0.0205) and szamla.hivasok == 3       # két modellhívás + az olvasó

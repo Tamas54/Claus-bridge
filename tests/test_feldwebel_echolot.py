@@ -291,7 +291,7 @@ def test_MINDEN_econ_tool_a_statdatan_at_megy():
     """
     import inspect
     from feldwebel import responder
-    src = inspect.getsource(responder._execute_tool)
+    src = inspect.getsource(responder._execute_tool_nyers)  # 11-29: a kapu mögötti törzs
 
     i_elagazas = src.index("_econ_via_statdata")
     for tool in ("mnb_rates", "market_quote", "fred_data", "policy_rates", "econ_calendar"):
@@ -311,7 +311,7 @@ def test_a_tartalek_ut_KIMONDJA_hogy_keshet():
     """
     import inspect
     from feldwebel import responder
-    src = inspect.getsource(responder._execute_tool)
+    src = inspect.getsource(responder._execute_tool_nyers)  # 11-29: a kapu mögötti törzs
     assert "TARTALEK ut" in src, "a visszaeses nem naplozott"
     blokk = src.split('if name == "policy_rates":', 1)[1].split("if name ==", 1)[0]
     assert "KESHET" in blokk, "a tartalek valasz nem jeloli meg a teteleket"

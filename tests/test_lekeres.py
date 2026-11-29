@@ -266,7 +266,8 @@ def test_masodik_letoltes_nem_ir_ujra_tartalmat_kerdesre_uj_kivonat():
                               eszkozok, purpose="ugynok/1/futas", szamla=N.Szamla(keret=1.0), chat=chat,
                               vegrehajto=vegrehajto, max_kor=6, tar=tar))
     assert szoveg == "KÉSZ" and letoltes == [("web_fetch", url)]                 # EGYSZER töltött le
-    eredm = [m["content"] for m in kuldott[-1]["messages"] if m.get("role") == "tool"]
+    # 11-29 (bizalom.py): a weboldal adatblokkban megy a modellhez — benne a kivonat
+    eredm = [__import__("bizalom").adatblokk_belseje(m["content"]) for m in kuldott[-1]["messages"] if m.get("role") == "tool"]
     assert eredm[0].startswith("[KIVONAT") and "1931-ben" in eredm[0]
     assert eredm[1].startswith("[MÁR OLVASTAD") and "Pótor József 1931-ben született Kolozsváron." in eredm[1]
     assert len(eredm[1]) < 600 and "Életrajz. Életrajz." not in eredm[1]       # nincs újra tartalom

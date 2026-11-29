@@ -444,6 +444,16 @@ def register_tools(app, deps):
         # jóvá — csak a Kommandant kabin-gombja vagy a kifejezett „posztold ki a tervezetet: …” mondata posztolhat.
         # Elvetni (függőből) lehet: az a biztonságos irány.
         # A HOG (2026-11-23, hog.py) ugyanígy: a jóváhagyása ÁLLANDÓ nyilvános oldalt és tweetet tesz ki.
+        # --- BIZALMI KAPU (2026-11-29, bizalom.py): a kapu-javaslat (kind='kapu') kifelé ható lépés pontos
+        # argumentumokkal — csak a Kommandant hagyhatja jóvá (a kabin gombja vagy az egyszavas igene), egy MCP-kliens
+        # nem. Elvetni lehet.
+        if row["kind"] == "kapu":
+            if dec == "approve" or row["status"] != "pending":
+                conn.close()
+                return json.dumps(
+                    {"error": "A bizalmi kapu javaslatát ez az eszköz nem hagyja jóvá: a Kommandant a kabin munkapadján "
+                              "(Jóváhagyom) vagy egy szóval („igen”) dönt róla.",
+                     "draft_id": draft_id, "status": row["status"]}, ensure_ascii=False)
         if row["kind"] in ("tweet", "hog"):
             if dec == "approve" or row["status"] != "pending":
                 conn.close()

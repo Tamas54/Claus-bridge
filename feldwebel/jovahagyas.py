@@ -243,6 +243,60 @@ async def beir(create_func, adat: dict) -> dict:
         return {"error": f"{type(e).__name__}: {str(e)[:300]}"}
 
 
+def _igenyel(get_db, draft_id: int) -> bool:
+    """ÉLESÍTETT bizalmi kapunál (bizalom.elesitve): a beírás előtt IGÉNYLÉS egy feltételes UPDATE-tel (pending →
+    approved) — a dupla „igen” (két gyors üzenet) így sem ír kétszer. Árnyékban a régi út változatlan."""
+    conn = get_db()
+    try:
+        cur = conn.execute("UPDATE action_drafts SET status = 'approved', decided_at = ? WHERE id = ? "
+                           "AND status = 'pending'", (_most(), draft_id))
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+async def dontes_sorok(ctx, dontes: str, javaslatok: list[dict], *, szoveg: str = "", forras: str = "") -> list[str]:
+    """Az igen / nem végrehajtása a függő naptárjavaslatokon → a válasz sorai (a hívó küldi el). A bizalmi kapu
+    (bizalom.py) „Mit tettem” naplójába a lefutott beírás a Kommandant szavával kerül."""
+    import bizalom
+    sorok = []
+    if dontes == "nem":
+        for j in javaslatok:
+            _lezar(ctx.get_db, j["id"], "rejected")
+        sorok.append("🚫 Rendben, nem írom be a naptárba: " + "; ".join(j["adat"]["summary"] for j in javaslatok))
+        return sorok
+    create = (ctx.capture_state or {}).get("_create_calendar_func")
+    for j in javaslatok:
+        if bizalom.elesitve() and not _igenyel(ctx.get_db, j["id"]):
+            continue                      # egy másik „igen” már beírja — kétszer nem
+        res = await beir(create, j["adat"])
+        if res.get("status") == "created":
+            _lezar(ctx.get_db, j["id"], "created")
+            bizalom.naplo_igen("create_calendar_event", j["adat"], forras=forras or "uzenet:?", idezet=szoveg)
+            sorok.append(f"📅 Beírtam a naptárba: {javaslat_szoveg(j['adat'])}"
+                         + (f"\n{res['link']}" if res.get("link") else ""))
+        else:
+            # a döntés megvan, az írás bukott: 'approved' marad (a webes felületen újra próbálható)
+            _lezar(ctx.get_db, j["id"], "approved")
+            sorok.append(f"❌ Nem sikerült beírni ({j['adat']['summary']}): "
+                         f"{str(res.get('error') or res)[:300]}")
+    return sorok
+
+
+def _utolso_uzenet_id(get_db, chat_id) -> str:
+    try:
+        conn = get_db()
+        try:
+            r = conn.execute("SELECT id FROM telegram_history WHERE chat_id = ? AND role = 'user' "
+                             "ORDER BY timestamp DESC, id DESC LIMIT 1", (str(chat_id),)).fetchone()
+        finally:
+            conn.close()
+        return f"uzenet:tg:{r['id']}" if r else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 async def kezel(ctx, szoveg: str, chat_id) -> str | None:
     """A Kommandant egyszavas válasza a legutóbbi naptárjavaslatra — LLM nélkül. → a válasz szövege (már elküldve
     és az előzménybe írva), vagy None, ha az üzenet nem ilyen (a rendes Feldwebel-kör megy)."""
@@ -256,24 +310,7 @@ async def kezel(ctx, szoveg: str, chat_id) -> str | None:
     from cimzett import fejlec
     from feldwebel.history import add_message
     add_message(chat_id, "user", szoveg)
-    sorok = []
-    if dontes == "nem":
-        for j in javaslatok:
-            _lezar(ctx.get_db, j["id"], "rejected")
-        sorok.append("🚫 Rendben, nem írom be a naptárba: " + "; ".join(j["adat"]["summary"] for j in javaslatok))
-    else:
-        create = (ctx.capture_state or {}).get("_create_calendar_func")
-        for j in javaslatok:
-            res = await beir(create, j["adat"])
-            if res.get("status") == "created":
-                _lezar(ctx.get_db, j["id"], "created")
-                sorok.append(f"📅 Beírtam a naptárba: {javaslat_szoveg(j['adat'])}"
-                             + (f"\n{res['link']}" if res.get("link") else ""))
-            else:
-                # a döntés megvan, az írás bukott: 'approved' marad (a webes felületen újra próbálható)
-                _lezar(ctx.get_db, j["id"], "approved")
-                sorok.append(f"❌ Nem sikerült beírni ({j['adat']['summary']}): "
-                             f"{str(res.get('error') or res)[:300]}")
+    sorok = await dontes_sorok(ctx, dontes, javaslatok, szoveg=szoveg, forras=_utolso_uzenet_id(ctx.get_db, chat_id))
     uzenet = "\n\n".join(sorok)
     await ctx.telegram_push(f"{fejlec('feldwebel')}\n\n{html_escape(uzenet)}")
     add_message(chat_id, "assistant", uzenet, "feldwebel")

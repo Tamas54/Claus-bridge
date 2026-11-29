@@ -70,6 +70,7 @@ from urllib.parse import parse_qs, urlsplit
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
+import bizalom
 import faber_relay
 import feladat_ugynok
 import kimenet as kimenet_mod
@@ -903,6 +904,9 @@ def _draftok(conn) -> list[dict]:
             szoveg = str(p.get("szoveg") or r["title"])
             d.update(szoveg=szoveg, karakter=twitter_poszt.hossz(szoveg), max=twitter_poszt.MAX_HOSSZ,
                      hiba=str(p.get("utolso_hiba") or "") or None, reszlet="")
+        elif r["kind"] == bizalom.KIND:
+            # BIZALMI KAPU (2026-11-29): a pontos művelet, a címzett, a kérdés és a kapu oka — erre mondja az igent
+            d.update(bizalom.kartya(p), reszlet="")
         elif r["kind"] == hog.KIND:
             # OPERATION HOG (2026-11-23): az oldal címe, a kártya-főcím, az elemzés és a tényvonalak (összecsukva), a
             # tweet-szöveg karakterszámmal és a mód (válasz / idézet / saját poszt); ha az oldal már kint van, az is
@@ -927,6 +931,28 @@ async def api_draft_dont(request: Request):
     if isinstance(eredmeny, dict) and eredmeny.get("error"):
         return JSONResponse({"hiba": eredmeny["error"], "eredmeny": eredmeny}, status_code=409)
     return JSONResponse({"ok": True, "eredmeny": eredmeny})
+
+
+# ══ 8/B. „MIT TETTEM” (2026-11-29, bizalom.py) ══════════════════════════════
+#
+# A bizalmi kapu naplója: minden lefutott, nem-olvasó lépés — művelet, címzett, idő, a Kommandant idézete („mert ezt
+# mondtad”), a kör ára. Árnyékban mellette: mit döntött volna a kapu. A bizonytalan (megszakadt) lépés kiemelve: a
+# Bridge nem ismétli, a Kommandant ellenőrzi. Csak olvas; a nyom a Postgresben (szálon), a sorok a közös get_db-n.
+MIT_TETTEM_IDOKORLAT_S = 8.0
+
+
+@_vedett
+async def api_mit_tettem(request: Request):
+    try:
+        nap = max(1, min(60, int(request.query_params.get("nap") or 14)))
+    except ValueError:
+        nap = 14
+    try:
+        adat = await asyncio.wait_for(asyncio.to_thread(bizalom.mit_tettem, get_db=_DEPS["get_db"], nap=nap),
+                                      MIT_TETTEM_IDOKORLAT_S)
+    except asyncio.TimeoutError:
+        return JSONResponse({"hiba": f"a napló {MIT_TETTEM_IDOKORLAT_S:.0f} mp alatt nem jött meg"}, status_code=504)
+    return JSONResponse(adat)
 
 
 # ══ 9. ÁLLAPOT (bal sáv + munkapad) ══════════════════════════════════════
@@ -1361,6 +1387,8 @@ async def api_allapot(request: Request):
         "kozos_feladatok": kozos,
         "llm_kapu": _DEPS["llm_allapot"]() if _DEPS.get("llm_allapot") else None,
         "tanulo": tanulo,
+        "bizalom": {"mod": bizalom.mod(), "mod_nev": bizalom.MOD_NEV[bizalom.mod()],
+                    "bizonytalan": bizalom.bizonytalan_szam(_DEPS["get_db"])},
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1608,6 +1636,7 @@ API_UTAK = [
     ("/api/ui/nyom/jel", ["POST"], api_nyom_jel),
     ("/api/ui/faber/dont", ["POST"], api_faber_dont),
     ("/api/ui/draft/dont", ["POST"], api_draft_dont),
+    ("/api/ui/mittettem", ["GET"], api_mit_tettem),
     ("/api/ui/vita/{vita_id:int}", ["GET", "POST"], api_vita),
     ("/api/ui/vita/{vita_id:int}/muvelet", ["POST"], api_vita_muvelet),
     ("/api/ui/vita/uj", ["POST"], api_vita_uj),

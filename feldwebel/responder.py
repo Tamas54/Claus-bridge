@@ -21,6 +21,9 @@ import httpx
 from feldwebel import get_ctx
 from feldwebel.history import add_message, get_history, trim_history
 from feldwebel import jovahagyas as _jovahagyas
+# BIZALMI KAPU (2026-11-29, bizalom.py): minden nem-olvasó eszköz a kapun át (`_execute_tool`); árnyékban ítél és
+# naplóz, de nem állít meg semmit. A kívülről jött eszköz-eredmény egységes adatblokkban megy a modellhez.
+import bizalom as _bizalom
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -292,6 +295,8 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "days_ahead": {"type": "integer", "description": "Hány napra előre (max 30)", "default": 7},
         }}}},
+    # ── Bizalmi kapu (2026-11-29, bizalom.py): a Kommandant szóban adott szabályai és állandó utasításai ──
+    _bizalom.SZABALY_DEF,
 ]
 
 # Tools that need confirmation before execution
@@ -519,6 +524,14 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
         _store_bridge_reply(ctx, text, _tw, agent_id, eszkozok=["tweet"])
         return _tw
 
+    # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
+    # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
+    _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))
+    if _kp is not None:
+        _nyom_eszkoz("bizalmi_kapu", _kp)
+        _store_bridge_reply(ctx, text, _kp, agent_id, eszkozok=["bizalmi_kapu"])
+        return _kp
+
     # MEGERŐSÍTÉS (2026-11-22): a legutóbbi naptárjavaslatra egy szó elég („igen”, „mehet” / „nem”) — LLM nélkül,
     # a kód dönt (feldwebel/jovahagyas.py). Ami nem ilyen, az a rendes kör.
     _jv = await _jovahagyas.kezel(ctx, text, chat_id)
@@ -689,7 +702,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
 
             eredmenyek = await asyncio.gather(*(_egy(n, a) for _, n, a in hivasok))
             for (tc_id, fn_name, _), (result, hivatkozas, teljes) in zip(hivasok, eredmenyek):
-                tool_msg = {"role": "tool", "tool_call_id": tc_id, "content": result}
+                tool_msg = {"role": "tool", "tool_call_id": tc_id, "content": result
+                            if fn_name == eszkoz_ut.BETOLTO_NEV else _bizalom.eszkoz_eredmeny(fn_name, result)}
                 if fn_name == eszkoz_ut.BETOLTO_NEV:
                     tool_msg["tool_reference"] = hivatkozas
                 elif fn_name != _kivonat.LAPOZ_NEV:
@@ -732,6 +746,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek") -> str:
                     if futar_kliens.tudasbazis_tartalom(fn_name, result):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
+                if fn_name != eszkoz_ut.BETOLTO_NEV:
+                    result = _bizalom.eszkoz_eredmeny(fn_name, result)
                 messages.append({"role": "assistant", "content": f"(Tool végrehajtva: {fn_name})"})
                 messages.append({"role": "user", "content": f"Tool eredmény ({fn_name}):\n{result}\n\nFoglald össze az eredményt a Kommandantnak."})
                 continue
@@ -1123,9 +1139,35 @@ async def _kulso_eszkozok() -> list:
         return []
 
 
+def _kapu_vegrehajto(ctx, chat_id, text: str = ""):
+    """A jóváhagyott kapu-javaslat végrehajtója: a PONTOS tárolt művelet a kapu nélküli úton (a döntés már megvolt)."""
+    async def _v(muvelet: str, args: dict) -> str:
+        return await _execute_tool_nyers(muvelet, args or {}, ctx, kor={"chat_id": chat_id, "text": text})
+    return _v
+
+
 async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, modell: str = "",
                         vedett: bool = False) -> str:
-    """Execute a tool and return the result as string.
+    """BIZALMI KAPU (2026-11-29, bizalom.py): minden eszközhívás EGY kapun át, mielőtt lefut. Olvasás és tervezet
+    azonnal fut; minden más a Kommandant szaván, szabályain, állandó utasításain múlik. `BIZALOM_MOD`: ki | arnyek
+    (alap: ítél és a nyomba naplóz, de a régi út VÁLTOZATLANUL fut) | el (dönt: fut / javaslat / elutasít).
+    `kor` nélkül (a feladat-ügynök és a Nachtschicht hívja, csak olvasó eszközre) háttérkör."""
+    a = args if isinstance(args, dict) else {}
+    chat_id = (kor or {}).get("chat_id")
+
+    async def _fut():
+        return await _execute_tool_nyers(name, a, ctx, kor, modell=modell, vedett=vedett)
+
+    get_db = getattr(ctx, "get_db", None)
+
+    def _kor():
+        return _bizalom.kor_feldwebel(get_db, chat_id) if kor and get_db else _bizalom.hatter_kor("feldwebel")
+    return await _bizalom.kapu(name, a, _kor, _fut, get_db=get_db)
+
+
+async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = None, *, modell: str = "",
+                              vedett: bool = False) -> str:
+    """Execute a tool and return the result as string — a bizalmi kapu MÖGÖTT (`_execute_tool`).
 
     `kor`: a beszélgetési kör adatai (chat_id, a Kommandant üzenete) — a naptár-jóváhagyás ehhez köti a javaslatot.
     `modell`: az eszközt hívó kör valódi modellje (a `tudasbazis` csak `claude-*`-nak fut). `vedett`: a kör
@@ -1137,6 +1179,10 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
 
     if vedett and futar_kliens.sf_fele(name, args):
         return json.dumps({"error": futar_kliens.SF_FELE_HIBA}, ensure_ascii=False)
+    if name == _bizalom.SZABALY_ESZKOZ:
+        # a kapu MÁR megítélte (minden módban: új képesség); itt csak a tárolás
+        bk = _bizalom.kor_feldwebel(ctx.get_db, (kor or {}).get("chat_id")) if kor else None
+        return _bizalom.szabaly_eszkoz(args or {}, bk)
     if name == "faber":
         return _faber_uzen(args or {}, ctx)
     if name == "ugynok":
@@ -1379,7 +1425,8 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
         # KÓDKAPU (2026-11-22): csak a Kommandant kifejezett igenje után ír. Ha ez a kör maga az igen (a modell előbb
         # szövegben kérdezett a naptárról), most ír; különben a hívás javaslat, és a Kommandant „mehet”-je dönt.
         chat_id = (kor or {}).get("chat_id")
-        if not (kor and _jovahagyas.azonnal_irhat(ctx.get_db, chat_id, kor.get("text") or "")):
+
+        async def _javasol(_itelet=None):
             try:
                 draft_id = _jovahagyas.javasol(ctx.get_db, chat_id, adat)
             except Exception as e:  # noqa: BLE001
@@ -1390,8 +1437,17 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
                 "teendo": ("MÉG NINCS a naptárban. Mondd el a Kommandantnak pontosan ezt a javaslatot, és kérdezd "
                            "meg: „Beírjam a naptárba? (igen / mehet)”. Egy szava elég; addig ne írd, hogy beírtad."),
             }, ensure_ascii=False)
-        res = await _jovahagyas.beir(ctx.capture_state.get("_create_calendar_func"), adat)
-        return json.dumps(res, ensure_ascii=False)
+        if not (kor and _jovahagyas.azonnal_irhat(ctx.get_db, chat_id, kor.get("text") or "")):
+            return await _javasol()
+
+        async def _ir():
+            return json.dumps(await _jovahagyas.beir(ctx.capture_state.get("_create_calendar_func"), adat),
+                              ensure_ascii=False)
+        # a kör maga az igen: a tényleges írás a bizalmi kapun át — árnyékban a régi út (ír) + az ítélet a nyomba;
+        # élesen a kapu dönt, és ha kérdezne, a régi javaslat-út jön (a Kommandant következő igenje írja be)
+        return await _bizalom.kapu("create_calendar_event", adat,
+                                   lambda: _bizalom.kor_feldwebel(ctx.get_db, chat_id), _ir, get_db=ctx.get_db,
+                                   ha_kerdez=_javasol)
 
     if name == "tweet_tervezet":
         # KÓDKAPU (2026-11-23): csak TERVEZET az action_drafts-ban — posztolni a Feldwebel nem tud; a Kommandant a kabin

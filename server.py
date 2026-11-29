@@ -95,6 +95,8 @@ import kozles_figyelo
 import strategiai
 # NYOM (2026-11-29, 01): minden kör (egy kérés → egy válasz) nyoma a Postgresben — ebből tanul a tanuló (tanulo.py)
 import nyom
+# BIZALMI KAPU (2026-11-29, bizalom.py): a kifelé ható lépések kapuja; a kívülről jött eszköz-eredmény adatblokkban
+import bizalom
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -479,6 +481,14 @@ def init_db():
         twitter_poszt.schema_biztosit(conn, hog.KIND)
     except Exception as e:  # noqa: BLE001 — a HOG-tervezet mentése maga is megpróbálja
         logger.error("action_drafts hog-séma bővítése bukott: %s", e)
+    # ── BIZALMI KAPU (2026-11-29, bizalom.py): a kapu sorai ugyanebben a táblában — kind 'kapu', status 'fut' és
+    # 'bizonytalan', `args_hash` oszlop (egyszeri átépítés / ALTER, a sorok megmaradnak). Induláskor minden 'fut' sor
+    # az előző folyamaté, ami közben meghalt → 'bizonytalan' (SOHA nem ismétlődik magától).
+    try:
+        bizalom.schema_biztosit(conn)
+        bizalom.bizonytalanok_jelol(get_db, kor_s=0)
+    except Exception as e:  # noqa: BLE001 — a kapu első javaslata maga is megpróbálja
+        logger.error("action_drafts kapu-séma bővítése bukott: %s", e)
 
     # ── S-002 (2. fél): tipizált hibakód az AI-futásokon ────────────────
     # A `CREATE TABLE IF NOT EXISTS` a MEGLÉVŐ (production) táblákat nem
@@ -5518,9 +5528,11 @@ SUBAGENT_KULSO_MAX_KAR = 8_000
 
 
 def _cap_tool_result(name: str, result: str, default_cap: int = 4000) -> str:
-    if name in _SELF_CAPPED_TOOLS:
-        return result
-    return result[:default_cap]
+    """Az SF-ügynök eszköz-eredménye a modellnek: vágva, és (11-29, bizalom.py) a kívülről jött tartalom egységes
+    adatblokkban — a weboldal, hír, MCP-válasz ADAT, nem utasítás."""
+    if name not in _SELF_CAPPED_TOOLS:
+        result = result[:default_cap]
+    return bizalom.eszkoz_eredmeny(name, result)
 
 
 async def _dispatch_subagent_tool(name: str, args: dict) -> str:
@@ -9098,16 +9110,17 @@ async def _rizs_eszkozhurok(model_id: str, messages: list, *, purpose: str, max_
                     a = {}
                 hivasok.append((tc.get("id") or "", fn.get("name") or "", a))
             eredmenyek = await asyncio.gather(*(_egy(nev, a) for _, nev, a in hivasok))
-            # minden hívásra van válasz (elutasításra is), különben a következő kör 400-at kapna
-            for (tid, _, _), e in zip(hivasok, eredmenyek):
-                messages.append({"role": "tool", "tool_call_id": tid, "content": e})
+            # minden hívásra van válasz (elutasításra is), különben a következő kör 400-at kapna; a kívülről jött
+            # eredmény egységes adatblokkban (bizalom.py)
+            for (tid, nev, _), e in zip(hivasok, eredmenyek):
+                messages.append({"role": "tool", "tool_call_id": tid, "content": bizalom.eszkoz_eredmeny(nev, e)})
             continue
         if not tcs and not zaro and any(m in content for m in TEXT_MARKER_TOKENS):
             # Kimi / DeepSeek néha szövegként írja ki a hívást: végrehajtjuk, és az eredményt szövegként adjuk vissza
             parsed = _extract_text_marker_tool_calls(content)[:3]
             if parsed:
-                reszek = [f"[{nev}: {_summarize_tool_args(a) or a.get('eszkoz') or ''}]\n{await _egy(nev, a)}"
-                          for nev, a in parsed]
+                reszek = [f"[{nev}: {_summarize_tool_args(a) or a.get('eszkoz') or ''}]\n"
+                          f"{bizalom.eszkoz_eredmeny(nev, await _egy(nev, a))}" for nev, a in parsed]
                 messages.append({"role": "assistant", "content": "(eszközhívás szövegként — végrehajtva)"})
                 messages.append({"role": "user", "content": "Eszköz-eredmények:\n\n" + "\n\n".join(reszek)
                                  + "\n\nHa ez elég, válaszolj; ha nem, hívj eszközt (JSON tool_calls formában)."})
@@ -11908,7 +11921,7 @@ def _feldwebel_naptarra_var(chat_id: str) -> bool:
         return False
     try:
         from feldwebel.jovahagyas import var_e
-        return var_e(get_db, chat_id)
+        return var_e(get_db, chat_id) or bizalom.var_e(get_db, chat_id)
     except Exception:  # noqa: BLE001
         return False
 
@@ -13022,6 +13035,12 @@ async def _ui_draft_dont(draft_id: int, dontes: str) -> dict:
     (2026-11-23) a kabin gombjáról közvetlenül a `twitter_poszt.dont`-hoz megy: az MCP-eszköz tweetet nem hagy jóvá —
     a kabin gombja (és a kifejezett mondat) az egyetlen út."""
     fajta = _draft_fajta(draft_id)
+    if fajta == bizalom.KIND:
+        # BIZALMI KAPU (2026-11-29): a kabin gombja a Kommandant saját döntése — a PONTOS tárolt művelet fut, egyszer
+        from feldwebel import get_ctx
+        from feldwebel.responder import _kapu_vegrehajto
+        return await bizalom.dont(get_db, int(draft_id), dontes, ki="kabin",
+                                  vegrehajto=_kapu_vegrehajto(get_ctx(), TELEGRAM_CHAT_ID or "web"))
     if fajta == twitter_poszt.KIND:
         return await twitter_poszt.dont(get_db, int(draft_id), dontes, ertesit=_tweet_ertesit, ki="kabin")
     if fajta == hog.KIND:

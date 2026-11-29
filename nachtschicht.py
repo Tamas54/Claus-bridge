@@ -70,6 +70,7 @@ from typing import Callable
 
 import nyom
 
+import bizalom
 logger = logging.getLogger("nachtschicht")
 
 FELADO = "nachtschicht"
@@ -786,8 +787,9 @@ async def _hurok(messages: list, tools: list, *, purpose: str, szamla: Szamla, c
                     return ism
                 return await tar.feldolgoz(n, a, await vegrehajto(n, a, modell), feladat=feladat)
             eredmenyek = await asyncio.gather(*(_egy(n, a) for _, n, a in reszek))
-            for (tid, _, _), e in zip(reszek, eredmenyek):
-                messages.append({"role": "tool", "tool_call_id": tid, "content": e})
+            # 11-29 (bizalom.py): a kívülről jött eredmény (levél, naptár, web, MCP) egységes adatblokkban
+            for (tid, n, _), e in zip(reszek, eredmenyek):
+                messages.append({"role": "tool", "tool_call_id": tid, "content": bizalom.eszkoz_eredmeny(n, e)})
             continue
         return str(msg.get("content") or ""), modell
     return "", modell
@@ -899,7 +901,11 @@ def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
                       f"dolgozz a meglévő eredményekből, és fejezd be a tételt")
             return _jelent(nev, args, e, elutasitas=True)
         termes.eszkozok.append(nev)
-        return _jelent(nev, args, await _fut(nev, args, modell))
+        # 11-29: a BIZALMI KAPU a második öv (az engedélylista az első): háttérkör, kérdezés nélkül — ami kifelé hatna,
+        # az legfeljebb javaslat. A Nachtschicht minden engedett eszköze olvas vagy tervez, így ma minden fut.
+        e = await bizalom.kapu(nev, args, lambda: bizalom.hatter_kor("nachtschicht"),
+                               lambda: _fut(nev, args, modell))
+        return _jelent(nev, args, e)
 
     async def _fut(nev: str, args: dict, modell: str) -> str:
         try:

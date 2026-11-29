@@ -241,7 +241,7 @@ def test_a_ket_felulet_UGYANAZT_a_motort_hasznalja():
     UPDATE-et a Telegram-agba, ez a teszt megfogja."""
     import inspect
     from feldwebel import responder
-    src = inspect.getsource(responder._execute_tool)
+    src = inspect.getsource(responder._execute_tool_nyers)  # 11-29: a kapu mögötti törzs
     blokk = src.split('if name == "schedule_recipe":', 1)[1].split("if name ==", 1)[0]
     assert "apply_schedule" in blokk, \
         "a Telegram-ag nem a kozos menetrend-motort hasznalja"

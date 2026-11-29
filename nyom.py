@@ -436,6 +436,10 @@ class MemNyomtar:
         ki = [s for s in self._sorok if (tol is None or s.kezdet >= tol) and s.cel.startswith(cel_elotag)]
         return sorted(ki, key=lambda s: s.kezdet)[-limit:]
 
+    def listaz_jellel(self, jel: str, *, tol: float | None = None, limit: int = 5_000) -> list[Nyom]:
+        """A körök, amelyek nyomán ott a `jel` (pl. a bizalmi kapu ítéletei — bizalom.mit_tettem)."""
+        return [s for s in self.listaz(tol=tol, limit=10_000) if jel in s.jelek][-limit:]
+
     def utolso(self, beszelgetes: str) -> Nyom | None:
         sajat = [s for s in self._sorok if s.beszelgetes == beszelgetes]
         return max(sajat, key=lambda s: s.kezdet) if sajat else None
@@ -559,6 +563,16 @@ class PgNyomtar:
                 "SELECT adat, visszajelzes FROM (SELECT * FROM nyom WHERE kezdet >= to_timestamp(%s) AND cel LIKE %s "
                 "ORDER BY kezdet DESC LIMIT %s) s ORDER BY kezdet",
                 [tol or 0, cel_elotag.replace("%", r"\%").replace("_", r"\_") + "%", limit]).fetchall()
+        return [self._nyom(r) for r in sorok]
+
+    def listaz_jellel(self, jel: str, *, tol: float | None = None, limit: int = 5_000) -> list[Nyom]:
+        """A körök, amelyek nyomán ott a `jel` — a szűrés az adatbázisban (jsonb `?`), nem a teljes nyomon."""
+        self._friss()
+        with pgtar.kapcsolat(self.dsn) as k:
+            pgtar.sema(k, "nyom", SEMA)
+            sorok = k.execute(
+                "SELECT adat, visszajelzes FROM (SELECT * FROM nyom WHERE kezdet >= to_timestamp(%s) AND "
+                "adat->'jelek' ? %s ORDER BY kezdet DESC LIMIT %s) s ORDER BY kezdet", [tol or 0, jel, limit]).fetchall()
         return [self._nyom(r) for r in sorok]
 
     def utolso(self, beszelgetes: str) -> Nyom | None:

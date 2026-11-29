@@ -358,7 +358,9 @@ def test_a_hurokban_is_elutasitva_a_tiltott_es_minden_hivasra_van_valasz(kulso, 
     assert err is None and szoveg and kulso == []
     eszkoz_valaszok = [m for m in sf[1][1]["messages"] if m.get("role") == "tool"]
     assert [m["tool_call_id"] for m in eszkoz_valaszok] == ["call_0", "call_1", "call_2"]
-    assert all(json.loads(m["content"])["error"] == "tool_not_allowed" for m in eszkoz_valaszok)
+    # 11-29 (bizalom.py): az eszköz-eredmény adatblokkban — benne a JSON
+    assert all(json.loads(__import__("bizalom").adatblokk_belseje(m["content"]))["error"] == "tool_not_allowed"
+               for m in eszkoz_valaszok)
 
 
 def test_szoveges_jelolos_hivas_is_vegrehajtva(kulso, web, monkeypatch):
@@ -436,9 +438,11 @@ def test_nagy_eredmeny_kivonatolva_es_lapozhato(kulso, monkeypatch):
         {"content": "", "tool_calls": [_hivas("lexonomics", {"eszkoz": "search", "parameterek": {"q": "Ptk"}})]},
         {"content": "", "tool_calls": [_hivas(kivonat.LAPOZ_NEV, {"azon": "e1", "resz": 2}, 1)]}])
     asyncio.run(server._rizs_eszkozhurok("m", [{"role": "user", "content": "Ptk"}], purpose="telegram/chat/kimi"))
-    elso_eredmeny = next(m for m in sf[1][1]["messages"] if m.get("role") == "tool")["content"]
+    elso_eredmeny = __import__("bizalom").adatblokk_belseje(
+        next(m for m in sf[1][1]["messages"] if m.get("role") == "tool")["content"])
     assert elso_eredmeny.startswith("[KIVONAT") and "KIVONAT: Ptk. 6:1" in elso_eredmeny and len(elso_eredmeny) < 1000
-    lapozott = [m for m in sf[2][1]["messages"] if m.get("role") == "tool"][-1]["content"]
+    lapozott = __import__("bizalom").adatblokk_belseje(
+        [m for m in sf[2][1]["messages"] if m.get("role") == "tool"][-1]["content"])
     assert lapozott.startswith("[e1 — 2. rész")
 
 

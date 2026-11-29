@@ -355,7 +355,8 @@ def test_sf_tartalekra_esett_kor_nem_futtatja_a_tudasbazist(feldwebel):
                    _szoveg("Most nem érem el.", "moonshotai/Kimi-K3")]
     _run(responder.respond("mikor döntöttünk?", "42"))
     eszkoz_valasz = _eszkoz_valaszok(hivasok["kapu"][1])[0]["content"]
-    assert json.loads(eszkoz_valasz)["error"].startswith(fk.CSAK_CLAUDE)
+    # 11-29 (bizalom.py): a kívülről jött eszköz eredménye adatblokkban megy a modellhez — benne a JSON
+    assert json.loads(__import__("bizalom").adatblokk_belseje(eszkoz_valasz))["error"].startswith(fk.CSAK_CLAUDE)
     assert _keresek(get_db) == [] and hivasok["claude"] == []
     assert _elozmeny(get_db)[-1]["agent_id"] == "deepseek"            # nincs mit jelölni
 
@@ -388,7 +389,7 @@ def test_jelolt_elozmenynel_a_kor_claude_es_nem_hiv_sf_ugynokot(feldwebel):
     _run(responder.respond("kérdezd meg erről Kimit", "42"))
     assert hivasok["kapu"] == []                           # a SiliconFlow-tartalékos kapu nem is látta
     eszkoz_valasz = _eszkoz_valaszok(hivasok["claude"][1])[0]["content"]
-    assert json.loads(eszkoz_valasz)["error"] == fk.SF_FELE_HIBA
+    assert json.loads(__import__("bizalom").adatblokk_belseje(eszkoz_valasz))["error"] == fk.SF_FELE_HIBA
 
 
 def test_claude_kor_hibaja_nem_esik_sf_tartalekra(feldwebel, monkeypatch):

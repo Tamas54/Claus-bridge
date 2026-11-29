@@ -1449,8 +1449,12 @@ async def strukturalt(system: str, szoveg: str, sema, *, szint: str = "olcso", m
         err = _hiba(e)
         logger.warning("llm_kapu[%s] strukturált hívás hiba: %s", purpose or "?", err["message"][:300])
         return None, err
-    _konyvel(msg.usage, cfg["modell"], szint, purpose, csonka=msg.stop_reason == "max_tokens",
-             valaszolo=str(getattr(msg, "model", "") or ""))
+    usd = _konyvel(msg.usage, cfg["modell"], szint, purpose, csonka=msg.stop_reason == "max_tokens",
+                   valaszolo=str(getattr(msg, "model", "") or ""))
+    # 11-29 (bizalom.py): a hívás a nyitott számlára is (a bizalmi kapu bírájának ára a „Mit tettem” lapra)
+    _u = msg.usage
+    szamla_ir(be=int(getattr(_u, "input_tokens", 0) or 0) + int(getattr(_u, "cache_read_input_tokens", 0) or 0),
+              ki=int(getattr(_u, "output_tokens", 0) or 0), usd=usd)
     if msg.stop_reason == "refusal":
         return None, {"code": "refusal", "message": "Anthropic refusal"}
     if msg.stop_reason == "max_tokens":
