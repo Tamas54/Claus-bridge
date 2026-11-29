@@ -12,3 +12,6 @@ vertical_plugins/pilot_results/
 
 # PYTHIA v3.1 (2026-07-20): a backteszt-bizonyítékbázis GITBEN ÉL
 # (pre-regisztráció: GT commit a futás ELŐTT) — a korábbi ignore törölve.
+
+# Az átvett kapcsolók helyi állapota (OAuth-tokenek): soha nem megy gitbe
+data/atvett/

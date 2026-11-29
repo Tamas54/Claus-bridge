@@ -1,0 +1,1 @@
+open-jarvis/OpenJarvis @ 29b14ed2929e02e4ccc9dd5c66dcb5e51eaf7d78 (2026-11-29), Apache-2.0. Valtozatlan: channels/, connectors/ (lasd atvett/__init__.py), core/events.py, core/registry.py, core/paths.py, tools/storage/_stubs.py, security/file_utils.py, security/ssrf.py. Sajat, vekony potlas: a tobbi __init__.py, core/config.py, tools/_stubs.py, security/__init__.py.
