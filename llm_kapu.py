@@ -313,8 +313,17 @@ NEVESITETT_KIVETEL = ("synth",)
 SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 
 
-def szemelyes(payload: dict) -> bool:
-    """A kérés üzenetei közt van-e a `SZEMELYES_JEL` (szöveg vagy tartalomrész). Sosem dob."""
+#: A Kommandant leveleivel dolgozó célok (e-mail-osztályozó, szál-összegző, válaszvázlat, feladat-kivonat): ezek
+#: rendesen is Claude-on mennek (LLM_ELSODLEGES=anthropic), de Anthropic-kiesésnél a tölcsér a SiliconFlow-ra esett
+#: volna vissza — a levéllel együtt. Jel nélkül is személyesek.
+SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract")
+
+
+def szemelyes(payload: dict, purpose: str = "") -> bool:
+    """Személyes-e a kérés: a célja a `SZEMELYES_CELOK` egyike, vagy az üzenetei közt van a `SZEMELYES_JEL` (szöveg
+    vagy tartalomrész). Sosem dob."""
+    if purpose and any(str(purpose).startswith(c) for c in SZEMELYES_CELOK):
+        return True
     try:
         for m in (payload or {}).get("messages") or []:
             c = m.get("content") if isinstance(m, dict) else None

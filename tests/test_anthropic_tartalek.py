@@ -110,7 +110,8 @@ def test_402_minden_kulcson_azonnal_anthropic_a_tartaleklanc_nelkul(k, monkeypat
     monkeypatch.setenv("LLM_ELSODLEGES", "siliconflow")
     payload = {"model": "moonshotai/Kimi-K3.1-Pro", "messages": [{"role": "user", "content": "x"}]}
     assert len(server._SF_FAILOVER[payload["model"]]) == 2          # a lánc létezik — és nem próbáljuk végig
-    d, e, notes = _run(server.sf_chat(payload, purpose="email_triage/besorolas"))
+    # (11-29: a cél nem levél — az `email_triage/…` azóta személyes, és SiliconFlow-ra sem megy: lásd lent)
+    d, e, notes = _run(server.sf_chat(payload, purpose="market_brief/economic"))
     assert e is None and d["choices"][0]["message"]["content"] == "Claude válasza." and d["provider"] == "anthropic"
     assert [h["kulcs"] for h in sf.hivasok] == ["Bearer sf-kulcs-1", "Bearer sf-kulcs-2"], \
         "402-nél csak a másik kulcs segíthet (másik fiók) — másik modell nem, ugyanaz a fiók fizetné"
@@ -318,7 +319,8 @@ def test_feldwebel_triage_bekotes_nelkul_is_a_kapun(k, kapu, monkeypatch):
     ctx = BridgeContext(siliconflow_api_key="sf-kulcs-1", siliconflow_models=server.SILICONFLOW_MODELS)
     r = _run(smart_categorize("fonok@ceg.hu", "Holnapig kell", "Kérlek nézd meg holnapig.", ctx))
     assert r["priority"] == "urgent" and r["modell"].startswith("claude-haiku"), "triage = olcsó szint, kimondva"
-    assert sf.hivasok, "a SiliconFlow volt az elsődleges"
+    # 11-29: a levél személyes adat — SiliconFlow-elsődleg mellett sem kapja meg (tests/test_szemelyes_csak_claude.py)
+    assert not sf.hivasok, "a levelet a SiliconFlow nem kaphatja meg"
 
 
 # ── 4. Egy plugin: draft_reply ───────────────────────────────────────────
@@ -333,11 +335,12 @@ def test_draft_reply_402_utan_az_anthropic_irja_kimondva_de_nem_a_levelbe(k, kap
     dr.register_tools(fake_app, _deps(get_db, gmail_service=svc))
     res = json.loads(_run(fake_app.tools["draft_reply"](thread_id="t1", caller="teszt")))
     assert res["draft_id"] == "d-1" and res["modell"] == "claude-sonnet-5-5", "levéltervezet = közép szint"
-    assert any("SILICONFLOW-KIESÉS" in n for n in res["kapu_jegyzet"])
+    # 11-29: a levél személyes adat — a SiliconFlow meg sem kapja, a váltás kimondva (nem néma)
+    assert not sf.hivasok and any("SZEMÉLYES ADAT" in n for n in res["kapu_jegyzet"])
     # a levél törzsébe NEM kerül technikai jegyzet — azt a Kommandant elküldheti
     raw = svc.users().drafts().create.call_args.kwargs["body"]["message"]["raw"]
     torzs = base64.urlsafe_b64decode(raw).decode("utf-8", "replace")
-    assert "KIESÉS" not in torzs and "RENDSZERJEGYZET" not in torzs
+    assert "KIESÉS" not in torzs and "RENDSZERJEGYZET" not in torzs and "SZEMÉLYES ADAT" not in torzs
     sor = get_db().execute("SELECT style_notes FROM draft_log").fetchone()
     assert "modell=claude-sonnet-5-5" in sor["style_notes"]
 

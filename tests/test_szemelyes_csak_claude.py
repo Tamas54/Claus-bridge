@@ -142,3 +142,21 @@ def test_a_gmail_is_friss_kapcsolaton_megy():
                 {"name": "Subject", "value": "Tárgy"}, {"name": "From", "value": "a@b"}]}})
     ki = _recipe_prefetch._fetch_gmail_unread(Gmail(), 5)
     assert ki == [{"from": "a@b", "subject": "Tárgy", "date": "", "snippet": "szia"}]
+
+
+def test_a_levelekkel_dolgozo_celok_anthropic_kiesesnel_sem_mennek_siliconflowra(sf, monkeypatch):
+    """Az e-mail-osztályozó, a szál-összegző, a válaszvázlat és a feladat-kivonat jel nélkül is személyes."""
+    for cel in ("email_triage/besorolas", "email_triage/hatareset", "levelterv/draft_reply",
+                "szal_osszegzes/thread_digest", "kinyeres/action_extract"):
+        _anthropic(monkeypatch, hiba={"code": "overloaded", "message": "529"})
+        data, err, notes = asyncio.run(server.sf_chat(_kerdes("Tárgy: szerződés"), purpose=cel))
+        assert data is None and err["code"] == "overloaded", cel
+    assert sf["kert"] == []
+
+
+def test_rendes_esetben_a_levelcel_claude_jegyzet_nelkul(sf, monkeypatch):
+    hivasok = _anthropic(monkeypatch, valasz=_valasz("fontos"))
+    monkeypatch.setattr(llm_kapu, "elsodleges", lambda: "anthropic")
+    data, err, notes = asyncio.run(server.sf_chat(_kerdes("Tárgy: szerződés"), purpose="email_triage/besorolas"))
+    assert err is None and len(hivasok) == 1 and sf["kert"] == []
+    assert not any("SZEMÉLYES ADAT" in n for n in notes)          # nem volt modellváltás: nincs zaj a jegyzetben

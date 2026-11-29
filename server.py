@@ -8548,14 +8548,15 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
     # A reggeli brief (`daily_briefing`) a Kommandant leveleit, naptárát és feladatait a `cron_model`-je szerint a
     # DeepSeeknek címezte — név szerinti ügynökként a SiliconFlow kapta volna (az utóbbi napokban csak a 402-es
     # megszakító vitte Claude-hoz). A jellel ellátott kérés CSAK az Anthropicé; kiesésnél hiba, nem SiliconFlow.
-    if llm_kapu.szemelyes(payload):
-        notes.append(f"SZEMÉLYES ADAT: a kérést nem a(z) `{model}` kapta, hanem Claude — kínai modell nem kap levelet, "
-                     f"naptárt, saját adatot (a Kommandant szabálya)")
+    if llm_kapu.szemelyes(payload, purpose):
+        _nev = llm_kapu.nevesitett_ugynok(purpose) if _sf_keys() else None
+        if _nev or sf_elso or csak_sf or llm_kapu.elsodleges() != "anthropic":      # valódi modellváltás: kimondva
+            notes.append(f"SZEMÉLYES ADAT: a kérést nem a(z) `{model}` kapta, hanem Claude — kínai modell nem kap "
+                         f"levelet, naptárt, saját adatot (a Kommandant szabálya)")
         if not llm_kapu.elerheto():
             return None, {"code": "szemelyes_adat", "provider": "anthropic",
                           "message": "személyes adat: csak Claude kaphatja, és most nincs Anthropic-kulcs — "
                                      "SiliconFlow-ra nem küldöm"}, notes
-        _nev = (llm_kapu.nevesitett_ugynok(purpose) or model) if model else None
         _a_data, _a_err = await _anthropic_helyett(payload, purpose, model, _nev, notes)
         if _a_err is not None:
             notes.append("az Anthropic nem válaszolt — személyes adat, ezért SiliconFlow-ra nem esik vissza")
