@@ -180,6 +180,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-30 (Opus-prompt 12/4): az Itthon — nyilvános hazai adat olvasása (HungaroMet, EU Oil Bulletin, BKK FUTÁR);
     # semmit nem ír, nem küld; helyet magától nem visz ki
     "itthon": "olvas",
+    # 11-30 (Opus-prompt 12/6): az Emberek — a kapcsolatok olvasása, és a Kommandant döntése egy egyezési kérdésről vagy
+    # ígéretről (a réteg saját rekordja; belső munkatermék). Üzenetet nem küld, naptárba nem ír
+    "emberek": "tervezet",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

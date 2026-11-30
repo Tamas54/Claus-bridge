@@ -71,6 +71,12 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      a dátum”, „Nem lejárat”. A naptár-javaslat bíbor: „Beírom a naptárba” (arany) a meglévő `draft_dont` úton
      (`action_draft_decide`), „Nem kell”. A jelvény a döntésre váró lejáratok száma. Link: `/app/?nezet=lejaratok`.
 
+  15. EMBEREK (2026-11-30, Opus-prompt 12/6, emberek.py): a bal sáv „Emberek” lapja — a személyek (azonosítók, utolsó
+     kapcsolat forrással és időponttal, következő találkozó, az azonos nevű KÜLÖN személy), a nyitott ígéretek mindkét
+     irányban (idézettel, forrással, határidővel), ki vár tőled választ, és a közelgő találkozók előzménye (az
+     előkészítő ügyei). Bíbor, ami döntésre vár: az egyezési kérdés („Ugyanaz” arany / „Külön személy”) és a nem biztos
+     ígéret („Igen, ígéret” arany / „Nem ígéret”). A jelvény ezek száma. Üzenetet nem küld. Link: `/app/?nezet=emberek`.
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1480,6 +1486,8 @@ async def api_allapot(request: Request):
         "elokeszites": await _gyorstar("elokeszites_jelzes", _elokeszites_jelzes_fv, {"var": 0, "nyitott": 0}),
         # 11-30 (Opus-prompt 12/2): a döntésre váró lejáratok — kérdés és függő naptár-javaslat (bíbor számláló)
         "lejaratok": await _gyorstar("lejaratok_jelzes", _lejaratok_jelzes_fv, {"var": 0, "db": 0}),
+        # 11-30 (Opus-prompt 12/6): a döntésre váró egyezési kérdés és nem biztos ígéret (bíbor számláló)
+        "emberek": await _gyorstar("emberek_jelzes", _emberek_jelzes_fv, {"var": 0, "db": 0}),
         # 11-30 (Opus-prompt 08/B): a feladat-főkönyv — a munkapad „Feladatok” blokkja (rád vár: bíbor)
         "fokonyv": await _gyorstar("fokonyv", _fokonyv_fv, {"feladatok": [], "var": 0, "dolgozik": 0}),
         # 11-30 (Opus-prompt 10): a Kassza — a munkapad kártyája az LLM-költés alatt (feltöltés / kézi egyenleg: bíbor)
@@ -1975,6 +1983,36 @@ async def api_lejaratok_dont(request: Request):
     return JSONResponse({**out, "lejarat_id": getattr(l, "id", None)})
 
 
+# ── EMBEREK (2026-11-30, Opus-prompt 12/6, emberek.py) ────────────────────────────────────────────────────────
+# A személyek, az ígéretek és az egyezési kérdések a Postgresben (ember, ember_azonosito, ember_igeret, ember_kerdes).
+# A döntés csak a réteg saját rekordját írja: üzenetet nem küld, naptárba nem ír.
+
+def _emberek_jelzes_fv():
+    import emberek
+    return emberek.kabin_jelzes()
+
+
+@_vedett
+async def api_emberek(request: Request):
+    import emberek
+    return JSONResponse(await asyncio.to_thread(emberek.kabin_allapot))
+
+
+@_vedett
+async def api_emberek_dont(request: Request):
+    """POST {fajta: kerdes|igeret, id, muvelet} — kerdes: ugyanaz | kulon; igeret: teljesitve | elvetve | igeret |
+    nyitott. Név alapján összevonás csak az „ugyanaz” kimondott döntésére."""
+    import emberek
+    b = await _torzs(request)
+    fajta = str(b.get("fajta") or "")
+    muv = str(b.get("muvelet") or "")
+    if fajta not in ("kerdes", "igeret"):
+        return JSONResponse({"hiba": "a fajta: kerdes | igeret"}, status_code=400)
+    out = await asyncio.to_thread(emberek.kabin_dont, fajta, b.get("id") or "", muv)
+    _GYORS.pop("emberek_jelzes", None)
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
 # ── FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B, feladat_fokonyv.py) ────────────────────────────────────────
 # A munkapad „Feladatok” blokkja ebből olvas; a „Válasz” a feladathoz megy (mint a Telegram-válasz), a „Leállít” egy
 # feladatot (vagy mindet) állít le — a már elindult kifelé ható lépés befejeződhet, új nem indul.
@@ -2168,6 +2206,8 @@ API_UTAK = [
     ("/api/ui/elokeszites/dont", ["POST"], api_elokeszites_dont),
     ("/api/ui/lejaratok", ["GET"], api_lejaratok),
     ("/api/ui/lejaratok/dont", ["POST"], api_lejaratok_dont),
+    ("/api/ui/emberek", ["GET"], api_emberek),
+    ("/api/ui/emberek/dont", ["POST"], api_emberek_dont),
     ("/api/ui/mcp", ["GET"], api_mcp),
     ("/api/ui/mcp/felvesz", ["POST"], api_mcp_felvesz),
     ("/api/ui/mcp/olvaso", ["POST"], api_mcp_olvaso),

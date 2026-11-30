@@ -485,6 +485,9 @@ tovább változatlanul; a „nem tudtam ellenőrizni” sor is a válasz része.
 #: 11-30 (Opus-prompt 12/4): az Itthon útmutatója — a részletek az eszköz leírásában (itthon.ITTHON_DEF)
 U_ITTHON = """ITTHON (`itthon`): a `valasz` mezőt add tovább VÁLTOZATLANUL. Indulásnál a megálló NEVE kell; címet, \
 irányítószámot ne küldj."""
+#: 11-30 (Opus-prompt 12/6): az Emberek útmutatója — a részletek az eszköz leírásában (emberek.EMBEREK_DEF)
+U_EMBEREK = """EMBEREK (`emberek`): az azonos nevűek KÜLÖN emberek: soha ne vond össze őket, kérdezz. Minden \
+állításnál a forrás és az időpont. Az „ismeretlen” nem „nincs”."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
@@ -508,6 +511,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 11-30 (Opus-prompt 12/4): az Itthon — időjárási veszély, benzinár, BKK, vonat, útinfo, patika; a szándékra a kód
     # tölti elő (`itthon.szandek`). Nyilvános adat: minden modell kaphatja (a hely legfeljebb „Budapest”).
     "itthon": {"leiras": "a magyar „itt és most” (Itthon)", "eszkozok": ("itthon",), "utmutato": U_ITTHON},
+    # 11-30 (Opus-prompt 12/6): az Emberek — mi van X-szel, mit ígértem, ki vár tőlem választ, előzmény egy találkozó
+    # előtt; a szándékra a kód tölti elő (`emberek.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "emberek": {"leiras": "a Kommandant emberei (Emberek)", "eszkozok": ("emberek",), "utmutato": U_EMBEREK},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

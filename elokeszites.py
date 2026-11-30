@@ -13,7 +13,10 @@ A MENET (`kor`; a cron percenként hívja a `cron_lepes`-t, egyszerre egy kör f
    * feladatok: a `tasks.updated_at` a kurzor óta (új határidős vagy lezárult feladat);
    * iratok (11-30, 12/2, `irattar.py`): új feltöltés, mellékletes levél, változott adatforrás-dokumentum — ezek NEM a
      szűrőhöz mennek, hanem az irattár saját sorába; a kör a lejáratukat olvassa ki (előbb kód, modell csak ha a kód
-     semmit nem talált), és naptár-javaslatot tesz belőlük (a Kommandant igenjére vár, magától nem ír be).
+     semmit nem talált), és naptár-javaslatot tesz belőlük (a Kommandant igenjére vár, magától nem ír be);
+   * emberek (11-30, 12/6, `emberek.py`): a beérkező és az elküldött levél, a lezajlott találkozó, a dokumentum
+     szerzője, a feladat levél-lépése — a személyréteg saját sorába mennek (nem a szűrőhöz); a kör a személyt, az utolsó
+     kapcsolatot és az ígéreteket rögzíti (előbb kód), és a közelgő találkozó előzményét ügyként teszi ide (kódból).
    Minden Google-hívás FRISS kapcsolaton megy (`_recipe_prefetch._vegrehajt`: a httplib2 halott socketet tart, és nem
    szálbiztos). Változatlan forrás → nincs tétel → NINCS modellhívás.
 2. KÓDSZŰRŐ: a Nachtschicht közös jelfelismerője (`nachtschicht.jelek(gyenge=True)`): a gépi levél határidő nélkül, a
@@ -108,10 +111,10 @@ FEJLEC = "🗂 <b>ELŐKÉSZÍTÉS</b>"
 KABIN_NEZET = "elokeszites"
 
 #: Forrásonként ennyi másodpercenként néz rá a jel (Gmail: egy getProfile; naptár: egy events.list; a többi egy SQL).
-GYAKORISAG_S = {"level": 300, "naptar": 900, "adat": 300, "feladat": 300, "irat": 900}
-FORRASOK = ("level", "naptar", "adat", "feladat", "irat")
+GYAKORISAG_S = {"level": 300, "naptar": 900, "adat": 300, "feladat": 300, "irat": 900, "ember": 900}
+FORRASOK = ("level", "naptar", "adat", "feladat", "irat", "ember")
 FORRAS_NEV = {"level": "Gmail", "naptar": "Naptár", "adat": "Saját adatforrások", "feladat": "Feladatok",
-              "irat": "Iratok (lejáratok)"}
+              "irat": "Iratok (lejáratok)", "ember": "Emberek (személyréteg)"}
 HIBA_VISSZALEPES_MAX_S = 3600
 KOTEG_MAX = 10            # egy szűrő- és megfigyelő-köteg legfeljebb ennyi tétel (a Nod mintája: 10 forrás)
 FUGGO_MAX = 200           # ennél több függő tétel fölött a legrégebbiek kiesnek (kimondva, a kabin állapotában)
@@ -693,6 +696,12 @@ class BridgeForras:
         import irattar
         return irattar.BridgeIratok(self.capture_state, self.get_db, self._vegre)
 
+    # ── emberek (12/6): a személyréteg forrása (levelezés, naptár, adattár, feladat-főkönyv), csak olvasás ──
+    @property
+    def emberek(self):
+        import emberek
+        return emberek.BridgeEmberek(self.capture_state, self.get_db, self._vegre)
+
 
 def esemeny_szotar(e: dict) -> dict:
     s, v = e.get("start", {}) or {}, e.get("end", {}) or {}
@@ -866,7 +875,18 @@ async def _irat_lep(forras, kv, most: datetime) -> list[dict]:
         raise NincsForras(str(e)) from None
 
 
-LEPESEK = {"level": _level_lep, "naptar": _naptar_lep, "adat": _adat_lep, "feladat": _feladat_lep, "irat": _irat_lep}
+async def _ember_lep(forras, kv, most: datetime) -> list[dict]:
+    """A személyréteg forrása (12/6): az új levelek, találkozók, dokumentumok, feladatok, modell nélkül
+    (`emberek.valtozas_lep`)."""
+    import emberek
+    try:
+        return await emberek.valtozas_lep(forras, kv, most, kurzor_kulcs=KV_KURZOR + "ember")
+    except emberek.NincsEmber as e:
+        raise NincsForras(str(e)) from None
+
+
+LEPESEK = {"level": _level_lep, "naptar": _naptar_lep, "adat": _adat_lep, "feladat": _feladat_lep, "irat": _irat_lep,
+           "ember": _ember_lep}
 
 
 async def valtozasok(forras, *, kv, tar, most: datetime, kenyszer: bool = False) -> dict:
@@ -899,6 +919,11 @@ async def valtozasok(forras, *, kv, tar, most: datetime, kenyszer: bool = False)
             # az irat az irattár saját sorába megy (lejárat-kinyerés), nem a szűrőhöz
             import irattar
             ki[nev] = await asyncio.to_thread(irattar.sorba, kv, tetelek)
+            continue
+        if nev == "ember":
+            # a személyréteg megfigyelése a saját sorába megy (személy, kapcsolat, ígéret), nem a szűrőhöz
+            import emberek
+            ki[nev] = await asyncio.to_thread(emberek.sorba, kv, tetelek)
             continue
         ujak += tetelek
         ki[nev] = 0
@@ -1546,6 +1571,14 @@ async def kor(*, forras, most: datetime | None = None, chat: Callable | None = N
     except Exception as e:  # noqa: BLE001
         logger.error("elokeszites: az irattár köre hibás: %s", e, exc_info=True)
         ossz["irattar"] = {"hiba": f"{type(e).__name__}: {str(e)[:200]}"}
+    # EMBEREK (12/6): a személyréteg sora (kód, és csak ha kell, Claude), aztán a közelgő találkozók előzménye ügyként
+    # (kódból) — az értesítés az előkészítő módja és a csendes órák szerint. Hibája a kört nem állítja meg.
+    import emberek
+    try:
+        ossz["emberek"] = await emberek.kor(forras, kv=kv, most=most, chat=chat, ertesit=ertesit, ugytar=tar)
+    except Exception as e:  # noqa: BLE001
+        logger.error("elokeszites: a személyréteg köre hibás: %s", e, exc_info=True)
+        ossz["emberek"] = {"hiba": f"{type(e).__name__}: {str(e)[:200]}"}
     # a várakozó értesítések (csendes órák vége, lejárt halasztás) — modell nélkül
     for u in await asyncio.to_thread(tar.lista, limit=200):
         if u.allapot == "nyitott" and u.ertesit_kert and ((u.ertesites or {}).get("var") or u.kulcs in ossz["ebredt"]):
@@ -1624,8 +1657,9 @@ def _kovetkezo(kv) -> float:
     kov = [float((st.get(n) or {}).get("kovetkezo") or 0) for n in FORRASOK] + [most + WAKE_S]
     if (kv.olvas(KV_FUGGO) or {}).get("tetelek"):
         kov.append(most + 60)
+    import emberek
     import irattar
-    if irattar.fuggo_van(kv):
+    if irattar.fuggo_van(kv) or emberek.fuggo_van(kv):
         kov.append(most + 60)
     return min(kov)
 

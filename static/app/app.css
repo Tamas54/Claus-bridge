@@ -877,6 +877,28 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
   white-space: nowrap; }
 .lj-kartya .kartya-hiba { color: var(--problem); font-size: 12.5px; }
 
+/* ── EMBEREK (2026-11-30, Opus-prompt 12/6). Az előkészítés és a lejáratok kártyáira épül (.ek-*, .lj-*); színt csak
+   tokenből. Ami a Kommandant döntésére vár — az egyezési kérdés és a nem biztos ígéret —, bíbor (--needs, .var); az
+   elsődleges gomb („Ugyanaz”, „Igen, ígéret”, „Teljesítve”) arany (.gomb-fo, --accent). A lejárt határidő a hiba színe
+   (--problem). Az azonos nevű KÜLÖN személy jelzése bíbor betű, háttér nélkül. ── */
+.em-lap .szakasz-cim { margin: 18px 2px 8px; }
+.em-sor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.em-kapcsolat { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.em-lap a.chip { text-decoration: none; color: var(--link); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.chip.em-cim { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.chip.em-var-chip { background: var(--needs-soft); color: var(--needs); font-weight: 600; }
+.chip.em-lejart { background: var(--problem-soft); color: var(--problem); font-weight: 600; }
+.em-azonos { color: var(--needs); }
+.em-szemely.kert { box-shadow: inset 3px 0 0 var(--accent), var(--shadow); }
+.em-kartya.var { box-shadow: inset 3px 0 0 var(--needs), var(--shadow); }
+.em-vs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.em-fel { display: grid; gap: 4px; padding: 8px 10px; background: var(--bg-2); border-radius: var(--radius-sm);
+  min-width: 0; overflow-wrap: anywhere; }
+.em-kapcsolatok { display: grid; gap: 4px; margin-top: 6px; }
+.em-elozmeny .ek-md { font-size: 13.5px; }
+.em-kartya .kartya-hiba, .em-elozmeny .kartya-hiba { color: var(--problem); font-size: 12.5px; }
+
 /* FABER-LAP (Opus-prompt 09): hol fut Faber, mennyit költött, mi vár — a Faber-ablak tetején, csak tokenekből */
 .faber-panel { margin: -6px 0 16px; padding: 12px 14px 10px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); display: grid; gap: 4px; }
 .faber-panel .szakasz-cim { margin: 6px 0 6px; }
