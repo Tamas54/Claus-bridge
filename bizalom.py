@@ -177,6 +177,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-30 (Opus-prompt 12/3): a Mérleg — a rétegek olvasása (Cégtár, Kassza, Lexonomics, StatData, Echolot) egy
     # irat vagy állítás ellenőrzéséhez; semmit nem ír, nem küld, nem fizet
     "merleg": "olvas",
+    # 11-30 (Opus-prompt 12/4): az Itthon — nyilvános hazai adat olvasása (HungaroMet, EU Oil Bulletin, BKK FUTÁR);
+    # semmit nem ír, nem küld; helyet magától nem visz ki
+    "itthon": "olvas",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

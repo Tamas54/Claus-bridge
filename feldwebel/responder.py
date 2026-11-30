@@ -51,6 +51,9 @@ import irattar as _irattar
 # MÉRLEG (2026-11-30, Opus-prompt 12/3): igaz-e, jó ár-e, jogszerű-e — egy továbbított irat vagy cikk-állítás minden
 # réteggel egyszerre (`merleg`); csak Claude-elsődlegességnél, halasztva, a rejtett `merleg` kategóriában
 import merleg as _merleg
+# ITTHON (2026-11-30, Opus-prompt 12/4): a magyar „itt és most” (HungaroMet-veszélyjelzés, üzemanyagár, BKK) — `itthon`,
+# halasztva, a rejtett `itthon` kategóriában (a szándékra a kód tölti elő); nyilvános adat, minden modellnek
+import itthon as _itthon
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -808,6 +811,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         kategoriak = list(kategoriak) + [_merleg.KATEGORIA]
         if _merleg.szemelyes_bemenet(text):
             vedett = tudasbazis_kor = True
+    # ITTHON (12/4): veszélyes idő, benzinár, BKK-zavar, indulás, vonat, útinfo, patika → a rejtett `itthon` kategória
+    # (egy eszköz). Nyilvános adat: a kör nem lesz védett; a réteg magától semmilyen helyet nem küld ki
+    if _itthon.ESZKOZ in elerheto and _itthon.szandek(text):
+        kategoriak = list(kategoriak) + [_itthon.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -1307,7 +1314,7 @@ async def _eszkozkeszlet() -> list:
     import kivonat as _kivonat
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
               + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok()
-              + _merleg.eszkoz_definiciok() + [FABER_DEF]
+              + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
 
@@ -1514,6 +1521,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # üzenete (`kor["text"]`, a mellékletével), ha a modell nem ad szöveget; személyes iratot csak Claude-kör kér
         return await _merleg.hiv(args or {}, modell=modell, kor=kor, get_db=getattr(ctx, "get_db", None),
                                  vedett=vedett)
+    if name == _itthon.ESZKOZ:
+        # ITTHON (12/4): nyilvános hazai adat olvasása (olvas). Téma nélkül a Kommandant mostani üzenete (`kor["text"]`)
+        # dönt; a kimenő kérésbe a kerületnél pontosabb hely nem kerül (`itthon.kimeno_ellenor`)
+        return await _itthon.hiv(args or {}, kor=kor)
     if name == _gep.ESZKOZ:
         # SAJÁT GÉP (07/B): a kód a zárkában; kínai modell nem futtat (kimondott hiba), a hálózatos mód a saját kapuján
 

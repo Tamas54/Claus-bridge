@@ -482,6 +482,9 @@ a Kommandant igenje ír. Az „ismeretlen” nem „nincs”."""
 U_MERLEG = """MÉRLEG (`merleg`): igaz-e, jó ár-e, jogszerű-e — egy irat (számla, árajánlat, szerződés, hirdetés) vagy egy \
 cikk állítása, minden réteggel egyszerre. Paraméter nélkül a mostani üzenetet és mellékletét nézi. A `valasz` mezőt add \
 tovább változatlanul; a „nem tudtam ellenőrizni” sor is a válasz része."""
+#: 11-30 (Opus-prompt 12/4): az Itthon útmutatója — a részletek az eszköz leírásában (itthon.ITTHON_DEF)
+U_ITTHON = """ITTHON (`itthon`): a `valasz` mezőt add tovább VÁLTOZATLANUL. Indulásnál a megálló NEVE kell; címet, \
+irányítószámot ne küldj."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
@@ -502,6 +505,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 11-30 (Opus-prompt 12/3): a Mérleg — „igaz ez?”, „jó ár?”, „jogszerű?”, továbbított vagy lefotózott irat; a
     # szándékra a kód tölti elő (`merleg.szandek`). Csak Claude-körben van az eszköz a készletben.
     "merleg": {"leiras": "igaz-e, jó ár-e, jogszerű-e (Mérleg)", "eszkozok": ("merleg",), "utmutato": U_MERLEG},
+    # 11-30 (Opus-prompt 12/4): az Itthon — időjárási veszély, benzinár, BKK, vonat, útinfo, patika; a szándékra a kód
+    # tölti elő (`itthon.szandek`). Nyilvános adat: minden modell kaphatja (a hely legfeljebb „Budapest”).
+    "itthon": {"leiras": "a magyar „itt és most” (Itthon)", "eszkozok": ("itthon",), "utmutato": U_ITTHON},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.
