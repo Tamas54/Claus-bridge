@@ -478,6 +478,10 @@ ne ígérj: a CégTár ezeket nem adja."""
 U_LEJARATOK = """IRATTÁR (`lejaratok`): a Kommandant iratainak lejáratai (biztosítás, garancia, műszaki, okmány, \
 szerződés). Minden dátumnál mondd ki a forrásiratot, mikor olvastam ki, és biztos-e; a nem biztos kérdés. Naptárba csak \
 a Kommandant igenje ír. Az „ismeretlen” nem „nincs”."""
+#: 11-30 (Opus-prompt 12/3): a Mérleg útmutatója — a részletek az eszköz leírásában (merleg.MERLEG_DEF)
+U_MERLEG = """MÉRLEG (`merleg`): igaz-e, jó ár-e, jogszerű-e — egy irat (számla, árajánlat, szerződés, hirdetés) vagy egy \
+cikk állítása, minden réteggel egyszerre. Paraméter nélkül a mostani üzenetet és mellékletét nézi. A `valasz` mezőt add \
+tovább változatlanul; a „nem tudtam ellenőrizni” sor is a válasz része."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
@@ -495,6 +499,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 11-30 (Opus-prompt 12/2): az Irattár — lejár, évforduló, garancia, műszaki vizsga, okmány, „#L7”; a szándékra a
     # kód tölti elő (`irattar.szandek`). Csak Claude-körben van az eszköz a készletben (`irattar.eszkoz_definiciok`).
     "lejaratok": {"leiras": "az iratok lejáratai (Irattár)", "eszkozok": ("lejaratok",), "utmutato": U_LEJARATOK},
+    # 11-30 (Opus-prompt 12/3): a Mérleg — „igaz ez?”, „jó ár?”, „jogszerű?”, továbbított vagy lefotózott irat; a
+    # szándékra a kód tölti elő (`merleg.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "merleg": {"leiras": "igaz-e, jó ár-e, jogszerű-e (Mérleg)", "eszkozok": ("merleg",), "utmutato": U_MERLEG},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

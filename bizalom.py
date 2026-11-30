@@ -174,6 +174,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-30 (Opus-prompt 12/2): az irattár lejáratai — lista (olvas) és a Kommandant válasza egy kérdésre, amiből
     # naptár-JAVASLAT lesz (a beírás az igenje: `create_calendar_event` a jovahagyas útján). Belső munkatermék.
     "lejaratok": "tervezet",
+    # 11-30 (Opus-prompt 12/3): a Mérleg — a rétegek olvasása (Cégtár, Kassza, Lexonomics, StatData, Echolot) egy
+    # irat vagy állítás ellenőrzéséhez; semmit nem ír, nem küld, nem fizet
+    "merleg": "olvas",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

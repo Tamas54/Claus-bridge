@@ -227,6 +227,9 @@ SZINT_TABLA = (
     # engedünk)
     ("irattar", "az irattár kinyerője (`irattar/…`): a Kommandant iratának lejáratai, ha a kód nem talált dátumot",
      "kozep"),
+    # 11-30, MÉRLEG (merleg.py, 12/3): a továbbított irat vagy cikk-állítás mezőinek kinyerése és a forrásolt válasz
+    # megfogalmazása (igaz-e, jó ár-e, jogszerű-e). Jog, szám, cég egy válaszban — közép (a minőségből nem engedünk)
+    ("merleg", "a Mérleg (`merleg/…`): az irat mezőinek kinyerése és a rétegek válaszának megfogalmazása", "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
     # 11-30, FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): az egyszeri, több lépéses, a Kommandantra is váró feladat egy
@@ -335,8 +338,10 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: volna vissza — a levéllel együtt. Jel nélkül is személyesek. 11-29 (08/A): a nappali előkészítés (`elokeszites/`)
 #: levelet, naptárt, saját adatot olvas — az is. 11-30 (08/B): a feladat-főkönyv lépése (`feladat/`) ugyanígy.
 #: 11-30 (12/2): az irattár (`irattar/`) a Kommandant iratait olvassa (levélmelléklet, feltöltés, saját dokumentum).
+#: 11-30 (12/3): a Mérleg személyes útja (`merleg/szemelyes/`) — a Kommandant saját számlája, árajánlata, szerződése. A
+#: nyilvános állítás (`merleg/nyilvanos/`) NINCS itt: az a közös kapun mehet.
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
-                   "feladat/", "irattar/")
+                   "feladat/", "irattar/", "merleg/szemelyes/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -441,6 +446,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "elokeszites_szuro" if cel.startswith("elokeszites/szuro") else "elokeszites"
     elif cel.startswith("irattar/"):
         szabaly = "irattar"
+    elif cel.startswith("merleg/"):
+        szabaly = "merleg"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
     elif cel.startswith("feladat/"):
