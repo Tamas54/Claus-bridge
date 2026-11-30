@@ -1545,7 +1545,7 @@ function munkapadRajzol() {
 
   const peldanyok = Object.entries(a.peldanyok || {});
   // a hiányzó blokk (null) kimarad — a replaceChildren különben „null” szöveget írna ki
-  S.ref.munkapad.replaceChildren(...[jovahagyas, fokonyvBlokk(a.fokonyv), kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu), tanuloBlokk(a.tanulo),
+  S.ref.munkapad.replaceChildren(...[jovahagyas, fokonyvBlokk(a.fokonyv), kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu), kasszaBlokk(a.kassza), tanuloBlokk(a.tanulo),
     csatornakBlokk(a.csatornak),
     peldanyok.length ? el('section', { class: 'blokk' }, el('div', { class: 'szakasz-cim' }, 'Claude-példányok'),
       peldanyok.map(([nev, p]) => el('div', { class: 'jelenlet-sor' }, el('span', {}, nev),
@@ -2412,6 +2412,68 @@ function koltesBlokk(k) {
     el('table', { class: 'szint-tabla' }, el('tbody', {}, sorok)),
     strategiaiSor(k.strategiai),
     el('div', { class: 'halk', style: 'margin-top:6px' }, k.megjegyzes || '')));
+}
+
+// KASSZA (11-30, Opus-prompt 10): a Kommandant pénze a szolgáltatóknál — egyenleg, hány napra elég, honnan és mikori a
+// szám. Az ismeretlen kimondva (soha nem 0). Ami a te lépésedre vár (kézi egyenleg, feltöltés), bíbor. Csak olvasás: a kézi
+// egyenleget szóban adod meg Clausnak („a SiliconFlow-egyenleg 12 dollár”).
+const KASSZA_SZINT = { ok: ['rendben', 'kesz'], figy: ['hamarosan fogy', 'var'], veszely: ['feltöltés kell', 'hiba'],
+  ismeretlen: ['ismeretlen', 'semleges'], nincs: ['nincs adat', 'semleges'], koltes: ['utólag fizetett', 'semleges'] };
+const KASSZA_NYITOTT = new Set();
+const kasszaIdo = (t) => (t ? relativ(new Date(t * 1000).toISOString()) : '');
+const kasszaPenz = (v, p) => `${Number(v).toLocaleString('hu-HU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${p || 'USD'}`;
+
+function kasszaSor(x) {
+  const [szintNev, szintFajta] = KASSZA_SZINT[x.szint] || [x.szint, 'semleges'];
+  let osszeg;
+  if (x.n402) osszeg = 'elfogyott';
+  else if (x.egyenleg != null) osszeg = `${x.becsult ? '~' : ''}${kasszaPenz(x.egyenleg, x.penznem)}`;
+  else if (x.fajta === 'koltes' && x.havi_eddig != null) osszeg = kasszaPenz(x.havi_eddig, 'USD');
+  else osszeg = x.szint === 'ismeretlen' ? 'ismeretlen' : '—';
+  const al = [];
+  if (x.n402 && x.egyenleg != null) al.push(`402 ${kasszaIdo(x.n402.elso)} óta · az utolsó becslés ~${kasszaPenz(x.egyenleg, x.penznem)} volt`);
+  else if (x.n402) al.push(`402 ${kasszaIdo(x.n402.elso)} óta`);
+  else if (x.napok_hatra != null) al.push(`kb. ${Math.round(x.napok_hatra)} napra elég`);
+  else if (x.egyenleg != null) al.push('fogyási ütem még nincs');
+  if (x.fajta === 'koltes' && x.havi_eddig != null) al.push(`e havi költés${x.kemeny_limit != null ? ` · kemény limit ${kasszaPenz(x.kemeny_limit, 'USD')}` : ''}`);
+  if (x.napi_fogyas && !x.n402) al.push(`napi ${Number(x.napi_fogyas).toFixed(2)}`);
+  if (x.as_of && !x.n402) al.push(`${x.forras === 'kezi' ? 'kézi' : x.forras === 'becsles' ? 'becslés' : 'API'} · ${kasszaIdo(x.as_of)}`);
+  const nyitva = KASSZA_NYITOTT.has(x.nev);
+  const var_ = Boolean(x.kell) || x.szint === 'veszely' || x.szint === 'figy';
+  const reszlet = [
+    x.n402 ? el('div', {}, `A szolgáltató 402-t adott ${kasszaIdo(x.n402.elso)} (utoljára ${kasszaIdo(x.n402.utolso)}). Feltöltés után magától zárul.`) : null,
+    x.mod === 'kezi' ? el('div', {}, `Kézi egyenlegből becsülve: a mért költés × ${Number(x.szorzo || 1).toFixed(2)} fogy le belőle.`) : null,
+    x.mod === 'api' ? el('div', {}, 'A szolgáltató API-ja adja az egyenleget.') : null,
+    x.orak_hatra != null ? el('div', {}, `A Hostman szerint ${Math.round(x.orak_hatra)} órára elég.`) : null,
+    x.kemeny_limit != null ? el('div', {}, `A kemény limitnél (${kasszaPenz(x.kemeny_limit, 'USD')}) a szolgáltatások leállnak.`) : null,
+    x.megjegyzes ? el('div', { class: 'halk' }, x.megjegyzes) : null].filter(Boolean);
+  // a sor (név, összeg, állapot) és alatta az al-sor meg a bíbor teendő a summary-ben: becsukva is látszanak
+  return el('details', { class: `kassza-sor${var_ ? ' var' : ''}`, open: nyitva && reszlet.length ? true : null,
+    ontoggle: (ev) => { if (ev.target.open) KASSZA_NYITOTT.add(x.nev); else KASSZA_NYITOTT.delete(x.nev); } },
+    el('summary', {},
+      el('b', {}, x.nev),
+      el('span', { class: 'kassza-osszeg' }, osszeg),
+      allapotChip(x.n402 ? '402' : szintNev, x.n402 ? 'hiba' : szintFajta),
+      al.length ? el('span', { class: 'kassza-al' }, al.join(' · ')) : null,
+      x.kell ? el('span', { class: 'kassza-kell' }, x.kell) : null),
+    reszlet.length ? el('div', { class: 'kassza-reszlet' }, reszlet) : null);
+}
+
+function kasszaBlokk(k) {
+  if (!k) return null;
+  const fej = el('div', { class: 'szakasz-cim' }, el('span', {}, 'Kassza'),
+    k.var ? el('span', { class: 'szamlalo sarga', title: 'a te lépésedre vár (feltöltés vagy kézi egyenleg)' }, k.var) : null);
+  const dom = (k.domainek || []).map((d) => el('div', { class: `kassza-domain${d.szint === 'veszely' || d.szint === 'figy' ? ' var' : ''}` },
+    el('span', {}, d.nev),
+    el('span', { class: 'halk', title: d.hiba || null }, d.lejar ? `lejár ${new Date(d.lejar * 1000).toLocaleDateString('hu-HU')} · ${Math.round(d.napok_hatra)} nap${d.forras === 'kezi' ? ' · kézi' : ''}`
+      : 'lejárat ismeretlen (nincs RDAP)')));
+  return el('section', { class: 'blokk' }, fej, el('div', { class: 'meroora kassza' },
+    (k.sorok || []).length ? k.sorok.map(kasszaSor) : el('div', { class: 'ures' }, 'Nincs figyelt szolgáltató.'),
+    dom.length ? el('div', { class: 'kassza-domainek' }, dom) : null,
+    el('div', { class: 'halk kassza-lab' }, `Riasztás ${(k.kuszobok || [7, 3]).join(' és ')} napnál, 402-nél azonnal · napi kör ${k.kor_ora ?? 9}:00 után`
+      + (k.utolso_kor ? ` · utoljára ${kasszaIdo(k.utolso_kor)}` : ' · még nem futott')),
+    k.pg === false ? el('div', { class: 'tanulo-figy' }, '⚠ Nincs Postgres: a Kassza csak memóriában él — újraindításkor elvész.') : null,
+    k.bekapcsolva === false ? el('div', { class: 'tanulo-figy' }, 'A Kassza ki van kapcsolva (KASSZA=0).') : null));
 }
 
 // A stratégiai mód (Opus) napi kerete (2026-11-24, strategiai.py): ma mennyi ment el belőle.

@@ -109,6 +109,8 @@ import automatizmus
 import elokeszites
 # FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
 import feladat_fokonyv
+# KASSZA (2026-11-30, Opus-prompt 10, Fázis 0): az egyenleg-őr — napi mérés, 402 azonnal, a Kommandant csatornáján
+import kassza_bekotes
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -8369,8 +8371,9 @@ def _sf_szamlara(data: dict | None, model_id: str) -> None:
         llm_kapu.szamla_ir(hiba=True)
         return
     u = data.get("usage") or {}
-    llm_kapu.szamla_ir(be=int(u.get("prompt_tokens") or 0), ki=int(u.get("completion_tokens") or 0),
-                       usd=llm_kapu.sf_koltes_usd({"usage": u, "model": model_id}))
+    usd = llm_kapu.sf_koltes_usd({"usage": u, "model": model_id})
+    llm_kapu.szamla_ir(be=int(u.get("prompt_tokens") or 0), ki=int(u.get("completion_tokens") or 0), usd=usd)
+    kassza_bekotes.koltes("llm", usd)            # 10: a Kassza költés-könyve (az aktív LLM-szolgáltató fiókja)
 
 
 #: Paraméterek, amiket egy modell VISSZAUTASÍTHAT. Ha a szolgáltató konkrétan
@@ -10729,10 +10732,14 @@ def _probe_siliconflow_model(alias: str, model_id: str):
         code, msg = _sf_classify(r.status_code, r.text)
         if code == "payment":
             llm_kapu.sf_megszakito.kieses(code, msg)
+            # 10: a Kassza mondja meg, hány napja fogyott el és mennyi kellene
+            _kassza = kassza_bekotes.fogyas_mondat("llm")
+            if _kassza:
+                msg = f"{msg[:200]} — {_kassza}"
         # A 429 NEM a modell halála, hanem pillanatnyi torlódás — a különbség
         # számít: az egyikre várni kell, a másikra modellt váltani.
         return selfdiag.ProbeResult(alias, False if code != "rate_limit" else None,
-                                    f"{code} (`{model_id}`): {msg[:200]}")
+                                    f"{code} (`{model_id}`): {msg[:200] if code != 'payment' else msg[:420]}")
     return _p
 
 
@@ -10885,6 +10892,8 @@ def _probe_google(kind: str, svc_key: str, ok_key: str, err_key: str, msg_key: s
 for _a, _m in SILICONFLOW_MODELS.items():
     selfdiag.register_probe("siliconflow", _a, _probe_siliconflow_model(_a, _m))
 selfdiag.register_probe("searxng", "json_api", _probe_searxng)
+# KASSZA (11-30, 10): az egyenlegek szerve — piros, ha él egy 402, vagy valami 3 napon belül fogy el
+selfdiag.register_probe("kassza", "egyenlegek", kassza_bekotes.onvizsgalat)
 selfdiag.register_probe("lightpanda", "mcp",
                         lambda: selfdiag.ProbeResult(
                             "mcp", None, "LIGHTPANDA_URL nincs beállítva ezen a service-en")
@@ -13931,6 +13940,9 @@ def _elokeszites_ctx():
 elokeszites.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csatorna_bekotes.ertesit,
                     ctx_fv=_elokeszites_ctx)
 
+# KASSZA (11-30, 10): a riasztás a Kommandant meglévő csatornáján (a közös értesítő) — nem új kifelé ható képesség
+kassza_bekotes.beallit(ertesit=csatorna_bekotes.ertesit)
+
 
 async def _cron_loop():
     """Runs every 60s, checks scheduled recipes and executes them. Also cleans old uploads.
@@ -14026,6 +14038,9 @@ async def _cron_loop():
             # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
             # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
             feladat_fokonyv.cron_lepes(now_local)
+            # KASSZA (2026-11-30, 10): naponta egyszer (KASSZA_KOR_ORA, alap 9, a csendes órákon kívül) minden szolgáltató
+            # egyenlege + a kézi egyenlegek becslése → riasztás 7 és 3 napnál; a költés-könyv 10 percenként a kv-ba
+            kassza_bekotes.cron_lepes(now_local)
             # TANULÓ (2026-11-29): 03:30-kor (Budapest) naponta egyszer a tábla + a Faber-jelek; hétfőn 07:00 után a heti
             # jelentés (tanulo_bekotes.py; árnyék módban csak jelent, a szinteken nem változtat)
             await tanulo_cron_lepes(now_local)

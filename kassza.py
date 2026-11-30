@@ -25,6 +25,9 @@ KUSZOBOK_NAP = (7, 3)                 # egyenlegnél: ennyi nap múlva fogy el
 LEJARAT_KUSZOBOK_NAP = (30, 7)        # lejáratnál (domain): ennyi nap van hátra
 ISMERETLEN_RIASZT_ORA = 24            # ennyi ideje nem tudjuk lekérdezni → egyszer szólunk
 MIN_UTEM_IDO = NAP                    # ennél rövidebb mérési időből nem számolunk ütemet
+#: a tárolt időpont a Postgresben mikroszekundumra kerekedik: a „most” készült mérés visszaolvasva egy hajszállal a „most”
+#: után lehet (mérve 11-30 az eldobható PG-n: a becslés kiesett az ablakból, és „fogyási ütem még nincs” lett)
+IDO_TURES = 1.0
 
 
 @dataclass
@@ -55,12 +58,14 @@ class Allapot:
         jel = "~" if self.becsult else ""
         hatra = (f", kb. {self.napok_hatra:.0f} napra elég" if self.napok_hatra is not None
                  else ", fogyási ütem még nincs")
-        return f"{self.szolgaltato}: {jel}{self.egyenleg:,.2f} {self.penznem}{hatra}".replace(",", " ")
+        # 11-30 (10): csak a SZÁM ezres-elválasztója lesz szóköz — a mondat vesszője marad (eddig „USD  kb.” lett)
+        szam = f"{self.egyenleg:,.2f}".replace(",", " ")
+        return f"{self.szolgaltato}: {jel}{szam} {self.penznem}{hatra}"
 
 
 def fogyas_utem(meresek: list[Meres], *, most: float, ablak_nap: int = UTEM_ABLAK_NAP) -> float | None:
     """Pénz/nap az ablak ismert méréseiből. A felfelé ugrást (feltöltés) kihagyja; kevés adatból None."""
-    ismert = sorted((m for m in meresek if m.osszeg is not None and most - ablak_nap * NAP <= m.ido <= most),
+    ismert = sorted((m for m in meresek if m.osszeg is not None and most - ablak_nap * NAP <= m.ido <= most + IDO_TURES),
                     key=lambda m: m.ido)
     if len(ismert) < 2:
         return None

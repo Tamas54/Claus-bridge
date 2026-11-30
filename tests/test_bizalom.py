@@ -156,6 +156,8 @@ def _regisztralt_eszkozok() -> set[str]:
     nevek |= set(feladat_ugynok.ENGEDETT) | set(nachtschicht.ENGEDETT)
     import elokeszites      # 11-29 (08/A): a megfigyelő eszközei
     nevek |= set(elokeszites.ESZKOZOK)
+    import kassza_bekotes   # 11-30 (10): a Kassza eszközei
+    nevek |= set(kassza_bekotes.ESZKOZOK)
     return nevek
 
 

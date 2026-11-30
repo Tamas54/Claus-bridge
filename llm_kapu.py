@@ -968,7 +968,18 @@ def _konyvel(usage, modell: str, szint: str, purpose: str, *, batch: bool = Fals
                 _KOLTES["honap"])
     _nyomba(modell=valaszolo or modell, szint=szint, usd=usd, be=be + olv + irt, ki=ki,
             tabla_szint=tabla_szint or szint, csonka=csonka, tartalek=tartalek, cel=purpose)
+    _kasszaba("koltes", "anthropic", usd)
     return usd
+
+
+def _kasszaba(fv: str, *args) -> None:
+    """A KASSZA jele (kassza_bekotes.py, Opus-prompt 10): a fizetett hívás ára (`koltes`), az elfogyott pénz
+    (`fizetesi_hiba`) és a helyreállás (`fizetes_rendben`). Memóriába ír vagy háttérbe tesz: SOHA nem dob, nem blokkol."""
+    try:
+        import kassza_bekotes
+        getattr(kassza_bekotes, fv)(*args)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("llm_kapu: a Kassza nem kapta meg a jelet (%s): %s", fv, e)
 
 
 def _nyomba(**kw) -> None:
@@ -1449,6 +1460,8 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
                                                       fallbacks=cfg["fallbacks"], visszajatszas=False)
                     continue
                 logger.warning("llm_kapu[%s] %s: %s", purpose or "?", cfg["modell"], err["message"][:300])
+                if err["code"] == "anthropic_keret":
+                    _kasszaba("fizetesi_hiba", "anthropic", err["message"])     # a Kassza azonnal szól (10)
                 szamla_ir(hiba=True)
                 if koltes:
                     err["koltes_usd"] = round(koltes, 6)
@@ -1634,15 +1647,21 @@ class SfMegszakito:
             return False
 
     def siker(self) -> None:
-        """A SiliconFlow kiszolgált: zár, a számláló nullázva."""
+        """A SiliconFlow kiszolgált: zár, a számláló nullázva. Ha 402 nyitotta, a Kassza is megtudja (feltöltés)."""
         with self._zar:
+            volt = self._ok
             if self._ok is not None:
                 logger.warning("llm_kapu: SILICONFLOW-MEGSZAKÍTÓ ZÁR — a SiliconFlow újra kiszolgál (volt: %s)",
                                self._ok)
             self._ok, self._uzenet, self._eddig, self._proba_eddig, self._egymas_utan = None, "", 0.0, 0.0, 0
+        if volt in MEGSZAKITO_AZONNAL:
+            _kasszaba("fizetes_rendben", "llm")
 
     def kieses(self, kod: str, uzenet: str = "") -> None:
-        """A SiliconFlow nem szolgált ki (a teljes önjavító kör végén). A rossz kérés semleges."""
+        """A SiliconFlow nem szolgált ki (a teljes önjavító kör végén). A rossz kérés semleges. A 402 a Kasszának is
+        jel: azonnal riaszt (kassza_bekotes.fizetesi_hiba), a napi kört nem várja meg."""
+        if kod in MEGSZAKITO_AZONNAL:
+            _kasszaba("fizetesi_hiba", "llm", uzenet)
         with self._zar:
             if kod in MEGSZAKITO_AZONNAL:
                 self._nyit(kod, uzenet)

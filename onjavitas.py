@@ -44,6 +44,11 @@ EMBERI = (
 )
 
 
+#: 11-30 (Opus-prompt 10): ezek a szervek MAGUK riasztanak a Kommandant csatornáján (a Kassza a 402-t azonnal, a
+#: kifogyást 7 és 3 napnál) — az önjavítás nem ismétli meg, és Faber-kérelmet sem ír rájuk (a pénz nem kódhiba).
+SAJAT_RIASZTAS = frozenset({"kassza"})
+
+
 def _szoveg(lelet: dict) -> str:
     return json.dumps(lelet, ensure_ascii=False).lower()
 
@@ -116,6 +121,9 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
     out = {"faber": [], "ember": [], "kihagyva": []}
     for komp, lelet in sorted((diagnozis.get("components") or {}).items()):
         if lelet.get("verdict") not in ("persistent", "degraded"):
+            continue
+        if komp in SAJAT_RIASZTAS:
+            out["kihagyva"].append(komp)
             continue
         if atmeneti_kulso(lelet):
             # Egy külső szolgáltató pillanatnyi időtúllépése vagy torlódása (pl. egyetlen SiliconFlow-modell ReadTimeout-ja

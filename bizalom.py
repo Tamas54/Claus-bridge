@@ -164,6 +164,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-29 (Opus-prompt 07/D, automatizmus.py): a modell nélküli lépés jelentése a Kommandant SAJÁT csatornájára (a közös
     # értesítő) — mint a `telegram_fajl`, tervezet. A lépés maga csak élesített kapuval és a saját kapcsolójával fut.
     "automatizmus_jelentes": "tervezet",
+    # 11-30 (Opus-prompt 10, kassza_bekotes.py): a Kassza olvas; a kézi egyenleg (és a domain-lejárat) a Kommandant
+    # adata a Bridge-ben — beállítás (a kapu éles módjában javaslat, árnyékban ítél és fut)
+    "kassza_status": "olvas", "kassza_forecast": "olvas", "kassza_set_balance": "beallit",
     # ── külső MCP-k (kulso_mcp.py) — az al-eszköz szerint: `_kulso_osztaly` ──
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
     # ── a Nachtschicht saját eszközei ──

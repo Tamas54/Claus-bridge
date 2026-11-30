@@ -390,7 +390,8 @@ def _fuggveny(js: str, nev: str) -> str:
 
 def test_kliens_tanulo_kartya_csak_olvasas():
     js = _js()
-    assert "tanuloBlokk(a.tanulo)" in js and "koltesBlokk(a.llm_kapu), tanuloBlokk(a.tanulo)" in js
+    # 11-30 (Opus-prompt 10): az LLM-költés és a Tanuló közé a Kassza került (a prompt: „az LLM-költés kártyája alá”)
+    assert "tanuloBlokk(a.tanulo)" in js and "koltesBlokk(a.llm_kapu), kasszaBlokk(a.kassza), tanuloBlokk(a.tanulo)" in js
     blokk = _fuggveny(js, "tanuloBlokk")
     for szoveg in ("'Tanuló'", "Még nincs elég nyom.", "újraindításkor elvész", "Döntésedre vár", "minősített",
                    "A jelentés szövege"):

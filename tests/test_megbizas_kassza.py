@@ -160,6 +160,8 @@ def test_fogyas_utem_a_feltoltest_kihagyja_keves_adatbol_nincs():
     assert kassza.fogyas_utem(m[:1], most=most) is None
     assert kassza.fogyas_utem([Meres(most - 3600, 10.0), Meres(most, 9.0)], most=most) is None     # egy óra nem ütem
     assert kassza.fogyas_utem([Meres(most - 20 * N, 99.0), Meres(most, 1.0)], most=most) is None   # az ablakon kívüli nem számít
+    # 11-30 (10): a PG mikroszekundumra kerekít — a „most” mérése visszaolvasva egy hajszállal később is számít
+    assert kassza.fogyas_utem([Meres(most - 2 * N, 30.0), Meres(most + 1e-6, 10.0)], most=most) == pytest.approx(10.0)
 
 
 def test_ismeretlen_nem_nulla():

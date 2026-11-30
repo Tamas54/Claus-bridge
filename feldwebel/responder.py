@@ -39,6 +39,9 @@ import homokozo_bekotes as _gep
 # BEKÖTHETŐ SZOLGÁLTATÁS (2026-11-29, Opus-prompt 07/C): a `szolgaltatas` (link a kabinba) és a Kommandant által felvett
 # MCP-szerverek eszközei (`mcp_<név>`, mcp_bekotes.py) — csak Claude-elsődlegességnél, halasztva, a rejtett kategóriában
 import mcp_bekotes as _mcp
+# KASSZA (2026-11-30, Opus-prompt 10): a Kommandant egyenlegei (`kassza_status`, `kassza_forecast`, `kassza_set_balance`)
+# — csak Claude-elsődlegességnél, halasztva, a rejtett `kassza` kategóriában (a szándékra a kód tölti elő)
+import kassza_bekotes as _kassza
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -763,6 +766,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # `szolgaltatas` kategória (a link-eszköz + a felvett szerverek eszközei, ha a készletben vannak)
     if _mcp.ESZKOZ in elerheto and _mcp.szandek(text):
         kategoriak = list(kategoriak) + [_mcp.KATEGORIA]
+    # KASSZA (10): egyenleg, feltöltés, kifogyás, a szolgáltató neve → a rejtett `kassza` kategória (három eszköz)
+    if _kassza.ESZKOZ_STATUS in elerheto and _kassza.szandek(text):
+        kategoriak = list(kategoriak) + [_kassza.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -888,7 +894,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 messages.append(tool_msg)
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
-                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes):
+                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes) \
+                        or _kassza.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -924,7 +931,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                     eszkoz_nevek.append(fn_name)
                     valodi_eredmeny += 1
                     if (futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result)
-                            or _mcp.tartalom(fn_name, result)):
+                            or _mcp.tartalom(fn_name, result) or _kassza.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1257,7 +1264,7 @@ async def _eszkozkeszlet() -> list:
     from feldwebel import eszkoz_ut
     import kivonat as _kivonat
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
-              + _gep.eszkoz_definiciok() + [FABER_DEF]
+              + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
 
@@ -1449,6 +1456,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # a Kommandant saját adatforrásai: csak Claude-modellnek (a kínai modell kimondott hibát kap — adat_bekotes)
         import asyncio as _aio
         return await _aio.to_thread(_adat.eszkoz, args or {}, modell=modell)
+    if _kassza.sajat_e(name):
+        # KASSZA (10): a Kommandant pénze — csak Claude-modellnek; a kézi egyenleg `beallit` osztályú (a kapu ítéli)
+        import asyncio as _aio
+        return await _aio.to_thread(_kassza.eszkoz, name, args or {}, modell=modell)
     if name == _gep.ESZKOZ:
         # SAJÁT GÉP (07/B): a kód a zárkában; kínai modell nem futtat (kimondott hiba), a hálózatos mód a saját kapuján
 

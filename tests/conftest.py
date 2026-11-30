@@ -88,6 +88,9 @@ _LIVE_CREDENTIAL_ENV = (
     # 2026-11-29: a közös Postgres-kapu (pgtar) DSN-jei — ha a fejlesztő héjában élő adatbázisra mutatnak, a nyom, a
     # tanuló és a széf tesztjei oda írnának. Az élő PG-próba saját változóval megy (pl. `NYOM_TESZT_DSN`).
     "BRIDGE_PG_DSN", "PIAC_ELTERES_PG_DSN", "ELSO_KOZLES_PG_DSN",
+    # 2026-11-30 (Opus-prompt 10): a Kassza szolgáltató-kulcsai — a Kassza-tesztek hamisat állítanak be
+    "VENICE_API_KEY", "ANTHROPIC_ADMIN_KEY", "RAILWAY_API_TOKEN", "RAILWAY_WORKSPACE_ID", "HOSTMAN_API_TOKEN",
+    "LLM_SZOLGALTATO", "KASSZA_DOMAINEK",
 )
 for _name in _LIVE_CREDENTIAL_ENV:
     os.environ.pop(_name, None)
@@ -138,6 +141,9 @@ def _sandbox(request):
     # 2026-11-23: a HOPSZ-riasztó (hopsz.py) a tesztsorban KI — különben egy szándékosan hibázó eszközt mérő teszt
     # Faber-kérelmet tenne a sandbox-adatbázisba. A HOPSZ-tesztek maguk kapcsolják be.
     os.environ["HOPSZ_AUTO"] = "0"
+    # 2026-11-30 (Opus-prompt 10): a Kassza azonnali 402-riasztása a tesztsorban KI — különben egy 402-t mérő SF-teszt
+    # háttérfeladatot indítana a közös értesítőn. A Kassza-tesztek maguk kapcsolják be.
+    os.environ["KASSZA_AZONNALI"] = "0"
 
     if request.node.get_closest_marker("network"):
         yield

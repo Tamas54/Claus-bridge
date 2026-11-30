@@ -1453,6 +1453,8 @@ async def api_allapot(request: Request):
         "elokeszites": await _gyorstar("elokeszites_jelzes", _elokeszites_jelzes_fv, {"var": 0, "nyitott": 0}),
         # 11-30 (Opus-prompt 08/B): a feladat-főkönyv — a munkapad „Feladatok” blokkja (rád vár: bíbor)
         "fokonyv": await _gyorstar("fokonyv", _fokonyv_fv, {"feladatok": [], "var": 0, "dolgozik": 0}),
+        # 11-30 (Opus-prompt 10): a Kassza — a munkapad kártyája az LLM-költés alatt (feltöltés / kézi egyenleg: bíbor)
+        "kassza": await _gyorstar("kassza", _kassza_fv, None),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1918,6 +1920,11 @@ async def api_elokeszites_dont(request: Request):
 def _fokonyv_fv():
     import feladat_fokonyv
     return feladat_fokonyv.kabin_lista()
+
+
+def _kassza_fv():
+    import kassza_bekotes
+    return kassza_bekotes.kabin_allapot()
 
 
 @_vedett

@@ -904,3 +904,24 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .fk-tar { font-size: 11.5px; margin-top: 6px; }
 .sor.fk-uzenet .buborek { box-shadow: inset 3px 0 0 var(--hair); padding-left: 10px; }
 .fk-uzenet-valasz { margin: 4px 0 0; max-width: 520px; }
+
+/* ── KASSZA (2026-11-30, Opus-prompt 10): a munkapad kártyája az LLM-költés alatt. Színt csak tokenből; ami a
+   Kommandant lépésére vár (feltöltés, kézi egyenleg), bíbor (--needs). ──────────────────────────────────────── */
+.meroora.kassza { display: grid; gap: 2px; }
+.kassza-sor { border-bottom: 1px solid var(--hair-2); padding: 5px 0; }
+.kassza-sor:last-of-type { border-bottom: 0; }
+.kassza-sor > summary { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+.kassza-sor > summary::-webkit-details-marker { display: none; }
+.kassza-sor > summary::before { content: "▸"; color: var(--ink-3); }
+.kassza-sor[open] > summary::before { content: "▾"; }
+.kassza-sor > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.kassza-sor > summary b { font-weight: 600; color: var(--ink); }
+.kassza-sor.var > summary b { color: var(--needs); }
+.kassza-osszeg { margin-left: auto; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.kassza-al { flex-basis: 100%; padding-left: 16px; font-size: 12px; color: var(--ink-2); }
+.kassza-kell { flex-basis: 100%; margin: 2px 0 0 16px; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--needs-soft); color: var(--needs); font-size: 12.5px; }
+.kassza-reszlet { display: grid; gap: 3px; padding: 6px 0 2px 16px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.kassza-domainek { display: grid; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--hair-2); }
+.kassza-domain { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
+.kassza-domain.var > span:first-child { color: var(--needs); font-weight: 600; }
+.kassza-lab { margin-top: 6px; }
