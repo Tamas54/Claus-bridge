@@ -114,6 +114,25 @@ WEEKDAYS_HU = ["hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat"
 #: Az `ai_task` külön-feladat módjának (agent_tasks) címzettjei: a három rizsrakéta.
 AI_TASK_AGENTEK = ("kimi", "deepseek", "glm5")
 
+
+def bukott_lepesek(hivasok) -> str:
+    """A kör hibát adó, NEM olvasó eszközhívásai a válasz végére (üres, ha nincs). `hivasok`: a HOPSZ-gyűjtő sorai
+    (név, args, hiba szövege vagy None, elutasítás-e). A bizalmi kapu elutasítása nem ide tartozik: azt a kapu jegyzete
+    mondja ki. Ugyanaz a hívás egyszer szerepel."""
+    try:
+        sorok, latott = [], set()
+        for nev, args, hiba, elutasitas in hivasok or []:
+            if not hiba or elutasitas or _bizalom.osztaly(nev, args) == "olvas":
+                continue
+            k = (nev, " ".join(str(hiba).split())[:160])
+            if k in latott:
+                continue
+            latott.add(k)
+            sorok.append(f"⚠️ Nem sikerült: `{nev}` — {k[1]}")
+        return ("\n\n" + "\n".join(sorok)) if sorok else ""
+    except Exception:  # noqa: BLE001 — a jelzés hibája ne vigye el a választ
+        return ""
+
 # ── Tools definition for DeepSeek ──────────────────────────────────
 
 TOOLS = [
@@ -1294,6 +1313,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             final_content = visszadobas["elso"]          # az újrafutás üres maradt: az első válasz megy ki
         _visszadobas_jel(visszadobas, final_content)
 
+    # BUKOTT LÉPÉS MINDIG LÁTSZIK (12-01, az OpenClaw `run/payloads.ts` tanulsága): ha egy NEM olvasó eszköz (tervezet,
+    # írás, küldés, beállítás…) hibát adott, a válasz végére determinisztikusan odakerül — akármit mond a modell.
+    if final_content:
+        final_content += bukott_lepesek(hopsz_kor.hivasok)
     # HOPSZ: a kör eszközhibái és a válasz („nem tudom, mi a …”, „nincs … eszközöm”) — determinisztikus, sosem dob
     _hopsz_mid = hopsz_kor.vege(final_content, vedett=vedett)
     # COORDINATOR (11-30): a HOPSZ a Kommandant kérését adja át a Fabernek — az ügygazda viszi végig (coordinator.py)
