@@ -571,9 +571,29 @@ _FELADAT_MODOSITAS_MINTA = re.compile(
     rf"feladat\w*\s+(cime|cimet|allapot)|{_FELADAT_IGE}.{{0,60}}feladat|feladat\w*.{{0,60}}{_FELADAT_IGE}")
 
 
-def feladat_modositas_szandek(szoveg: str) -> bool:
-    """Egy meglévő Bridge-feladat címének, állapotának, lezárásának kimondott szándéka — LLM nélkül."""
-    return bool(_FELADAT_MODOSITAS_MINTA.search(ekezet_nelkul(szoveg)))
+#: Faber #12 (11-30, HOPSZ): a FOLYTATÁS. A #13 átírása után a Kommandant ennyit írt: „Leutnant: a Telegram csatornan
+#: beszélünk.” (a maradék is kész). A mondatban nincs „feladat” szó, az eszköz nem töltődött elő, és a Leutnant a saját
+#: előző lépését is letagadta („nincs is ilyen eszközöm”). Ha az előző forduló feladat-módosítás volt (a Kommandant
+#: mondata ilyen, vagy a válasz az `update_task`-ot nevezi meg), a rövid folytatásra az eszköz újra előtöltődik. Folytatás
+#: = saját felismert szándék nélküli pontosítás, vagy a módosítás igéje („és a #17-et is zárd le” — a „#17” csak a
+#: `dokumentum` mintáját hozza). Egy új, felismert kérés (levél, naptár, …) nem örököl: annak a köre nem nő.
+FOLYTATAS_MAX = 300
+_FELADAT_IGE_MINTA = re.compile(_FELADAT_IGE)
+
+
+def feladat_modositas_szandek(szoveg: str, elozo: str = "") -> bool:
+    """Egy meglévő Bridge-feladat címének, állapotának, lezárásának kimondott szándéka — LLM nélkül. `elozo`: az előző
+    forduló (a Kommandant előző üzenete és a válasz); a rövid folytatás ebből örökli a szándékot."""
+    s = ekezet_nelkul(szoveg)
+    if _FELADAT_MODOSITAS_MINTA.search(s):
+        return True
+    e = ekezet_nelkul(elozo)
+    if not e.strip() or len(str(szoveg or "").strip()) > FOLYTATAS_MAX:
+        return False
+    if not (_FELADAT_MODOSITAS_MINTA.search(e) or "update_task" in e):
+        return False
+    sajat = set(szandek(szoveg))
+    return not sajat or (bool(_FELADAT_IGE_MINTA.search(s)) and sajat <= {"dokumentum"})
 
 
 def homokozo_szandek(szoveg: str) -> bool:
