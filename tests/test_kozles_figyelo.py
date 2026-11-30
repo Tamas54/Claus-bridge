@@ -608,7 +608,7 @@ def test_agora_kozlemeny_szovege_destatis():
 def test_agora_kozlemeny_kozzetetel_a_kozles_operatortol(monkeypatch):
     """A Kommandant (11-30): külön operátor („Echolot Release Watch”), nem Von Takt — az ő napi kerete az esszéié."""
     from plugins import agora_duty as ad
-    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: False)
+    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: True)    # True = a szolgálat ENGEDÉLYEZETT
     monkeypatch.setenv("AGORA_OP_KEY_KOZLES", "op-kulcs")
     naplo = []
     monkeypatch.setattr(ad, "_log_act", lambda g, *a: naplo.append(a))
@@ -657,7 +657,7 @@ def test_a_tweet_a_sajat_agora_linkre_mutat(get_db):
 
 def test_kulcs_nelkul_nincs_kozzetetel(monkeypatch):
     from plugins import agora_duty as ad
-    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: False)
+    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: True)    # True = a szolgálat ENGEDÉLYEZETT
     monkeypatch.delenv("AGORA_OP_KEY_KOZLES", raising=False)
 
     async def pub(*a, **kw):
@@ -700,3 +700,36 @@ def test_kabin_tweet_kartya_linkkel_es_og_keppel(get_db):
     assert {x["link"] for x in d} == set(AGORA_LINK.values())
     assert {x["og_kep"] for x in d} == {"https://echolotnews.com/og/agora/a1.png", "https://echolotnews.com/og/agora/a2.png"}
     assert all(x["forras"] == "kozles-figyelo" for x in d)
+
+
+
+def test_kikapcsolt_agora_szolgalatnal_nincs_kozzetetel(monkeypatch):
+    """A `_kill_switch_on` IGAZ = engedélyezett (11-30: a fordított olvasat élesben minden közleményt megállított)."""
+    from plugins import agora_duty as ad
+    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: False)
+    monkeypatch.setenv("AGORA_OP_KEY_KOZLES", "op-kulcs")
+
+    async def pub(*a, **kw):
+        raise AssertionError("kikapcsolt szolgálatnál nem hívhat")
+
+    linkek, hiba = _run(_VALODI_AGORA(lambda: None, kf.sorozat_cfg(CFG, "HU_CPI"), _kesz_esemeny(CFG), kozzetevo=pub))
+    assert linkek == {} and "ki van kapcsolva" in hiba
+
+
+def test_a_valodi_kill_switch_engedelyezett_ha_nincs_beallitva(get_db, monkeypatch):
+    """A valódi `_kill_switch_on` egy üres adatbázison (nincs vészfék-kulcs): a közlemény kimegy."""
+    monkeypatch.setenv("AGORA_OP_KEY_KOZLES", "op-kulcs")
+    conn = get_db()
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS shared_memory (key TEXT PRIMARY KEY, value TEXT)")
+        conn.commit()
+    finally:
+        conn.close()
+    hivasok = []
+
+    async def pub(action, **kw):
+        hivasok.append(kw["lang"])
+        return {"ok": True, "post_id": f"p{len(hivasok)}", "url": f"/agora/p{len(hivasok)}/c"}
+
+    linkek, hiba = _run(_VALODI_AGORA(get_db, kf.sorozat_cfg(CFG, "HU_CPI"), _kesz_esemeny(CFG), kozzetevo=pub))
+    assert hiba is None and sorted(hivasok) == ["en", "hu"] and set(linkek) == {"hu", "en"}

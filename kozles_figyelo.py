@@ -1128,8 +1128,10 @@ async def agora_kozlemeny(get_db, s: dict, e: dict, *, kozzetevo=None) -> tuple[
     Az Agora vészféke a meglévő Agora-szolgálaté (`plugins.agora_duty`); a kulcs az `AGORA_OP_KEY_KOZLES`.
     `kozzetevo(action, **kw)`: az Echolot `agora_action`-je (a teszt cseréli)."""
     from plugins import agora_duty as ad
-    if get_db is not None and ad._kill_switch_on(get_db):
-        return {}, "az Agora vészféke be van kapcsolva"
+    # ⚠ a `_kill_switch_on` IGAZ, ha az Agora-szolgálat ENGEDÉLYEZETT (a neve ellenére; olvasási hibánál hamis) —
+    # 11-30-án az első éles futás a fordított olvasat miatt „vészfék be”-t mondott, miközben a szolgálat élt
+    if get_db is not None and not ad._kill_switch_on(get_db):
+        return {}, "az Agora-szolgálat ki van kapcsolva (vészfék), vagy az állapota nem olvasható"
     kulcs = os.environ.get(AGORA_KULCS_ENV, "").strip()
     if not kulcs:
         return {}, f"nincs a közlés-operátor Agora-kulcsa ({AGORA_KULCS_ENV})"
