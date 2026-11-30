@@ -91,8 +91,11 @@ logger = logging.getLogger("feladat_fokonyv")
 ALLAPOTOK = ("dolgozik", "rad_var", "kesz", "leallitva")
 ALLAPOT_NEV = {"dolgozik": "dolgozik", "rad_var": "rád vár", "kesz": "kész", "leallitva": "leállítva"}
 NYITOTT = ("dolgozik", "rad_var")
-TIPUSOK = ("munka", "kifele", "ugynok_futas")
-TIPUS_NEV = {"munka": "feladat", "kifele": "kifelé ható lépés", "ugynok_futas": "feladat-ügynök futása"}
+#: 11-30: az `ugy` a Coordinator (coordinator.py) ügye — a Kommandant átadott kérése, a résztvevőivel; a sor ugyanez a
+#: tábla (párhuzamos gépezet nincs), a lépését a Coordinator viszi (`_futtato` → `coordinator.lepes`)
+TIPUSOK = ("munka", "kifele", "ugynok_futas", "ugy")
+TIPUS_NEV = {"munka": "feladat", "kifele": "kifelé ható lépés", "ugynok_futas": "feladat-ügynök futása",
+             "ugy": "ügy (Coordinator)"}
 
 KUSZOB_ALAP_USD = 5.0
 KUSZOB_MIN_USD, KUSZOB_MAX_USD = 0.5, 100.0
@@ -270,6 +273,10 @@ class Feladat:
     ujrainditasok: int = 0
     modell: str = ""
     kor_ids: list = field(default_factory=list)
+    #: 11-30, a Coordinator ügye (tipus="ugy"): a résztvevők ([{"n", "fajta", "ref", "allapot", "eredmeny", …}]) és az
+    #: ügygazda saját állapota (próbák, függő lépés, kiküldendő zárójelentés) — a régi sorokban üres
+    resztvevok: list = field(default_factory=list)
+    ugy: dict = field(default_factory=dict)
     letrehozva: float = 0.0
     frissitve: float = 0.0
 
@@ -537,6 +544,9 @@ async def _futtato(fid: int) -> None:
                     return
                 if f.ebresztes and f.ebresztes > _most():
                     return
+                if f.tipus == "ugy":
+                    await _ugy_lepes(fid)          # a Coordinator ügye: a résztvevők kódból, modell csak változásra
+                    return
                 n = next((x["n"] for x in f.kifele if x.get("allapot") == "tervezett"), None)
                 if n is not None:
                     await _kifele_lepes(fid, n)
@@ -564,6 +574,31 @@ async def _futtato(fid: int) -> None:
             await _kerdez(fid, "hiba", f"Elakadtam ({type(e).__name__}). Próbáljam újra? (Válaszolj erre.)")
         except Exception:  # noqa: BLE001
             pass
+
+
+async def _ugy_lepes(fid: int) -> None:
+    """A Coordinator ügyének lépése (coordinator.py). Kikapcsolt Coordinatornál (`COORDINATOR=ki`) semmi."""
+    import coordinator
+    if coordinator.bekapcsolva():
+        await coordinator.lepes(fid)
+
+
+def _ugy_jelez(fajta: str, **ref) -> None:
+    """Egy résztvevő végzett (feladat, feladat-ügynök futása): a Coordinator ránéz az ügyére. Sosem dob."""
+    try:
+        import coordinator
+        coordinator.jelez(fajta, **ref)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("feladat_fokonyv: a Coordinator jelzése kimaradt: %s", e)
+
+
+def _ugy_resztvevo(fajta: str, **ref) -> bool:
+    """Egy nyitott ügy résztvevője-e (akkor a rutin-eredményét a Coordinator zárójelentése váltja). Sosem dob."""
+    try:
+        import coordinator
+        return coordinator.elnyel(fajta, **ref)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ══ 4. A LÉPÉS (Claude Sonnet a feladat-ügynök végrehajtójával) ═══════════════════════════════════════════════════
@@ -945,6 +980,8 @@ async def _lepes_konyvel(fid: int, *, d: dict | None, hiba: str, usd: float, hiv
     if f is not None and ki["szol"]:
         fajta, szoveg = ki["szol"]
         await _szol(f, fajta, szoveg)
+    if f is not None and f.allapot in ("kesz", "leallitva"):
+        _ugy_jelez("feladat", fid=f.id)           # 11-30: ha egy ügy résztvevője, a Coordinator most ránéz
     return bool(ki["tovabb"]) and f is not None and f.allapot == "dolgozik"
 
 
@@ -1270,7 +1307,7 @@ def jel_az_uzenetben(szoveg: str) -> tuple[int, str] | None:
     if m:
         return int(m.group(1)), (sajat[:m.start()] + sajat[m.end():]).strip(" ,:;-—\n") or sajat
     idezett = bizalom._idezett(s)
-    if idezett and "FELADAT" in idezett.upper():
+    if idezett and ("FELADAT" in idezett.upper() or "COORDINATOR" in idezett.upper()):
         m2 = _JEL.search(idezett)
         if m2:
             return int(m2.group(1)), sajat
@@ -1291,6 +1328,9 @@ async def valasz_fogad(fid, szoveg: str, *, csatorna: str = "telegram") -> dict:
         return {"error": "üres üzenet"}
     if f.tipus == "ugynok_futas":
         return {"error": f"a {jel(fid)} egy feladat-ügynök futása — neki a kabin ügynök-ablakában adhatsz utasítást"}
+    if f.tipus == "ugy":
+        import coordinator          # 11-30: az ügy a Coordinatoré — a Kommandant szava az ügyhöz kerül, szó szerint
+        return await coordinator.valasz_fogad(f, sajat, csatorna=csatorna)
     dontes = jovahagyas.valasz(sajat)
     q = f.kerdes or {}
     if _LEALLIT_SZO.match(sajat) or (f.allapot == "rad_var" and q.get("fajta") in ("koltes", "lepes") and dontes == "nem"):
@@ -1444,11 +1484,11 @@ async def uzenet_kezel(szoveg: str, chat_id, csatorna: str = "telegram") -> str 
     uzenet = r.get("uzenet") or (f"Nem sikerült ({jel(fid)}): {r.get('error')}." if r.get("error") else "Rendben.")
     hid = elozmeny_id(f, chat_id)
     _elozmeny_ir(hid, szoveg, "user")
-    sima = f"{FEJLEC.format(id=fid, cim=f.cim)}\n\n{uzenet}"
+    sima = f"{fejlec(f)}\n\n{uzenet}"
     _elozmeny_ir(hid, sima, "assistant")
     if csatorna != "web":
         _uzenet_sor(f, "nyugta", sima)     # webes körben a nyugtát a kör kimenete mutatja (kétszer ne látszódjon)
-    return f"{FEJLEC_HTML.format(id=fid, cim=html.escape(f.cim))}\n\n{html.escape(uzenet)}"
+    return f"{fejlec(f, html_=True)}\n\n{html.escape(uzenet)}"
 
 
 async def kabin_valasz(fid, szoveg: str) -> dict:
@@ -1466,7 +1506,7 @@ async def kabin_valasz(fid, szoveg: str) -> dict:
     uzenet = r.get("uzenet") or f"Nem sikerült: {r.get('error')}."
     hid = elozmeny_id(f)
     _elozmeny_ir(hid, teljes, "user")
-    sima = f"{FEJLEC.format(id=f.id, cim=f.cim)}\n\n{uzenet}"
+    sima = f"{fejlec(f)}\n\n{uzenet}"
     _elozmeny_ir(hid, sima, "assistant")
     _uzenet_sor(f, "nyugta", sima)
     return {**r, "uzenet": uzenet}
@@ -1495,6 +1535,24 @@ def _kommandant_sor(szoveg: str, csatorna: str) -> None:
 
 # ══ 8. ÜZENET A BESZÉLGETÉSBE ═══════════════════════════════════════════════════════════════════════════════════
 
+#: 11-30: a Coordinator ügyének feje (a jel a válasz-útválasztásnak kell: „COORDINATOR · #F12”)
+UGY_FEJLEC_HTML = "🧭 <b>COORDINATOR</b> · #F{id}"
+UGY_FEJLEC = "🧭 COORDINATOR · #F{id}"
+
+
+def fejlec(f: Feladat, *, html_: bool = False) -> str:
+    """A feladat (vagy a Coordinator ügyének) üzenetfeje — HTML-ben a Telegramnak, simán a kabinnak és az előzménynek."""
+    if f.tipus == "ugy":
+        return (UGY_FEJLEC_HTML if html_ else UGY_FEJLEC).format(id=f.id)
+    return FEJLEC_HTML.format(id=f.id, cim=html.escape(f.cim)) if html_ else FEJLEC.format(id=f.id, cim=f.cim)
+
+
+def ablak(f: Feladat) -> str:
+    """A kabin ablaka, ahonnan a kérés jött: a Feldwebelé, a Leutnanté vagy a Coordinatoré."""
+    sz = str(f.forras.get("szerep") or "")
+    return sz if sz in ("leutnant", "coordinator") else "feldwebel"
+
+
 def kabin_link(fid=None) -> str:
     alap = (os.environ.get("BRIDGE_PUBLIC_URL") or "").strip().rstrip("/")
     if not alap and os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
@@ -1505,7 +1563,8 @@ def kabin_link(fid=None) -> str:
 def elozmeny_id(f: Feladat, chat_id=None) -> str:
     """A fő beszélgetés előzménye: a Feldwebelé a chat_id, a Leutnanté `leutnant:<chat_id>` (leutnant.elozmeny)."""
     c = str(f.forras.get("chat_id") or chat_id or (_DEPS["chat_id"]() if _DEPS.get("chat_id") else "") or "web")
-    return f"leutnant:{c}" if f.forras.get("szerep") == "leutnant" else c
+    a = ablak(f)
+    return f"{a}:{c}" if a != "feldwebel" else c
 
 
 def _elozmeny_ir(hid: str, szoveg: str, szerep: str) -> None:
@@ -1524,14 +1583,13 @@ def _uzenet_sor(f: Feladat, fajta: str, szoveg: str) -> int | None:
     get_db = _get_db()
     if get_db is None:
         return None
-    ablak = "leutnant" if f.forras.get("szerep") == "leutnant" else "feldwebel"
     try:
         conn = get_db()
         try:
             cur = conn.execute("INSERT INTO messages (timestamp, sender, recipient, subject, message, priority, status) "
                                "VALUES (?, ?, 'kommandant', ?, ?, 'normal', 'read')",
                                (datetime.now(timezone.utc).isoformat(), azonosito(f.id),
-                                f"Feladat #F{f.id} · {fajta} · ablak={ablak}", szoveg))
+                                f"Feladat #F{f.id} · {fajta} · ablak={ablak(f)}", szoveg))
             mid = cur.lastrowid
             conn.execute("UPDATE messages SET thread_id = ? WHERE id = ?", (mid, mid))
             conn.commit()
@@ -1546,17 +1604,20 @@ def _uzenet_sor(f: Feladat, fajta: str, szoveg: str) -> int | None:
 async def _szol(f: Feladat, fajta: str, torzs: str) -> None:
     """A feladat kérdése, bejelentkezése vagy eredménye UGYANABBA a beszélgetésbe: a kabin ablakába (mindig), a fő
     beszélgetés előzményébe (csak-Claude jellel), és a Kommandant csatornájára, ha onnan jött (a kabinból indított
-    feladat csak a kabinba szól). Sosem dob."""
-    sima = f"{FEJLEC.format(id=f.id, cim=f.cim)}\n\n{torzs}".strip()
+    feladat csak a kabinba szól). 11-30: ha a feladat egy Coordinator-ügy résztvevője, az EREDMÉNYE nem megy ki a
+    csatornára — helyette a Coordinator zárójelentése megy (egy hang); a kérdése, bejelentkezése igen. Sosem dob."""
+    sima = f"{fejlec(f)}\n\n{torzs}".strip()
     _uzenet_sor(f, fajta, sima)
     _elozmeny_ir(elozmeny_id(f), sima, "assistant")
     if f.forras.get("csatorna") == "web":
+        return
+    if fajta == "eredmeny" and f.tipus == "munka" and _ugy_resztvevo("feladat", fid=f.id):
         return
     kuld = _DEPS.get("kuld")
     if kuld is None:
         return
     link = kabin_link(f.id)
-    szoveg = (f"{FEJLEC_HTML.format(id=f.id, cim=html.escape(f.cim))}\n\n{html.escape(torzs[:3200])}"
+    szoveg = (f"{fejlec(f, html_=True)}\n\n{html.escape(torzs[:3200])}"
               + (f"\n\n<a href=\"{html.escape(link, quote=True)}\">a kabinban</a>" if link.startswith("http") else ""))
     try:
         await kuld(szoveg, f)
@@ -1655,6 +1716,7 @@ def ugynok_futas(rid: int, nev: str, kulcs: str, *, allapot: str, feladat: str =
             x.esemeny(("⚠ " + hiba) if hiba else "a futás kész", "hiba" if hiba else "kesz", koltes_usd)
             return x
         tar.modosit(f.id, fv)
+        _ugy_jelez("ugynok", rid=int(rid))        # 11-30: ha egy ügy résztvevője, a Coordinator most ránéz
     except Exception as e:  # noqa: BLE001 — a futás nem állhat meg a főkönyv miatt
         logger.warning("feladat_fokonyv: a feladat-ügynök sora nem írható (#%s): %s", rid, e)
 
@@ -1944,6 +2006,9 @@ def kifele_nezet(f: Feladat, *, reszletes: bool = True, alap_kuszob: float | Non
                         "draft_id": x.get("draft_id"), "indok": x.get("indok") or ""} for x in f.kifele],
             "dokumentumok": f.dokumentumok[-6:], "tervezetek": f.tervezetek[-6:],
             "forras": {k: f.forras.get(k) for k in ("tipus", "szerep", "csatorna", "rid", "ugy_id")},
+            # 11-30: a Coordinator ügyénél a résztvevők (a belső út a kabin ügy-nézetébe, nem a zárójelentésbe)
+            "resztvevok": [{k: x.get(k) for k in ("n", "fajta", "nev", "allapot", "allapot_nev", "eredmeny_rovid")}
+                           for x in f.resztvevok] if f.tipus == "ugy" else [],
             "ablak": f"ugynok:{f.forras.get('rid')}" if f.tipus == "ugynok_futas" and f.forras.get("rid") else None,
             "leallitas": ({"ki": f.leallitas.get("ki"), "ok": f.leallitas.get("ok"),
                            "ido": _iso(f.leallitas.get("ido"))} if f.leallitas else None)}
@@ -1962,12 +2027,18 @@ async def feldwebel_hiv(args: dict, ctx=None, *, kor: dict | None = None, modell
         if muv not in MUVELETEK:
             out = {"error": f"ismeretlen művelet: {muv!r} (lehet: {', '.join(MUVELETEK)})"}
         elif muv == "indit":
-            if kor.get("hatter"):
+            ugy = (await _szalon(fokonyv().olvas, int(kor["ugy"]))) if kor.get("ugy") else None
+            if kor.get("hatter") and ugy is None:
                 out = {"error": "háttérkörből feladat nem indul: a Kommandant szava kell hozzá"}
             else:
-                forras = {"tipus": "beszelgetes", "csatorna": bizalom._kor_csatorna(),
-                          "chat_id": str(kor.get("chat_id") or ""), "szerep": str(kor.get("szerep") or "feldwebel"),
-                          "uzenet": str(kor.get("text") or "")[:FORRAS_UZENET_MAX]}
+                # 11-30: a Coordinator ügyhöz kötött köréből is indulhat — a Kommandant szava az ügyé (szó szerint)
+                forras = {"tipus": "beszelgetes", "csatorna": (ugy.forras.get("csatorna") if ugy else
+                                                               bizalom._kor_csatorna()),
+                          "chat_id": str((ugy.forras.get("chat_id") if ugy else kor.get("chat_id")) or ""),
+                          "szerep": str((ugy.forras.get("szerep") if ugy else kor.get("szerep")) or "feldwebel"),
+                          "uzenet": str((ugy.cel if ugy else kor.get("text")) or "")[:FORRAS_UZENET_MAX]}
+                if ugy is not None:
+                    forras["ugy_id"] = ugy.id
                 out = await indit(cim=args.get("cim") or "", cel=args.get("cel") or "", feltetel=args.get("feltetel") or "",
                                   terv=args.get("terv"), forras=forras)
                 if out.get("ok"):
@@ -2026,6 +2097,8 @@ def pillanatkep_sor(*, limit: int = 5) -> str:
     if _PK["ertek"] is not None and _most() - _PK["ido"] < PK_TTL_S:
         return _PK["ertek"]
     try:
+        # a Coordinator ügyei (11-30) NEM kerülnek ide: a tipikus kör tokenje nem nőhet (a karcsú plafon); a Feldwebel
+        # a `feladat` listájából látja őket, a „hol tart?”-ra a Coordinator felel
         sorok = [f for f in fokonyv().lista(allapotok=NYITOTT, limit=20) if f.forras.get("tipus") == "beszelgetes"]
     except Exception:  # noqa: BLE001
         return ""

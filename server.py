@@ -88,6 +88,7 @@ import feladat_ugynok
 import cimzett
 # LEUTNANT (2026-11-30): a Kommandant hadnagya — állandó ügynök a Feldwebel gépezetével, csak Claude (Sonnet)
 import leutnant
+import coordinator
 import twitter_poszt
 # OPERATION HOG a Bridge-ből (2026-11-23): X-poszt → Echolot hog_prepare → Sonnet ír → a Kommandant jóváhagyja → oldal + tweet
 import hog
@@ -1924,6 +1925,10 @@ async def api_messages(request):
             mentioned = [a for a in ("kimi", "deepseek", "glm5") if f"@{a}" in msg_text]
             if mentioned:
                 _trigger_agent_replies(msg_id, body["sender"], body["message"], mentioned)
+        # COORDINATOR (11-30): a Faber üzenete (megkaptam / állapot / kapu) egy ügy résztvevőjéé lehet — az ügygazda
+        # most ránéz (kódból, modell csak ha a résztvevő végzett)
+        if body.get("sender") == "faber" and body.get("recipient") == "kommandant":
+            coordinator.jelez("faber")
         # LEUTNANT (11-30): az @leutnant említésre a Leutnant válaszol (Claude, háttérkörben, a küldőnek). A futár
         # válasza (idegen szöveg is lehet benne) és a Leutnant saját sora nem indítja.
         if (FELDWEBEL_ENABLED and f"@{leutnant.KULCS}" in str(body.get("message", "")).lower()
@@ -9238,9 +9243,12 @@ def _ai_task_kor(fut, cel: str, task_id: int, title: str, description: str):
     """Az ai_task háttérszálának célfüggvénye kör-gyűjtővel (01): a szál nem örökli a hívó kontextusát, ezért a kör a
     szálban nyílik; az ügynökök és a szintézis hívásai ide könyvelnek, a válasz a kész szintézis."""
     def _szal():
-        with nyom.kor(cel, f"{title}\n{description}", beszelgetes=f"ai_task:{task_id}") as gy:
-            fut()
-            gy.valasz = _ai_task_szintezis(task_id)
+        try:
+            with nyom.kor(cel, f"{title}\n{description}", beszelgetes=f"ai_task:{task_id}") as gy:
+                fut()
+                gy.valasz = _ai_task_szintezis(task_id)
+        finally:
+            coordinator.jelez("ai_task", task_id=task_id)     # 11-30: egy ügy résztvevője lehet (a cron üríti)
     return _szal
 
 
@@ -12366,6 +12374,9 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     if _sz:
         _kor_ut("faber/szandek", llm=False)
         _sz["csatorna"] = csatorna          # a Faber oda válaszol, ahonnan a kérdés jött (kabin vagy Telegram)
+        if _sz.get("szandek") == "kivansag":
+            # 11-30 (a gépi Faber új szabálya): a Kommandant szava szó szerint — ő maga kérte a változást
+            _sz["kommandant_szava"] = _sajat_szoveg(text)
         conn = get_db()
         try:
             mid = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "szandek", faber_relay.szandek_adat(_sz), now())
@@ -12419,6 +12430,22 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         except Exception as e:  # noqa: BLE001
             logger.error("Leutnant responder error: %s", e)
             await _telegram_push(f"{cimzett.fejlec(leutnant.KULCS)} — hiba: {html_escape(str(e)[:500])}")
+        return
+
+    # 3/B. COORDINATOR (2026-11-30): „Coordinator, …”, „Koordinátor, …”, „@coordinator …” — az ügygazda: hol tart,
+    # mi van nyitva, zárd le / módosítsd (modell nélkül, ha a kód dönt; különben a saját köre, csak Claude, Sonnet)
+    if _cim == coordinator.KULCS or (_cim is None and f"@{coordinator.KULCS}" in text_lower):
+        from html import escape as html_escape
+        _kor_ut(coordinator.CEL_BESZELGETES)
+        if not FELDWEBEL_ENABLED:
+            await _telegram_push(f"{cimzett.fejlec(coordinator.KULCS)} — nem érhető el: a Feldwebel-gépezet ki van "
+                                 f"kapcsolva (FELDWEBEL_ENABLED).")
+            return
+        try:
+            _kor_valasz(await coordinator.respond(text, chat_id))
+        except Exception as e:  # noqa: BLE001
+            logger.error("Coordinator responder error: %s", e)
+            await _telegram_push(f"{cimzett.fejlec(coordinator.KULCS)} — hiba: {html_escape(str(e)[:500])}")
         return
 
     mentioned = [a for a in ("kimi", "deepseek", "glm5") if f"@{a}" in text_lower]
@@ -12595,7 +12622,13 @@ async def _gomb_kezel(cq: dict) -> str:
     # 11-30 (09): a FELHŐS kérelem gombját a merge-komponens viszi; a gépié a relayen megy
     felho_valasz = await faber_api.gomb_kezel_async(adat) if "faber_api" in globals() else None
     if felho_valasz is not None:
-        await _telegram_push(felho_valasz)
+        # COORDINATOR (11-30, egy hang): az ügy résztvevőjének „beolvasztva” rutinja nem megy ki — a Coordinator jelent
+        _kid = adat.split(":")[1] if adat.count(":") >= 2 else None
+        if coordinator.elnyel_faber(_kid, felho_valasz):
+            logger.info("Faber #%s (felhő): a gomb eredménye egy ügyé — a Coordinator jelent", _kid)
+        else:
+            await _telegram_push(felho_valasz)
+        coordinator.jelez("faber", kerelem=_kid)
         return "felho"
     conn = get_db()
     try:
@@ -13329,6 +13362,11 @@ def _ui_ugynokok() -> dict:
     _lt_hiany = leutnant.hiany() if FELDWEBEL_ENABLED else "a Feldwebel-gépezet ki van kapcsolva"
     out[leutnant.KULCS] = {"elerheto": _lt_hiany is None, "modell": leutnant.modell(),
                            "megjegyzes": "csak Claude" if _lt_hiany is None else f"{_lt_hiany} — csak Claude-on fut"}
+    # COORDINATOR (11-30): az ügygazda — csak Claude; `COORDINATOR=ki` a vészfék
+    _co_hiany = ("kikapcsolva (COORDINATOR=ki)" if not coordinator.bekapcsolva() else coordinator.hiany()
+                 if FELDWEBEL_ENABLED else "a Feldwebel-gépezet ki van kapcsolva")
+    out[coordinator.KULCS] = {"elerheto": _co_hiany is None, "modell": coordinator.modell(),
+                              "megjegyzes": "csak Claude" if _co_hiany is None else f"{_co_hiany} — csak Claude-on fut"}
     return out
 
 
@@ -13548,13 +13586,14 @@ def _cron_last_due(schedule: str, now_local: datetime, lookback_min: int = 360) 
     return None
 
 
-def _faber_kerelem_onjavitasbol(kivansag: str, repo: str = "bridge") -> int | None:
+def _faber_kerelem_onjavitasbol(kivansag: str, repo: str = "bridge", *, forras: str = "onjavitas") -> int | None:
     """Az önjavító kör (és a Nachtschicht panaszból javítása) kívánsága → aláírt Faber-szándék a műhelynek (alapból
-    `bridge`; ugyanaz az út, mint a szóbeli kérés)."""
+    `bridge`; ugyanaz az út, mint a szóbeli kérés). 11-30: a `forras` kimondott (`onjavitas` / `nachtschicht`) — gépi
+    forrás, a Faber [Mehet]-et kér."""
     conn = get_db()
     try:
         return faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "szandek", faber_relay.szandek_adat(
-            {"szandek": "kivansag", "szoveg": kivansag, "repo": repo, "kerelem": None}), now())
+            {"szandek": "kivansag", "szoveg": kivansag, "repo": repo, "kerelem": None, "forras": forras}), now())
     finally:
         conn.close()
 
@@ -13567,7 +13606,8 @@ async def _nachtschicht_ejszaka():
         from feldwebel.history import add_message
         await nachtschicht.ejszaka(
             forras=nachtschicht.BridgeForras(get_ctx(), get_db), get_db=get_db, memoria_ir=memoria_ir,
-            telegram=csatorna_bekotes.ertesit_rendes, faber_kerelem=_faber_kerelem_onjavitasbol,
+            telegram=csatorna_bekotes.ertesit_rendes, faber_kerelem=functools.partial(
+                _faber_kerelem_onjavitasbol, forras="nachtschicht"),
             elozmeny=lambda t: add_message(TELEGRAM_CHAT_ID, "assistant", t,
                                            nachtschicht.FELADO + futar_kliens.CLAUDE_CSAK_JEL))
     except Exception as e:  # noqa: BLE001 — a cron-szál menjen tovább
@@ -13800,6 +13840,24 @@ def _feladat_fokonyv_bekot() -> None:
 _feladat_fokonyv_bekot()
 
 
+def _coordinator_bekot() -> None:
+    """A COORDINATOR (coordinator.py, 11-30): az ügy a főkönyv sora; a résztvevők a régi mag tábláiból (messages,
+    ai_tasks) kódból; az újrakért Faber-kívánság a relayen, ügyhöz kötve (a Faber nyugtája a kabinba megy)."""
+    def _faber_kivansag(szoveg: str, repo: str = "bridge", kommandant_szava: str = "") -> int | None:
+        conn = get_db()
+        try:
+            return faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "szandek", faber_relay.szandek_adat(
+                {"szandek": "kivansag", "szoveg": szoveg, "repo": repo or "bridge", "kerelem": None, "csatorna": "web",
+                 "csendes": True, "forras": "coordinator", "kommandant_szava": kommandant_szava}), now())
+        finally:
+            conn.close()
+
+    coordinator.beallit(get_db=get_db, faber_kivansag=_faber_kivansag)
+
+
+_coordinator_bekot()
+
+
 def _ugyvivo_bekot() -> None:
     """Az ÜGYVIVŐ (ugyvivo.py, 14): a levél a Feldwebel `send_email`-jén megy — de csak a bizalmi kapun át
     (`bizalom.kapu`, az ügy engedélyével), és csak élesített kapuval ÉS `UGYVIVO_KIFELE`-vel; különben tervezet vagy
@@ -13924,7 +13982,7 @@ async def _pyramid_vegrehajt(f: dict, kontextus: str) -> dict:
         conn = get_db()
         try:
             mid = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "szandek", faber_relay.szandek_adat({
-                "szandek": "kivansag", "repo": "bridge",
+                "szandek": "kivansag", "repo": "bridge", "forras": "pyramid",
                 # a jel a kívánság ELEJÉN: a Faber „megkaptam” üzenete és kapu-kártyája ebből köthető vissza a tételhez
                 "szoveg": (f"KÍVÁNSÁG A {pyramid_vita.faber_jel(vid, n, i)}; a Kommandant parancsa): {leiras}\n\n"
                            f"Háttér: {kontextus[:1500]}")}), now())
@@ -14256,6 +14314,8 @@ async def _cron_loop():
             # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
             # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
             feladat_fokonyv.cron_lepes(now_local)
+            # COORDINATOR (2026-11-30): a szálból jött jelzések (ai_task vége) — az ügyek a főkönyv lépésén mennek
+            coordinator.cron_lepes()
             # ÜGYVIVŐ (2026-11-30, 14): a postafiók óránként (modell nélkül köti az ügyhöz), a válasz értékelése utána, a
             # napi lépés-kör 9 órától egyszer (ugyvivo.py; UGYVIVO=ki leállítja; a levél csak élesítve és UGYVIVO_KIFELE-vel)
             ugyvivo.cron_lepes(now_local)

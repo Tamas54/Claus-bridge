@@ -18,6 +18,8 @@ UGYNOKOK = {
     "feldwebel": {"nev": "FELDWEBEL", "ikon": "🪖"},
     # 11-30, a Kommandant: „lehetne még egy állandó ügynök mondjuk Sonnettel — általános feladatokra” (leutnant.py)
     "leutnant": {"nev": "LEUTNANT", "ikon": "⭐"},
+    # 11-30, a Kommandant: „Elnevezhetünk egy külön ügynököt is »ügygazdának« mondjuk Coordinator-nak” (coordinator.py)
+    "coordinator": {"nev": "COORDINATOR", "ikon": "🧭"},
     "kimi": {"nev": "KIMI", "ikon": "🔭"},
     "deepseek": {"nev": "DEEPSEEK", "ikon": "⚡"},
     "glm5": {"nev": "GLM", "ikon": "🧩"},
@@ -27,7 +29,7 @@ UGYNOKOK = {
 #: A Bridge ügynökei, akik név szerint szólíthatók (a SiliconFlow-n, a saját modelljükön válaszolnak).
 LLM_UGYNOKOK = ("kimi", "deepseek", "glm5")
 #: A név szerint szólítható CLAUDE-ügynökök (11-30): a Feldwebel gépezetével, csak az Anthropic-kapun (leutnant.py).
-CLAUDE_UGYNOKOK = ("leutnant",)
+CLAUDE_UGYNOKOK = ("leutnant", "coordinator")
 
 _NEVEK = (
     (r"kimi", "kimi"),
@@ -36,6 +38,8 @@ _NEVEK = (
     (r"feldwebel|feldvébel|feldvebel", "feldwebel"),
     # a Leutnant (11-30): a Kommandant hadnagya — „Leutnant, …”, „Hadnagy, …”, „@leutnant …” (a kiejtés szerint is)
     (r"leutnant|leutnánt|l[őö]jtnant|lájtnant|hadnagy", "leutnant"),
+    # a Coordinator (11-30): az ügygazda — „Coordinator, …”, „Koordinátor, …”, „@coordinator …”
+    (r"coordinator|koordin[áa]tor|ko-?ordin[áa]tor|[üu]gygazda", "coordinator"),
     (r"faber|fáber", "faber"),
     # cli-Claus: a Kommandant gépén futó Claude Code (11-22: „ha be van kapcsolva a gépen, akkor itt is látnom kéne”).
     # A puszta „Claus” a Bridge (Feldwebel) marad — a bot neve is Claus.

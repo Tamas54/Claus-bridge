@@ -79,6 +79,9 @@ import erintettseg as _erintettseg
 import forraskod as _forraskod
 # VISSZADOBÁS-ŐR (2026-11-30): a kész válasz nem dobhatja vissza a feladatot a Kommandantnak (egy javító újrafutás)
 from feldwebel import visszadobas as _visszadobas
+# 11-30: a COORDINATOR (az ügygazda): az átadó ágak (faber, ai_task, ugynok, feladat, HOPSZ) ügyet nyitnak, az ígért
+# későbbi lépés várakozó ügy lesz — modell nélkül; a követés és a jelentés a coordinator.py-ban
+import coordinator as _coordinator
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -628,6 +631,8 @@ class Szerep:
     #: a csak-Claude kör hibaüzenetének oka (Telegram / kabin)
     claude_ok: str = ("a beszélgetésben tudásbázis-tartalom van, ami csak Claude-nak mehet ki, ezért SiliconFlow-"
                       "tartalékra nem váltok")
+    #: a szerep minden körében előtöltött kategóriák (11-30, a Coordinator: a `feladat` eszköz — az ügyei)
+    elotoltes: tuple = ()
 
     @property
     def fej(self) -> str:
@@ -651,6 +656,21 @@ class HatterKor:
 
     async def jelez(self, szoveg: str) -> None:
         self.hibak.append(str(szoveg or ""))
+
+
+#: 11-30, SZABAD DELEGÁLÁS: a belső munkaadás (a Kommandant engedélye nélkül; kifelé nem hat) és a Coordinator ügyhöz
+#: kötött körének belső írása (a feladatlista) — ezek a háttérkörben is futnak. A kifelé ható lépés nem ilyen.
+BELSO_MUNKAADAS = {"faber": ("kivansag", "allapot"), "ugynok": ("indit", "futtat", "lista", "leallit"),
+                   "feladat": ("indit", "valasz", "lista", "allapot")}
+UGY_BELSO_IRAS = frozenset({"update_task", "create_task"})
+
+
+def _belso_munka(nev: str, args: dict, ugy: bool) -> bool:
+    a = args if isinstance(args, dict) else {}
+    muv = str(a.get("tipus") if nev == "faber" else a.get("muvelet") or "")
+    if muv and muv in BELSO_MUNKAADAS.get(nev, ()):
+        return True
+    return ugy and nev in UGY_BELSO_IRAS
 
 
 #: A háttérkörben kifelé ható lépés (küldés, írás, beállítás) a még nem élesített bizalmi kapu mellett nem fut.
@@ -756,7 +776,7 @@ def _eljaras_kor(fv):
 
 @_eljaras_kor
 async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep: Szerep | None = None,
-                  hatter: HatterKor | None = None) -> str:
+                  hatter: HatterKor | None = None, ugy: int | None = None) -> str:
     """
     Generate a response with native tool use.
     Agent loop: DeepSeek calls tools → results fed back → final response.
@@ -765,7 +785,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     `szerep` (11-30): ki beszél ezzel a gépezettel — alapból a Feldwebel; a Leutnant saját névvel, maggal, céllal
     (Sonnet) és előzménnyel (a hívó a saját `chat_id`-jét adja). `hatter`: HÁTTÉRKÖR (recept, feladatkiosztás,
     @-említés) — nincs LLM nélküli előkör, előzmény, Telegram-kiírás és Bridge-üzenet; az eredmény a visszatérési
-    érték, a hiba és a jegyzet a `hatter`-ben.
+    érték, a hiba és a jegyzet a `hatter`-ben. `ugy` (11-30): a Coordinator végrehajtó köre — az ügy azonosítója; a
+    kör belső írása és munkaadása az ügyhöz kötve fut (`_execute_tool`), az új átadás az ügy résztvevője lesz.
     """
     ctx = get_ctx()
     sz = szerep or FELDWEBEL
@@ -912,6 +933,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     elerheto = {t["function"]["name"] for t in eszkozkeszlet}
     elozo = " ".join(_elozo_szoveg(m) for m in history[-3:-1]) if len(history) > 1 else ""
     kategoriak = eszkoz_ut.szandek(text, elozo)
+    if sz.elotoltes:     # a szerep saját előtöltése (a Coordinator: a `feladat` eszköz — az ügyei)
+        kategoriak = list(kategoriak) + [k for k in sz.elotoltes if k not in kategoriak]
     if strat.aktiv:      # a 12 nyelvű kép (Echolot), a számok (makró) és a Kommandant korábbi gondolatai (tudásbázis)
         kategoriak = [k for k in eszkoz_ut.KATEGORIAK if k in set(kategoriak) | set(_strat.ELOTOLTES)]
     # ELJÁRÁS (04): ha a kérdéshez útmutató vagy megtanult eljárás illik, a Kommandant kimondja („a szokott módon”),
@@ -1022,6 +1045,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         kor_adat["szerep"] = sz.kulcs
     if hatter is not None:
         kor_adat["hatter"] = True
+    if ugy:
+        kor_adat["ugy"] = int(ugy)
 
     model_id = sz.modell or ctx.siliconflow_models.get(agent_id, "deepseek-ai/DeepSeek-V4-Pro")
 
@@ -1261,7 +1286,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         _visszadobas_jel(visszadobas, final_content)
 
     # HOPSZ: a kör eszközhibái és a válasz („nem tudom, mi a …”, „nincs … eszközöm”) — determinisztikus, sosem dob
-    hopsz_kor.vege(final_content, vedett=vedett)
+    _hopsz_mid = hopsz_kor.vege(final_content, vedett=vedett)
+    # COORDINATOR (11-30): a HOPSZ a Kommandant kérését adja át a Fabernek — az ügygazda viszi végig (coordinator.py)
+    if _hopsz_mid and hatter is None:
+        await _coordinator.atadas_utana("hopsz", {}, json.dumps({"relay": int(_hopsz_mid)}), kor_adat)
 
     if not final_content:
         # Debug: show what happened in each round
@@ -1300,6 +1328,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _r = await asyncio.to_thread(_strat.rogzit, _all, forras="feldwebel", kerdes=text[:500],
                                          modell=kiszolgalo, szandek=strat.ok)
             strat_jegyzet = _strat.rogzites_jegyzet(_all, _r)
+
+    # COORDINATOR (11-30): a válasz egy KÉSŐBBI lépést ígér („holnap 14:00 után megnézem”), és a körből nem nyílt ügy →
+    # várakozó ügy: az időpontban a Coordinator maga hajtja végre (coordinator.varakozo_atadas; modell nélkül dönt)
+    await _coordinator.varakozo_atadas(final_content, kor_adat)
 
     # Store in history — a tudásbázis-tartalmú válasz jelölve: a következő körökben csak Claude láthatja; a stratégiai
     # forduló is jelölve (a Kommandant válasza erre stratégiai folytatás — strategiai.elozo_strategiai)
@@ -1493,9 +1525,10 @@ async def _econ_via_statdata(name: str, args: dict):
 
 FABER_DEF = {"type": "function", "function": {
     "name": "faber",
-    "description": ("Üzenet a FABERNEK, a Kommandant gépén futó műhelynek (Claude Code): kódot ír, hibát javít, teszteli, "
-                    "és Telegramon jóváhagyást kér — élesíteni csak a Kommandant [Mehet]-je után tud. "
-                    "tipus: kivansag (mit csináljon), allapot (mit csinál most), jovahagy / elvet (egy függő kérelemről)."),
+    "description": ("Üzenet a FABERNEK, a Kommandant gépén futó műhelynek (Claude Code): kódot ír, hibát javít, teszteli. "
+                    "A Kommandant saját kérésére zöld teszt után magától élesít; gépi forrásnál és kritikus fájlnál "
+                    "[Mehet]-et kér. tipus: kivansag (mit csináljon), allapot (mit csinál most), jovahagy / elvet (egy "
+                    "függő kérelemről — csak a Kommandant kimondott szavára)."),
     "parameters": {"type": "object", "properties": {
         "tipus": {"type": "string", "enum": ["kivansag", "allapot", "jovahagy", "elvet"]},
         "szoveg": {"type": "string", "description": "a kívánság vagy a megjegyzés, magyarul, önállóan érthetően"},
@@ -1561,13 +1594,27 @@ def _faber_csatol(k: dict, szoveg: str, *, sor=None) -> bool:
         return False
 
 
-def _faber_uzen(args: dict, ctx) -> str:
+def _faber_uzen(args: dict, ctx, kor: dict | None = None) -> str:
     """A Feldwebel → Faber út: aláírt szándék a Bridge-relayen (ugyanaz, mint a Kommandant szóbeli kérése). Új
-    kívánság előtt: ha egy nyitott kérelem ugyanarról szól, ahhoz csatol, újat nem nyit (`faber_nyitott_azonos`)."""
+    kívánság előtt: ha egy nyitott kérelem ugyanarról szól, ahhoz csatol, újat nem nyit (`faber_nyitott_azonos`).
+    11-30: az ügyhöz kötendő kívánság (a Kommandant körében) a relay-adatban jelzi, hogy a Faber rutin-nyugtája a
+    kabinba menjen (`coordinator.faber_relay_adat`); a válasz a relay azonosítóját is hordozza (a Coordinator ezzel köti)."""
     import faber_relay
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     adat = {"szandek": args.get("tipus") or "allapot", "szoveg": str(args.get("szoveg") or ""),
             "repo": args.get("repo"), "kerelem": args.get("kerelem")}
+    if adat["szandek"] in ("jovahagy", "elvet"):
+        # 11-30, BIZTONSÁG: a gépi kérelem [Mehet]-je (és Mégse-je) kizárólag a Kommandanté — a modell nem dönthet
+        # helyette; a KÓD nézi, hogy a Kommandant MOSTANI üzenete kimondott igen (nem) erre a kérelemre
+        tilt = _faber_dontes_tiltva(adat["szandek"], adat.get("kerelem"), kor, ctx)
+        if tilt:
+            return json.dumps({"error": tilt["ok"], "kerdes": tilt["kerdes"], "nem_futott": True}, ensure_ascii=False)
+    kszava, forras = _faber_forras(kor)
+    if forras:
+        adat["forras"] = forras
+    if kszava and adat["szandek"] == "kivansag":
+        adat["kommandant_szava"] = kszava
+    adat = _coordinator.faber_relay_adat(adat, kor)
     if adat["szandek"] == "kivansag" and adat["szoveg"].strip():
         k = faber_nyitott_azonos(adat["szoveg"], adat["repo"])
         if k is not None and _faber_csatol(k, adat["szoveg"]):
@@ -1584,8 +1631,89 @@ def _faber_uzen(args: dict, ctx) -> str:
         conn.close()
     if not mid:
         return json.dumps({"hiba": "a Faber-relay nem elérhető (nincs Telegram-token a Bridge-en)"}, ensure_ascii=False)
-    return json.dumps({"ok": True, "uzenet": "Továbbítva a Fabernek; a gépen felveszi, és Telegramon ő maga válaszol."},
+    return json.dumps({"ok": True, "relay": int(mid),
+                       "uzenet": "Továbbítva a Fabernek; a gépen felveszi, és Telegramon ő maga válaszol."},
                       ensure_ascii=False)
+
+
+def _faber_forras(kor: dict | None) -> tuple[str, str]:
+    """(a Kommandant szava szó szerint, a forrás) a Faber-relayhez. A forrás a kör szerepe (feldwebel, leutnant,
+    coordinator); ügyhöz kötött körben az ügy EREDETI Kommandant-szava és `coordinator`. Háttérkörben nincs Kommandant-
+    szó. Sosem dob."""
+    try:
+        k = kor or {}
+        if k.get("ugy"):
+            import feladat_fokonyv
+            f = feladat_fokonyv.fokonyv().olvas(int(k["ugy"]))
+            return (str(f.cel or "") if f is not None else ""), "coordinator"
+        forras = str(k.get("szerep") or "feldwebel") if k else ""
+        if not k or k.get("hatter"):
+            return "", forras
+        return _bizalom.sajat_szavak(k.get("text") or "").strip()[:4000], forras
+    except Exception as e:  # noqa: BLE001
+        logger.debug("Faber-relay: a forrás nem állapítható meg: %s", e)
+        return "", ""
+
+
+#: a Faber-kapu üzenete után ennyi ideig számít egy puszta „igen” a kapu-kérdésre adott válasznak
+FABER_IGEN_ABLAK_S = 6 * 3600
+_FABER_IGEN = _re.compile(r"\b(mehet|[ée]les[íi]tsd|[ée]les[íi]theted|j[óo]v[áa]hagyom|igen|csin[áa]ld)\b", _re.I)
+_FABER_NEM = _re.compile(r"\b(m[ée]gse|m[ée]gsem|vesd\s+el|elvetem|ne\s+[ée]les[íi]tsd|ne\s+csin[áa]ld)\b", _re.I)
+
+
+def _faber_dontes_tiltva(szandek: str, kerelem, kor: dict | None, ctx) -> dict | None:
+    """A Feldwebel/Leutnant `faber` jovahagy / elvet hívása CSAK akkor fut, ha a Kommandant MOSTANI üzenete
+    determinisztikusan kimondja: „mehet a #13” (a szám egyezik), vagy puszta igen / nem közvetlenül a Faber kapu-kérdése
+    után (a legutóbbi `faber:kapu` óta ez az egyetlen üzenete, és a kérelem az a kérelem). LLM nem dönt. → None, ha
+    futhat; különben {"ok", "kerdes"} — a modell egy mondatban kérdezzen rá. Sosem dob (kétség: tiltva)."""
+    import faber_relay
+    from feldwebel import jovahagyas
+    szam = int(kerelem) if str(kerelem or "").strip().isdigit() else None
+    jel = f"#{szam}" if szam else "a függő kérelmet"
+    kerdes = (f"Élesítsem {jel}? (igen / nem)" if szandek == "jovahagy" else f"Elvessem {jel}? (igen / nem)")
+    tilt = {"ok": ("a Faber-kérelem jóváhagyása és elvetése kizárólag a Kommandanté: a mostani üzenete nem mondja ki "
+                   "erre a kérelemre — kérdezz rá egy mondatban"), "kerdes": kerdes}
+    try:
+        k = kor or {}
+        if not k or k.get("hatter") or k.get("ugy"):
+            return tilt
+        sajat = _bizalom.sajat_szavak(k.get("text") or "").strip()
+        if not sajat:
+            return tilt
+        minta = _FABER_IGEN if szandek == "jovahagy" else _FABER_NEM
+        dontes = jovahagyas.valasz(sajat)
+        kimondott = faber_relay._kerelem_szam(sajat)
+        if kimondott is not None:
+            # „mehet a #13”, „élesítsd a 13-ast” — a szám és a szándék egyezzen
+            if (szam is None or kimondott == szam) and minta.search(sajat) and not (
+                    szandek == "jovahagy" and _FABER_NEM.search(sajat)):
+                return None
+            return tilt
+        if dontes != ("igen" if szandek == "jovahagy" else "nem") and not (
+                len(sajat) <= 40 and minta.search(sajat)):
+            return tilt
+        # puszta igen / nem: KÖZVETLENÜL a Faber kapu-kérdése után (azóta ez az egyetlen Kommandant-üzenet)
+        conn = ctx.get_db()
+        try:
+            kapu = conn.execute("SELECT id, timestamp, message FROM messages WHERE sender = 'faber' AND "
+                                "recipient = 'kommandant' AND subject = 'faber:kapu' ORDER BY id DESC LIMIT 1").fetchone()
+            if kapu is None:
+                return tilt
+            utana = conn.execute("SELECT COUNT(*) FROM messages WHERE sender = 'kommandant' AND id > ?",
+                                 (kapu["id"],)).fetchone()[0]
+        finally:
+            conn.close()
+        try:
+            kid = int(json.loads(kapu["message"] or "{}").get("id") or 0)
+            kor_s = (datetime.now(timezone.utc) - datetime.fromisoformat(str(kapu["timestamp"]))).total_seconds()
+        except (TypeError, ValueError):
+            return tilt
+        if utana > 1 or kor_s > FABER_IGEN_ABLAK_S or (szam is not None and szam != kid):
+            return tilt
+        return None
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Faber-döntés: az ellenőrzés hibával (tiltva): %s", e)
+        return tilt
 
 
 async def _eszkozkeszlet() -> list:
@@ -1720,9 +1848,12 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
     hatter = bool((kor or {}).get("hatter"))
     if hatter and not _bizalom.elesitve():
         # HÁTTÉRKÖR (11-30, a Leutnant recept-, feladat- és említés-köre): nincs a Kommandant szava, ami fedné — a még
-        # nem élesített kapu mellett (ki / árnyék) kifelé ható lépés nem fut; élesítve a kapu dönt (javaslat)
+        # nem élesített kapu mellett (ki / árnyék) kifelé ható lépés nem fut; élesítve a kapu dönt (javaslat).
+        # 11-30, SZABAD DELEGÁLÁS (a Kommandant: „Hogy az adott feladatot Ő amúgy kiad-e alügynöknek … az nem érdekel
+        # bennünket”): a BELSŐ munkaadás (Faber-kívánság, feladat-ügynök futtatása, feladat) háttérkörben is fut; a
+        # Coordinator ügyhöz kötött köre (`ugy`) a belső írást is megteheti (a Kommandant kérése szó szerint az ügyben)
         o = _bizalom.osztaly(name, a)
-        if o not in _bizalom.FUTO_OSZTALY:
+        if o not in _bizalom.FUTO_OSZTALY and not _belso_munka(name, a, bool((kor or {}).get("ugy"))):
             return json.dumps({"error": HATTER_TILTAS.format(forras=szerep_kulcs, nev=name,
                                                              osztaly=_bizalom.OSZTALY_NEV.get(o, o))},
                               ensure_ascii=False)
@@ -1763,7 +1894,8 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         bk = _bizalom.kor_feldwebel(ctx.get_db, (kor or {}).get("chat_id")) if kor else None
         return _bizalom.szabaly_eszkoz(args or {}, bk)
     if name == "faber":
-        return _faber_uzen(args or {}, ctx)
+        # COORDINATOR (11-30): a kívánság a Kommandant kéréséből → ügy, az ügygazda viszi végig, és ő jelent
+        return await _coordinator.atadas_utana(name, args, _faber_uzen(args or {}, ctx, kor=kor), kor)
     if name == _eljaras.ESZKOZ:
         # a megtanult eljárás a Kommandant munkájából született: kínai modellnek nem megy (mint a tudásbázis)
         if modell and not futar_kliens.claude_modell(modell):
@@ -1777,12 +1909,14 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # FELADAT-ÜGYNÖK (2026-11-23): „indíts egy ügynököt, ami…”, „állítsd le a kamatfigyelőt”. Az ügynök Claude-on
         # fut, a naplója SiliconFlow-ügynökhöz nem kerül (feladat_ugynok.py), ezért tudásbázis-tartalmú körben is mehet.
         import feladat_ugynok
-        return await feladat_ugynok.feldwebel_hiv(args or {}, ctx, vedett=vedett, kor=kor)
+        return await _coordinator.atadas_utana(
+            name, args, await feladat_ugynok.feldwebel_hiv(args or {}, ctx, vedett=vedett, kor=kor), kor)
     if name == "feladat":
         # FELADAT-FŐKÖNYV (2026-11-30, 08/B): az önálló, több lépéses munka. A Kommandant üzenete (`kor["text"]`) szó
         # szerint megy át; a feladat Claude-on fut, és SiliconFlow-kör csak címet, állapotot kap (feladat_fokonyv.py).
         import feladat_fokonyv
-        return await feladat_fokonyv.feldwebel_hiv(args or {}, ctx, kor=kor, modell=modell)
+        return await _coordinator.atadas_utana(
+            name, args, await feladat_fokonyv.feldwebel_hiv(args or {}, ctx, kor=kor, modell=modell), kor)
     if name == "vita":
         # PYRAMID-VITA (2026-11-23): „vitassák meg…”, „a 18-as vitához: …”, „jó, csináljátok ezt…” (parancs). A
         # résztvevők SiliconFlow-modellek: tudásbázis-tartalmú körből a szöveg nem mehet (`futar_kliens.SF_FELE_IRASKOR`).
@@ -2014,8 +2148,9 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
                 title=title, description=description + date_info, assigned_by="feldwebel",
                 news_context=news_context,
             )
-            # Return immediately — user can ask for results later with read_task_results
-            return result_json
+            # Return immediately — user can ask for results later with read_task_results. 11-30: a Kommandant kéréséből
+            # ügy lesz — az eredményt a Coordinator veti össze a kéréssel, és ő jelent (coordinator.py)
+            return await _coordinator.atadas_utana(name, args, result_json, kor)
         except Exception as e:
             return json.dumps({"error": str(e)})
 

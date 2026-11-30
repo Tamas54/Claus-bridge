@@ -160,6 +160,8 @@ UGYNOKOK = {
     "feldwebel": ("Claus · Feldwebel", "fő asszisztens — Telegrammal közös"),
     # 11-30: a Kommandant hadnagya (leutnant.py) — a Feldwebel gépezetével, saját előzménnyel, csak Claude (Sonnet)
     "leutnant": ("Leutnant", "hadnagy, általános feladatokra · Sonnet"),
+    # 11-30: az ügygazda (coordinator.py) — amit átadtak, végigviszi és egyszer jelent; csak Claude (Sonnet)
+    "coordinator": ("Coordinator", "ügygazda: végigviszi, egyszer jelent · Sonnet"),
     "kimi": ("Kimi", "kutató, elemző · 256k"),
     "deepseek": ("DeepSeek", "gyors gondolkodás, kritikus"),
     "glm5": ("GLM-5.3", "kódoló, eszközhasználó"),
@@ -524,7 +526,7 @@ def _kartya_kifele(c: dict) -> dict:
 
 _SUBJ_MODELL = re.compile(r"modell=([^\s·]+)")
 _SUBJ_ESZKOZ = re.compile(r"eszközök=([^\s·]+)")
-_SZOVEG_EMLITES = re.compile(r"@(kimi|deepseek|glm5|leutnant)\b", re.I)
+_SZOVEG_EMLITES = re.compile(r"@(kimi|deepseek|glm5|leutnant|coordinator)\b", re.I)
 
 
 def _subject_nyom(subject: str) -> tuple[str | None, list[str]]:
@@ -581,7 +583,10 @@ def _futas_szoveg(d: dict) -> str:
 #: A Fabernek a Bridge-ből, GÉPI forrásból küldött kérelmek (`hopsz.jelez(..., forras=…)`): a Faber-ablakban
 #: rendszer-tételként, a saját feliratukkal jelennek meg — nem a Kommandant szavaként, és a Feldwebel-ablakban sem.
 #: A tanuló (11-29, `tanulo_bekotes`) ugyanazon a HOPSZ-kapun küld, `forras="tanulo"`-val.
-GEPI_FABER_FORRAS = {"hopsz": "🔧 HOPSZ → Faber", "tanulo": "🔧 Tanuló → Faber"}
+GEPI_FABER_FORRAS = {"hopsz": "🔧 HOPSZ → Faber", "tanulo": "🔧 Tanuló → Faber",
+                     # 11-30: a többi gépi út is kimondott forrással megy (a kabinban nem a Kommandant buborékja)
+                     "onjavitas": "🔧 Önjavítás → Faber", "nachtschicht": "🔧 Nachtschicht → Faber",
+                     "feladat-ugynok": "🔧 Feladat-ügynök → Faber", "pyramid": "🔧 Pyramid-parancs → Faber"}
 
 
 def _osztalyoz(r, relay: dict) -> list[tuple[str, dict]]:
@@ -734,7 +739,8 @@ def _utolsok(conn, k_faber: bytes | None) -> tuple[dict, int]:
 #: A beszélő-fej: opcionális ikon (cimzett.fejlec, 11-22), <b>NÉV</b>, opcionális „· modell” a sor végéig, opcionális „—”.
 _FEJ = re.compile(r"^\s*(?:[^\s<]{1,4}\s+)?<b>([^<]{1,40})</b>[ \t]*(?:·[^\n—]*)?\s*(—\s*)?")
 _BESZELOK = {"FELDWEBEL": "feldwebel", "FELDWEBEL DEBUG": "feldwebel", "KIMI": "kimi", "DEEPSEEK": "deepseek",
-             "GLM5": "glm5", "GLM": "glm5", "BRIDGE": "feldwebel", "LEUTNANT": "leutnant", "LEUTNANT DEBUG": "leutnant"}
+             "GLM5": "glm5", "GLM": "glm5", "BRIDGE": "feldwebel", "LEUTNANT": "leutnant", "LEUTNANT DEBUG": "leutnant",
+             "COORDINATOR": "coordinator", "COORDINATOR DEBUG": "coordinator"}
 
 
 def tg_szoveg(tg_html: str, alap_ki: str) -> dict:
@@ -771,6 +777,8 @@ async def _faber_kor(szoveg: str, k) -> None:
         if sz is None:
             sz = {"szandek": "kivansag", "szoveg": szoveg, "repo": faber_relay._repo_szo(szoveg), "kerelem": None}
         sz["szoveg"] = szoveg
+        # 11-30: a kabin Faber-ablakába írt szöveg a Kommandant szava (a Faber ebből tudja, hogy ő kérte)
+        sz["forras"], sz["kommandant_szava"] = "kabin", szoveg
         tipus, adat = "szandek", faber_relay.szandek_adat(sz)
         nyugta = faber_relay.NYUGTA.get(sz["szandek"], "Rendben, szólok a Fabernek.")
         k.nyom["faber"] = {k2: sz.get(k2) for k2 in ("szandek", "repo", "kerelem")}

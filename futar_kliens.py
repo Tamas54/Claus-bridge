@@ -81,10 +81,12 @@ CLAUDE_POSTAK = frozenset({"cli-claus", "web-claus"})
 #: sender = recipient = 'ugynok:<id>'; az ügynök olvashat tudásbázist), és (11-27) a Claude-példányok postája
 #: (`CLAUDE_POSTAK`: oda tudásbázis-tartalmú körből is megy üzenet, és a válaszuk is hordozhat ilyet). A
 #: SiliconFlow-ügynökök kontextusépítője és a DeepSeek-formázású reggeli összefoglaló ezeket SOHA nem veszi fel.
-#: 11-30: a Leutnant (leutnant.py, csak Claude) sorai is — a válasza levelet, naptárt, tudásbázist hordozhat.
-SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', 'leutnant') "
+#: 11-30: a Leutnant (leutnant.py, csak Claude) sorai is — a válasza levelet, naptárt, tudásbázist hordozhat; és a
+#: Coordinator (coordinator.py, az ügygazda) sorai — az ügyekben személyes adat van.
+SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', 'leutnant', "
+                  "'coordinator') "
                   "AND recipient NOT IN ('futar', 'futar-valasz', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', "
-                  "'leutnant') "
+                  "'leutnant', 'coordinator') "
                   "AND sender NOT LIKE 'ugynok:%' AND recipient NOT LIKE 'ugynok:%' "
                   # 11-30 (08/B): a feladat-főkönyv üzenetei (a Kommandant leveleiből, naptárából is dolgozhat)
                   "AND sender NOT LIKE 'feladat:%' AND recipient NOT LIKE 'feladat:%')")

@@ -65,8 +65,8 @@ U_UGYNOK = """FELADAT-ÜGYNÖKÖK (`ugynok` eszköz) — a Kommandant saját, n�
   „Indítsd újra” → ujraindit; „futtasd most” → futtat (bemenet: ha mond hozzá valamit); „szüntesd meg” → megszuntet.
 - MÓDOSÍTÁS → muvelet="modosit", csak a változó mezőkkel: „a kamatfigyelő legyen tömörebb” → extra_prompt (a TELJES új
   szöveg: a lista megmutatja a mostanit); „Opusszal fusson” → modell="opus"; „reggel 8-kor” → utemezes; „vitassa meg
-  Kimivel” → vitapartnerek (a TELJES új lista); „adhasson kívánságot a Fabernek” → utasithat. Jogot (vitapartnerek,
-  utasithat) csak akkor adj, ha a Kommandant ebben az üzenetében kimondja.
+  Kimivel” → vitapartnerek (a TELJES új lista); „adhasson kívánságot a Fabernek” → utasithat. A kérdezés és a
+  munkaadás (Faber, másik ügynök) minden ügynöknek alapjog (11-30): engedélyt erre nem kell kérni.
 - Modell: sonnet (alap), haiku, opus, vagy kimi / deepseek / dsflash / glm5 (SiliconFlow). Tudásbázis, Gmail és
   naptár csak Claude-modellnél; ha a hiba ezt mondja, mondd el a Kommandantnak, és ajánlj Claude-modellt.
 - Saját költségkeret (alap $0.50 futásonként, $10 havonta); a kabinban saját ablaka van. Kifelé nem lép: levélből

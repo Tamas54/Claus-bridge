@@ -611,7 +611,7 @@ def _forras_chat(chat_id) -> str:
 
 #: a Kommandant ugyanazon beszélgetésének szerep-előzményei: a Feldwebelé a puszta chat_id, a Leutnanté
 #: `leutnant:<chat_id>` (leutnant.elozmeny)
-TESTVER_ELOTAGOK = ("leutnant:",)
+TESTVER_ELOTAGOK = ("leutnant:", "coordinator:")
 #: a futó (beszélgetésből indított) feladatok kiinduló üzenetéből legfeljebb ennyi kerül a bíró elé
 FELADAT_UZENET_MAX = 3
 
@@ -633,7 +633,8 @@ def _feladat_uzenetek(azonositok: list[str]) -> list[Uzenet]:
         ki = []
         for f in ff.fokonyv().lista(allapotok=ff.NYITOTT, limit=20):
             fr = f.forras or {}
-            if fr.get("tipus") != "beszelgetes" or str(fr.get("chat_id") or "") not in azonositok:
+            # 11-30: a Coordinator ügye is delegált kérés (a Kommandant szava szó szerint, `tipus="ugy"`)
+            if fr.get("tipus") not in ("beszelgetes", "ugy") or str(fr.get("chat_id") or "") not in azonositok:
                 continue
             szoveg = sajat_szavak(fr.get("uzenet") or "")[:UZENET_KAR]
             if szoveg:

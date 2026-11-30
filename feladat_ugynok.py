@@ -494,7 +494,10 @@ _PARTNER_SZAVAK = ((r"^opus", "opus"), (r"^kimi", "kimi"), (r"^(deep[\s-]?seek|d
                    (r"^glm", "glm5"), (r"^(feldwebel|feldv[eé]bel|claus\b)", "feldwebel"), (r"^f[aá]ber", "faber"))
 #: ALAPELV (11-24, a Kommandant): „ha elszúrja: BÁRMELYIK ÜGYNÖKÖT MEGKÉRDEZHETI”. A kérdezés (`megvitat`) alapjog,
 #: nem kell rá a Kommandant külön engedélye: minden futás megkapja a fix partnereket és a többi ügynököt (legfeljebb
-#: ennyit). MUNKÁT adni (`utasit`) továbbra is csak engedéllyel lehet; az adatvédelmi kapu (kínai modell) változatlan.
+#: ennyit). 11-30, SZABAD DELEGÁLÁS (a Kommandant: „Hogy az adott feladatot Ő amúgy kiad-e alügynöknek, külön létrehoz-e
+#: kettőt, utána megszünteti-e, az nem érdekel bennünket. Az érdekel bennünket, hogy végrehajtja-e a feladatot.”): MUNKÁT
+#: adni (`utasit`) is alapjog — a Faber (kívánság) és a többi ügynök engedély nélkül (`alap_utasithat`). Ami marad: a
+#: láncolás-őr, a futásonkénti plafon (költség), a leállított ügynök nem indul, és az adatvédelmi kapu (kínai modell).
 ALAP_PARTNER_UGYNOK_MAX = 12
 
 
@@ -511,6 +514,22 @@ def alap_vitapartnerek(conn, u: dict) -> list[dict]:
         lista.append({"id": a, "nev": _meta(row).get("nev") or row["name"]})
         van.add(a)
     lista += [p for p in u.get("vitapartnerek") or [] if p["id"] not in van]
+    return lista
+
+
+def alap_utasithat(conn, u: dict) -> list[dict]:
+    """11-30, szabad delegálás: kinek adhat munkát a futás — a Faber (kívánság) és az ügynökök (azonosító szerint,
+    legfeljebb `ALAP_PARTNER_UGYNOK_MAX`), ÖNMAGÁVAL együtt (az `utasit` eszköz így minden ügynöknél bájtra azonos — a
+    prompt-gyorsítótár miatt; önmagát a végrehajtó utasítja el). A listán kívüli, korábban adott partner a végére."""
+    lista = [{"id": k, "nev": n} for k, n in UTASIT_FIX.items()]
+    van = set(UTASIT_FIX)
+    for row in _sorok(conn):
+        if len(van) - len(UTASIT_FIX) >= ALAP_PARTNER_UGYNOK_MAX:
+            break
+        a = azonosito(row["id"])
+        lista.append({"id": a, "nev": _meta(row).get("nev") or row["name"]})
+        van.add(a)
+    lista += [p for p in u.get("utasithat") or [] if p["id"] not in van]
     return lista
 
 
@@ -959,9 +978,10 @@ ESZKOZ_DEF = {"type": "function", "function": {
         "kamatfigyelő Opusszal fusson”, „a kamatfigyelő vitassa meg Kimivel”, „állítsd le a kamatfigyelőt”. muvelet: "
         "indit (új: nev + feladat; ismétlődőhöz utemezes, üresen egyszer és azonnal), lista, modosit (csak a megadott "
         "mezők változnak), leallit, ujraindit, futtat (most egyszer, opcionális bemenet), megszuntet, dokumentum (a "
-        "legutóbbi jelentés Word-dokumentumként, szerkesztő-linkkel: „kéne ez nekem dokumentumban”). Csak a Kommandant "
-        "kifejezett kérésére indíts, módosíts vagy szüntess meg; jogot (vitapartnerek, utasithat) csak akkor adj, ha a "
-        "Kommandant kimondja. Az ügynök kifelé nem lép (levél, naptár, publikálás, fizetés): legfeljebb tervezetet "
+        "legutóbbi jelentés Word-dokumentumként, szerkesztő-linkkel: „kéne ez nekem dokumentumban”). Belső munkára "
+        "(a Kommandant kérésének végrehajtásához) engedély nélkül indíthatsz, futtathatsz és leállíthatsz ügynököt; a "
+        "Kommandant meglévő ügynökét az ő kérésére módosítsd vagy szüntesd meg. A kérdezés és a munkaadás (vitapartner, "
+        "utasítás) minden ügynöknek alapjog. Az ügynök kifelé nem lép (levél, naptár, publikálás, fizetés): legfeljebb tervezetet "
         "készít. A válasz `uzenet` mezőjét add tovább."),
     "parameters": {"type": "object", "properties": {
         "muvelet": {"type": "string", "enum": list(MUVELETEK)},
@@ -1011,8 +1031,8 @@ ESZKOZ_DEF = {"type": "function", "function": {
 #: A Feldwebel-eszköz válaszából az ÉRINTETT ügynöknél kimarad a feladat és az extra prompt: a Feldwebel köre
 #: SiliconFlow-on is futhat, a válasza pedig jelöletlenül kerül az előzménybe.
 FELDWEBELNEK_REJTETT = ("feladat", "extra_prompt")
-#: Jogot (vitapartner, utasítás) a Feldwebelen át csak akkor adunk, ha a Kommandant SAJÁT üzenete erről szól — egy
-#: levélbe vagy weboldalba rejtett utasítás így nem bővítheti egy ügynök jogait.
+#: 11-30 óta NEM kapu (szabad delegálás): a kérdezés és a munkaadás minden ügynöknek alapjog, a mező csak a listán
+#: kívüli partnert adja hozzá. Korábban: „jogot csak a Kommandant SAJÁT üzenetére” (a `feldwebel_hiv` elutasította).
 JOG_JEL = re.compile(r"vit[aá]|vitass|megvitat|konzult|megbesz|egyeztet|k[eé]rdez|utas[ií]t|feladatot ad|megb[ií]z|"
                      r"sz[oó]lhat|jog|enged|partner|faber|f[aá]ber|kimi|deepseek|d[ií]psz[ií]k|glm|feldwebel", re.I)
 
@@ -1026,16 +1046,10 @@ def _feldwebelnek(out: dict) -> dict:
 
 
 async def feldwebel_hiv(args: dict, ctx, *, vedett: bool = False, kor: dict | None = None) -> str:
-    """A Feldwebel `ugynok` eszköze (szóban: Telegram vagy kabin). `vedett`: a kör tudásbázis-tartalmú. `kor`: a
-    Kommandant üzenete — a jogosultság-adáshoz kell, hogy ő mondja ki."""
+    """A Feldwebel `ugynok` eszköze (szóban: Telegram vagy kabin). `vedett`: a kör tudásbázis-tartalmú. 11-30: a
+    vitapartner és az utasítás joga alapjog (szabad delegálás) — a Kommandant kimondott szava ehhez már nem kapu."""
     args = args if isinstance(args, dict) else {}
     muvelet = str(args.get("muvelet") or "")
-    if muvelet in ("indit", "modosit") and any(_partner_lista(args.get(m)) for m in JOG_MEZOK):
-        szoveg = str((kor or {}).get("text") or "")
-        if not JOG_JEL.search(szoveg):
-            return json.dumps({"error": "jogot (vitapartner, utasítás) csak a Kommandant kifejezett kérésére adok — "
-                                        "ebben az üzenetben nem kérte. Mondja ki, pl. „a kamatfigyelő vitassa meg "
-                                        "Kimivel”."}, ensure_ascii=False)
     out = vegrehajt(muvelet, args, get_db=ctx.get_db, ki="feldwebel", vedett=vedett)
     return json.dumps(_feldwebelnek(out), ensure_ascii=False, default=str)
 
@@ -1236,6 +1250,7 @@ def faber_kivansag(get_db, token: str, nev: str, szoveg: str, repo: str = "bridg
     import faber_relay
     adat = faber_relay.szandek_adat({
         "szandek": "kivansag", "repo": repo if repo in ("bridge", "memoria-rag") else "bridge", "kerelem": None,
+        "forras": "feladat-ugynok",            # 11-30: gépi forrás — a Faber [Mehet]-et kér
         "szoveg": (f"KÍVÁNSÁG A(Z) „{nev}” FELADAT-ÜGYNÖKTŐL (nem a Kommandant szava: próbáld ki, és kérd a Kommandant "
                    f"jóváhagyását a szokott módon — élesítést az ügynök nem kérhet): {szoveg}")})
     conn = get_db()
@@ -2161,6 +2176,7 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
             return {"allapot": "nincs", "hiba": "nincs ilyen feladat-ügynök (megszüntették?)"}
         u = nezet(row, most, _nevek(conn))
         u["vitapartnerek"] = alap_vitapartnerek(conn, u)      # 11-24: a kérdezés alapjog (ALAPELV)
+        u["utasithat"] = alap_utasithat(conn, u)              # 11-30: a munkaadás is (szabad delegálás)
         elozo = korabbi_futasok(conn, rid)
         utolso = utolso_jelentes(conn, rid) if (utasitas and bemenet) else None
     finally:

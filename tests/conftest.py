@@ -117,6 +117,24 @@ def _llm_kapu_tiszta():
     llm_kapu.sf_megszakito.alaphelyzet()
 
 
+@pytest.fixture(autouse=True)
+def _coordinator_tiszta():
+    """11-30: a Coordinator ügyei DSN nélkül a főkönyv memória-tárában élnek (a szerver importja bekötötte) — egy teszt
+    ügye és jelzése ne szivárogjon át a következőbe."""
+    yield
+    import sys
+    ff = sys.modules.get("feladat_fokonyv")
+    if ff is not None:
+        with ff._MEM_TAR._zar:
+            for k in [k for k, d in ff._MEM_TAR._d.items() if d.get("tipus") == "ugy"]:
+                del ff._MEM_TAR._d[k]
+    co = sys.modules.get("coordinator")
+    if co is not None:
+        co._SOR.clear()
+        co._FUT.clear()
+        co._UJRA.clear()
+
+
 # --- 3. Network: block outbound sockets unless the test opts in ------------
 _LOOPBACK = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "::", ""}
 

@@ -50,8 +50,9 @@ Z = 1.645               # egyoldali 95%
 ABLAK_NAP = 45          # a tábla az utolsó ennyi nap nyomaiból készül (a modellek és a promptok változnak)
 
 #: Ezek az osztályok lefelé SOHA nem mennek (a Kommandant kimondott döntései: stratégiai mód Opus, a Nachtschicht
-#: terve Opus, tanácskérésnél „a minőség a lényeg, nem a fél cent”, és 11-30: a Leutnant Sonnettel dolgozik).
-VEDETT_CSALAD = ("strategiai", "nachtschicht", "leutnant")
+#: terve Opus, tanácskérésnél „a minőség a lényeg, nem a fél cent”, és 11-30: a Leutnant és a Coordinator Sonnettel
+#: dolgozik).
+VEDETT_CSALAD = ("strategiai", "nachtschicht", "leutnant", "coordinator")
 VEDETT_JELLEG = ("tanacs",)
 
 #: A szint neve a Kommandantnak szóló szövegben (a kulcs ékezet nélküli, a jelentés ékezetes, névelővel).

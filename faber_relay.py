@@ -225,9 +225,16 @@ def szandek_adat(d: dict) -> str:
     adat = {k: d.get(k) for k in ("szandek", "szoveg", "repo", "kerelem")}
     if d.get("csatorna"):
         adat["csatorna"] = d["csatorna"]
+    # `csendes` (11-30, coordinator.py): a kívánság egy ügyé — a rutinüzenetet (megkaptam, élesítve) a Coordinator
+    # zárójelentése váltja; a döntést kérő üzenet ([Mehet]) változatlanul megy
+    if d.get("csendes"):
+        adat["csendes"] = True
     # HOPSZ (11-23, hopsz.py): az automatikus kérelem forrása, a hibás eszköz címkéje és a hiba-aláírás (a Faber a
     # telekkönyvben `forras='hopsz'`-ként veszi fel, és az aláírással a saját oldalán is szűri a duplikációt)
-    for k in ("forras", "eszkoz", "alairas"):
+    # 11-30 (a gépi Faber új szabálya, ~/faber 95778fc): a `kommandant_szava` a kört indító Kommandant-üzenet szó
+    # szerint — a Faber ebből tudja, hogy a változást a Kommandant maga kérte (zöld sor után [Mehet] nélkül élesít); a
+    # `forras` minden úton kimondott (feldwebel, leutnant, coordinator, kabin, onjavitas, nachtschicht, pyramid…)
+    for k in ("forras", "eszkoz", "alairas", "kommandant_szava"):
         if d.get(k):
             adat[k] = d[k]
     return json.dumps(adat, ensure_ascii=False)

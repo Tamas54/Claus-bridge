@@ -1772,6 +1772,9 @@ function fokonyvKartya(f) {
     f.cel ? el('div', { class: 'fk-cel' }, f.cel) : null,
     f.feltetel ? el('div', { class: 'fk-feltetel' }, el('span', { class: 'halk' }, 'Kész, ha: '), f.feltetel) : null,
     f.terv?.length ? el('ol', { class: 'fk-terv' }, f.terv.map((t) => el('li', { class: t.kesz ? 'kesz' : '' }, t.szoveg))) : null,
+    // 11-30: a Coordinator ügyének résztvevői — a belső út ide tartozik, nem a zárójelentésbe
+    f.resztvevok?.length ? el('div', { class: 'fk-kifele' }, f.resztvevok.map((x) => el('div', { class: 'fk-kifele-sor' },
+      `${x.nev}: `, el('b', {}, x.allapot_nev || x.allapot), x.eredmeny_rovid ? el('small', {}, x.eredmeny_rovid) : null))) : null,
     f.kifele?.length ? el('div', { class: 'fk-kifele' }, f.kifele.map((x) => el('div', { class: `fk-kifele-sor ${x.allapot}` },
       `${x.muvelet_nev}${x.cimzett ? ` → ${x.cimzett}` : ''}: `, el('b', {}, x.allapot_nev),
       x.draft_id && x.allapot === 'javaslat' ? el('span', { class: 'halk' }, ` (munkapad #${x.draft_id})`) : null,

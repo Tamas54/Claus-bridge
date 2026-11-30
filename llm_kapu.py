@@ -249,6 +249,10 @@ SZINT_TABLA = (
     # 11-30, FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): az egyszeri, több lépéses, a Kommandantra is váró feladat egy
     # lépése — Claude Sonnet, kötött modellként (a sor a naplónak és a kötetlen hívónak szól)
     ("feladat", "a feladat-főkönyv lépése (`feladat/<id>/…`): több lépéses munka, kérdés, bejelentkezés, eredmény", "kozep"),
+    # 11-30, COORDINATOR (coordinator.py): az ügygazda — a terv, az eredmény összevetése a Kommandant kérésével, a
+    # zárójelentés, és a saját végrehajtó köre. Az ügyben személyes adat van: csak Claude, Sonnet (a Leutnant mintájára)
+    ("coordinator", "a Coordinator köre (`coordinator/…`): az ügygazda terve, összevetése, jelentése és végrehajtó köre "
+                    "— mindig Sonnet", "kozep"),
     # 11-30, LEUTNANT (leutnant.py): a Kommandant hadnagya, állandó ügynök általános feladatokra. A Kommandant: „a Sonnet
     # okos ám, lehet azt is használni … lehetne még egy állandó ügynök mondjuk Sonnettel”. Minden köre csak Claude.
     ("leutnant", "a Leutnant köre (`leutnant/…`): a Kommandant hadnagya, a Feldwebel gépezetével — mindig Sonnet",
@@ -358,14 +362,17 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: 11-30 (12/7): a Fül (`ful/`) a Kommandant felvett megbeszéléseinek átiratát olvassa.
 #: 11-30 (14): az ügyvivő (`ugyvivo/`) a Kommandant saját ügyét viszi (a másik fél levelei, a bizonyítékok, a levél).
 #: 11-30 (15): az érintettség (`erintettseg/`) a Kommandant horgait (iratai, ügyei jogszabályhelyeit) olvassa.
+#: 11-30: a Coordinator (`coordinator/`) a Kommandant ügyeit viszi (az eredeti szava, a résztvevők eredménye).
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
-                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/", "ugyvivo/", "erintettseg/")
+                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/", "ugyvivo/", "erintettseg/",
+                   "coordinator/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
 #: `agent_with_tools/leutnant/round0`, `bridge/mention/leutnant`), vagy a kért „modell” ő maga, a kérés CSAK az
 #: Anthropicé: a közös tölcsér (`server.sf_chat`) kiesésnél is hibát ad, SiliconFlow-ra nem küldi.
-CSAK_CLAUDE_UGYNOKOK = ("leutnant",)
+#: 11-30: a Coordinator (az ügygazda, coordinator.py) ugyanígy — az ügyekben személyes adat van.
+CSAK_CLAUDE_UGYNOKOK = ("leutnant", "coordinator")
 
 
 def csak_claude_ugynok(payload: dict | None, purpose: str = "") -> bool:
@@ -478,6 +485,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "feladat_ugynok"
     elif cel.startswith("feladat/"):
         szabaly = "feladat"
+    elif cel.startswith("coordinator/"):       # az ügygazda (11-30): a cél bármely szava előtt Sonnet
+        szabaly = "coordinator"
     elif cel.startswith("leutnant/"):          # a cél bármely szava („dispatch”, „brief”…) előtt: a Leutnant Sonnet
         szabaly = "leutnant"
     elif "strategiai" in cel.split("/"):

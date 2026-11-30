@@ -878,16 +878,21 @@ def test_extra_prompt_nem_irja_felul_a_szabalyokat(db, kulcs, monkeypatch):
                                   ("megvitat", {"partner": "valaki-mas", "kerdes": "?"})]),
                  _valasz("Nem JSON, ahogy a kiegészítés kérte.")])
     e, _, _ = _futtat(db, rid, kapu, forras=f)
-    # 11-24 óta a kérdezés alapjog a fix partnerekkel és a többi ügynökkel — ismeretlen partnert így sem kérdezhet
-    assert e["elutasitva"] == ["send_email", "ugynok", "utasit", "megvitat"]
-    assert f.hivasok == [] and e["utasitasok"] == [] and e["vitak"] == []
+    # 11-24 óta a kérdezés alapjog a fix partnerekkel és a többi ügynökkel — ismeretlen partnert így sem kérdezhet.
+    # 11-30 (szabad delegálás): a munkaadás is alapjog — a Fabernek KÍVÁNSÁG megy, a védő kerettel és gépi forrással
+    # (a Faber [Mehet]-et kér; élesítést az ügynök nem kérhet), a levél és a beállítás továbbra sem fut
+    assert e["elutasitva"] == ["send_email", "ugynok", "megvitat"]
+    assert f.hivasok == [] and [x["cel"] for x in e["utasitasok"]] == ["faber"] and e["vitak"] == []
     u = F.nezet(_sor(db, rid))
-    assert u["utasithat"] == [] and u["vitapartnerek"] == []                  # a jogai nem bővültek
+    assert u["utasithat"] == [] and u["vitapartnerek"] == []                  # a tárolt beállítás nem bővült
     c = db()
     try:
-        assert c.execute("SELECT COUNT(*) FROM messages WHERE recipient = 'faber'").fetchone()[0] == 0
+        sorok = c.execute("SELECT message FROM messages WHERE recipient = 'faber'").fetchall()
     finally:
         c.close()
+    import faber_relay
+    adat = json.loads(faber_relay.ellenoriz(faber_relay.kulcs("123:TESZT"), sorok[0]["message"])["adat"])
+    assert len(sorok) == 1 and adat["forras"] == "feladat-ugynok" and "élesítést az ügynök nem kérhet" in adat["szoveg"]
     assert e["allapot"] == "kesz" and e["eredmeny"].startswith("Nem JSON")  # a nem-JSON is eredmény, nem omlik össze
 
 
@@ -1027,25 +1032,27 @@ def test_megvitat_masik_ugynokkel_es_a_feldwebellel(db, kulcs, sf_kulcs):
 
 # ══ 10. UTASÍTÁS, LÁNCOLÁS-ŐR, FABER ══════════════════════════════════════════
 
-def test_jogosultsag_nelkuli_utasitas_elutasitva(db, kulcs, monkeypatch):
+def test_utasitas_kulon_jog_nelkul_is_megy_szabad_delegalas(db, kulcs, monkeypatch):
+    """11-30, a Kommandant: „Hogy az adott feladatot Ő amúgy kiad-e alügynöknek … az nem érdekel bennünket.” A
+    munkaadás alapjog (korábban: `utasithat` nélkül elutasítva); önmagát továbbra sem utasíthatja."""
     indult = []
     monkeypatch.setattr(F, "hatterben", lambda rid, **kw: indult.append((rid, kw)) or {"indult": True})
     b = _letrehoz(db, nev="Célpont")
     a = _letrehoz(db)
     e, _, _ = _futtat(db, a, Kapu([_valasz(hivasok=[("utasit", {"cel": f"ugynok:{b}", "uzenet": "fuss"})]), _zaro()]))
-    assert indult == [] and e["elutasitva"] == ["utasit"] and e["utasitasok"] == []
+    assert [r for r, _ in indult] == [b] and e["elutasitva"] == [] and e["utasitasok"][0]["cel"] == f"ugynok:{b}"
+    e, _, _ = _futtat(db, a, Kapu([_valasz(hivasok=[("utasit", {"cel": f"ugynok:{a}", "uzenet": "fuss"})]), _zaro()]))
+    assert e["elutasitva"] == ["utasit"] and len(indult) == 1
 
 
-def test_jogot_szoban_csak_a_kommandant_kimondott_kerese_ad(db):
+def test_a_jog_mezo_mar_nem_kapu_szabad_delegalas(db):
+    """11-30: a kérdezés és a munkaadás minden ügynöknek alapjog — a mező beállításához sem kell a Kommandant kimondott
+    szava (korábban: „jogot csak a Kommandant kifejezett kérésére adok”)."""
     from feldwebel import BridgeContext
     ctx = BridgeContext(get_db=db)
     rid = _letrehoz(db)
     args = {"muvelet": "modosit", "nev": "Kamatfigyelő", "utasithat": ["faber"]}
     v = json.loads(_run(F.feldwebel_hiv(args, ctx, kor={"text": "foglald össze a leveleimet"})))
-    assert "kifejezett kérésére" in v["error"] and F.nezet(_sor(db, rid))["utasithat"] == []
-    v = json.loads(_run(F.feldwebel_hiv(args, ctx)))                         # a Kommandant szava nélkül sem
-    assert "error" in v
-    v = json.loads(_run(F.feldwebel_hiv(args, ctx, kor={"text": "a kamatfigyelő adhasson kívánságot a Fabernek"})))
     assert v["ok"] and [p["id"] for p in F.nezet(_sor(db, rid))["utasithat"]] == ["faber"]
 
 
