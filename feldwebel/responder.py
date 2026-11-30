@@ -557,6 +557,9 @@ def _pillanatkep(ctx, query: str = "") -> str:
             szoveg = " ".join(str(r["szoveg"] or "").split())
             sorok.append(f"- [{str(r['forras']).upper()} · {str(r['ido'])[:10]}] {str(r['cim'])[:120]} — "
                          f"{szoveg[:RAG_KAR]}{'…' if len(szoveg) > RAG_KAR else ''}")
+    szotar = _fogalom_sor(query)
+    if szotar:
+        sorok.append(szotar)
     feladatok = _fetch_open_tasks(ctx)
     if feladatok:
         sorok.append(feladatok)
@@ -564,6 +567,16 @@ def _pillanatkep(ctx, query: str = "") -> str:
     if fokonyv:
         sorok.append(fokonyv)
     return "\n".join(sorok)
+
+
+def _fogalom_sor(query: str) -> str:
+    """Faber #13 (11-30, „FITNESZ? Az meg mi a macska?”): a Bridge SAJÁT szavának magyarázata (fogalomtar.py), ha a
+    Kommandant üzenetében ilyen van — LLM nélkül. Ha nincs benne, üres szöveg (a tipikus kör nem drágul)."""
+    try:
+        import fogalomtar
+        return fogalomtar.pillanatkep_sor(query)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _fokonyv_sor() -> str:

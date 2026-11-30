@@ -1070,8 +1070,13 @@ def heti_osszesito(nap, k: Konfig, most: datetime, *, napok: int = 7) -> dict:
     return ki
 
 
+#: Faber #13 (11-30): a Kommandant a jelentésre: „FITNESZ? Az meg mi a macska?” — a jelentés maga mondja meg, mi ez
+HETI_MI_EZ = ("Mi ez: hetente megnézzük, hogy a lezárult gazdasági eseményeknél a mi előrejelzésünk vagy a fogadási "
+              "piac (Kalshi, Polymarket) tippelt jobban. Δlog > 0: mi voltunk jobbak.")
+
+
 def heti_szoveg(o: dict) -> str:
-    sorok = ["<b>Piac-eltérés — heti fitnesz (árnyék-mód, nem befektetési tanács)</b>"]
+    sorok = ["<b>Piac-eltérés — heti fitnesz (árnyék-mód, nem befektetési tanács)</b>", HETI_MI_EZ]
     if not o["sorozatok"]:
         sorok.append("Még nincs feloldott összevetés.")
     for s, r in o["sorozatok"].items():
