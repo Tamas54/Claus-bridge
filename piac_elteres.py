@@ -44,7 +44,7 @@ A TERV (előre rögzítve, a pontszámok ELŐTT commitolva; a minta: ThesisInsti
    (perzisztencia + a múltbeli h-lépéses változások 10–90%-os sávja, a pálya ~36 pontos előtörténetéből).
    ÁRNYÉK-PnL a jelzésekre: ha az él irányába 1 szerződést vettünk volna (a) a közép-áron, (b) a spreaden át
    (ask / 1 − bid) — mindkettő díjjal: díj = `dij_*` · p · (1 − p) szerződésenként (konzervatív, konfigurálható).
-9. HETI FITNESZ sorozatonként: n, átlagos Δlog (pozitív = mi jobbak), előjelcserés p, 95%-os bootstrap-CI, Brier-
+9. HETI ELSZÁMOLÁS (11-30-ig „heti fitnesz”; csak a név változott) sorozatonként: n, átlagos Δlog (pozitív = mi jobbak), előjelcserés p, 95%-os bootstrap-CI, Brier-
    különbség, CRPS a naiv ellen, a jelzések PnL-je. Kevesebb mint 5 párnál a számok mellett kimondva: „kevés pár”.
    Egyik eredmény sem „szignifikáns” — az intervallumok úgy, ahogy vannak.
 
@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import math
@@ -67,6 +68,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from zoneinfo import ZoneInfo
 
 import elso_kozles as ek
 from szim_backteszt import (SAV_P, bootstrap_ci, crps_sav, elojelcseres_p, lepes_skala, paros_crps_kulonbseg,
@@ -1034,8 +1036,32 @@ async def felold(nap, hiv: Hivo | None, k: Konfig, most: datetime, *, ek_naplo="
     return uj
 
 
+BP = ZoneInfo("Europe/Budapest")
+PLATFORM_NEV = {"kalshi": "Kalshi", "polymarket": "Polymarket"}
+
+
+def fuggo_esemenyek(nap, most: datetime) -> list[dict]:
+    """Az előre rögzített, de még fel nem oldott események, eseményenként egyszer, a legkorábbi zárás elöl: erre vár a
+    heti elszámolás. `allapot`: 'nyitott' (a piac még nem zárt) vagy 'kozlesre_var' (a piac zárt, a hivatalos első
+    szám még nincs meg)."""
+    kesz = {s["kulcs"] for s in nap.sorok("feloldas")}
+    fuggo: dict[tuple, dict] = {}
+    for s in nap.sorok("elore"):
+        e = s["payload"]
+        kulcs = (e.get("platform"), e.get("esemeny_id"))
+        if s["kulcs"] in kesz or kulcs in fuggo:
+            continue
+        z = _ido(e.get("zaras"))
+        fuggo[kulcs] = {"platform": e.get("platform"), "esemeny_id": e.get("esemeny_id"), "cim": e.get("cim"),
+                        "idoszak": e.get("idoszak"), "sorozat": e.get("sorozat"),
+                        "zaras": z.astimezone(timezone.utc).isoformat() if z else None,
+                        "allapot": "kozlesre_var" if z and z <= most else "nyitott"}
+    return sorted(fuggo.values(), key=lambda f: (f["zaras"] or "9999", str(f["esemeny_id"] or "")))
+
+
 def heti_osszesito(nap, k: Konfig, most: datetime, *, napok: int = 7) -> dict:
-    """A fitnesz sorozatonként: MINDEN feloldott eseményen (a fő szám), plusz a heti újak és a jelzések PnL-je.
+    """A heti elszámolás (11-30-ig „heti fitnesz”) sorozatonként: MINDEN feloldott eseményen (a fő szám), plusz a heti
+    újak és a jelzések PnL-je; `fuggo`: a még fel nem oldott események (mire vár).
     Δlog = log_mi − log_piac (POZITÍV = mi jobbak); kevesebb mint 5 párnál „kevés pár”."""
     fel = [s["payload"] | {"_rogzitve": s["rogzitve"]} for s in nap.sorok("feloldas")]
     ervenyes = [f for f in fel if not f.get("ervenytelen")]
@@ -1045,7 +1071,8 @@ def heti_osszesito(nap, k: Konfig, most: datetime, *, napok: int = 7) -> dict:
     jel_csop: dict[str, list] = {}
     for f in ervenyes:                       # PnL: minden napi jelzés egy külön (feltételezett) vétel a saját árán
         jel_csop.setdefault(f["sorozat"], []).append(f)
-    ki = {"most": most.isoformat(), "sorozatok": {}, "ervenytelen": sum(1 for f in fel if f.get("ervenytelen"))}
+    ki = {"most": most.isoformat(), "sorozatok": {}, "ervenytelen": sum(1 for f in fel if f.get("ervenytelen")),
+          "fuggo": fuggo_esemenyek(nap, most)}
     for sor, fs in sorted(csop.items()):
         d = [f["log_mi"] - f["log_piac"] for f in fs if f.get("log_mi") is not None]
         furt = [f["idoszak"] for f in fs if f.get("log_mi") is not None]
@@ -1070,17 +1097,43 @@ def heti_osszesito(nap, k: Konfig, most: datetime, *, napok: int = 7) -> dict:
     return ki
 
 
-def heti_szoveg(o: dict) -> str:
-    sorok = ["<b>Piac-eltérés — heti fitnesz (árnyék-mód, nem befektetési tanács)</b>"]
+HETI_CIM = "Piac-eltérés — heti elszámolás: mi vagy a piac?"
+
+
+def heti_szoveg(o: dict, *, max_fuggo: int = 3) -> str:
+    """A hétfői Telegram-üzenet. A Kommandant (11-30): a „heti fitnesz” nem mondta meg, mi ez → új név, egy mondat
+    arról, mit mér, és ha még nincs eredmény, melyik piac zárására vár."""
+    fuggo = o.get("fuggo") or []
+    sorok = [f"<b>{HETI_CIM} (árnyék-mód, nem befektetési tanács)</b>",
+             "A lezárt gazdasági fogadásokon (Kalshi, Polymarket) megnézzük, ki tippelt jobban a hivatalos számra: "
+             "a mi előrejelzésünk vagy a piaci ár."]
     if not o["sorozatok"]:
-        sorok.append("Még nincs feloldott összevetés.")
+        sorok.append("Még nincs feloldott összevetés: egyik piac sem zárt még le úgy, hogy a hivatalos szám is "
+                     "megjött volna." if fuggo else
+                     "Még nincs feloldott összevetés, és egyetlen piacot sem rögzítettünk még előre: nincs mire várni.")
     for s, r in o["sorozatok"].items():
         sorok.append(f"• {s}: n={r['n']}{' (kevés pár)' if r['kevés_par'] else ''}, Δlog={_f(r['dlog_atlag'])} "
                      f"(+ = mi jobbak), p={_f(r.get('p'))}, CI={r.get('ci95')}, CRPS a naiv ellen={_f(r['crps_naiv_ellen_norm'])}; "
                      f"jelzések: {r['jelzesek']}, árnyék-PnL közép/spread: {_f(r['pnl_kozepen'])}/{_f(r['pnl_spreaddel'])} $")
     if o.get("ervenytelen"):
         sorok.append(f"Kizárva (nem előzetes): {o['ervenytelen']}")
+    if fuggo:
+        sorok.append("Erre vár:")
+        sorok += [f"• {_fuggo_sor(f)}" for f in fuggo[:max_fuggo]]
+        if len(fuggo) > max_fuggo:
+            sorok.append(f"… és még {len(fuggo) - max_fuggo} esemény.")
     return "\n".join(sorok)
+
+
+def _fuggo_sor(f: dict) -> str:
+    z = _ido(f.get("zaras"))
+    mikor = z.astimezone(BP).strftime("%m-%d %H:%M") if z else "?"
+    nev = f"{PLATFORM_NEV.get(f.get('platform'), f.get('platform'))} {f.get('esemeny_id')}"
+    cim = f" — {html.escape(str(f['cim']))}" if f.get("cim") else ""
+    ido = f" ({f['idoszak']})" if f.get("idoszak") else ""
+    if f.get("allapot") == "nyitott":
+        return f"{nev}{cim}{ido}: a piac {mikor}-kor zár (budapesti idő); utána a hivatalos első közlés dönt."
+    return f"{nev}{cim}{ido}: a piac {mikor}-kor zárt; a hivatalos első közlésre vár."
 
 
 def _f(x, nd: int = 3) -> str:
@@ -1249,7 +1302,7 @@ _FUTO: set = set()
 
 
 def cron_lepes(most_bp: datetime, *, hiv: Hivo | None = None, telegram=None) -> bool:
-    """Naponta egyszer (12:00 után, Budapest): feloldás → kör; hétfőn a heti fitnesz is. A futás háttérfeladat; a
+    """Naponta egyszer (12:00 után, Budapest): feloldás → kör; hétfőn a heti elszámolás is. A futás háttérfeladat; a
     kapcsoló KI vagy napló nélküli állapotban a kör csak összevet (a napló nélküli kör jelzést nem küld)."""
     try:
         if not bekapcsolva() or most_bp.hour < KOR_ORA:
