@@ -110,7 +110,8 @@ def beallit(*, ertesit) -> None:
 
 def llm_szolgaltato() -> str:
     """Az aktív LLM-szolgáltató neve (a 11-30-i csere kapcsolója: `LLM_SZOLGALTATO=venice`)."""
-    return "Venice" if _env("LLM_SZOLGALTATO").lower() == "venice" else "SiliconFlow"
+    import szolgaltato
+    return szolgaltato.nev()
 
 
 def nev(kulcs: str) -> str:

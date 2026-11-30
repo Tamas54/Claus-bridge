@@ -65,6 +65,7 @@ import recipe_health
 import faber_relay
 import futar_kliens
 import llm_kapu
+import szolgaltato
 # Bridge UI v2 (2026-11-22): csatornafüggetlen kimenet — a webes kör válasza a webre megy, nem a Telegramra.
 import kimenet
 import selfdiag
@@ -2845,7 +2846,9 @@ async def api_delphoi_report(request):
 # SILICONFLOW AI SUB-AGENTS (Kimi-K2.7, DeepSeek V3.2, etc.)
 # ============================================================
 
-SILICONFLOW_API_KEY = os.environ.get("SILICONFLOW_API_KEY", "")
+# 2026-11-30: a szolgáltató kapcsolható (`LLM_SZOLGALTATO=venice`, lásd `szolgaltato.py`). A név marad (a Bridge
+# mindenhol így adja tovább: deps, Feldwebel, családi chat), az érték az AKTÍV szolgáltatóé — Venice-módban a Venice-kulcs.
+SILICONFLOW_API_KEY = szolgaltato.kulcs(os.environ.get("SILICONFLOW_API_KEY", ""))
 
 # ══ TARTALÉK KULCS — RATE LIMITRE ════════════════════════════════════════
 # A `code: 50610` (HTTP 429) nem modellhiba: a modell él, csak minket fojtanak.
@@ -2855,7 +2858,7 @@ SILICONFLOW_API_KEY = os.environ.get("SILICONFLOW_API_KEY", "")
 # ⚠️ EGY FELTÉTELLEL ÉR VALAMIT: ha a második kulcs MÁSIK FIÓKHOZ tartozik. Ha
 # ugyanannak a fióknak a második kulcsa, a kvóta közös, és a váltás semmit nem
 # old meg. Ezt a kulcs nem árulja el — mérni kell.
-SILICONFLOW_API_KEY2 = os.environ.get("SILICONFLOW_API_KEY2", "").strip()
+SILICONFLOW_API_KEY2 = "" if szolgaltato.venice() else os.environ.get("SILICONFLOW_API_KEY2", "").strip()
 
 
 def _sf_keys() -> list[str]:
@@ -2865,8 +2868,8 @@ def _sf_keys() -> list[str]:
 # Env-ből felülírható, hogy a chat-út a szolgáltató nélkül is végigmérhető
 # legyen (füstpróba hamis végponttal), és hogy egy szolgáltató-váltás ne
 # igényeljen kódmódosítást. Alapértelmezés változatlan.
-SILICONFLOW_BASE_URL = os.environ.get(
-    "SILICONFLOW_BASE_URL", "https://api.siliconflow.com/v1")
+SILICONFLOW_BASE_URL = szolgaltato.alap_url(os.environ.get(
+    "SILICONFLOW_BASE_URL", "https://api.siliconflow.com/v1"))
 SILICONFLOW_TIMEOUT = 360  # 2026-05-11: 220→360s; the statdata_macro 3-step
                             # brave_search fallback chain pushes DeepSeek V4-Pro
                             # reasoner-mode tool-use loop past the old limit.
@@ -3044,7 +3047,7 @@ async def _ai_auto_discuss(discussion_id: int, topic: str, thread_so_far: str):
             if content and "nincs hozzáfűznivalóm" not in content.lower():
                 kiszolgalo = (data or {}).get("model") or "claude"
                 okok = ", ".join(sorted({str(v) for v in kimenet.values()}))
-                jegyzet = (f"SILICONFLOW-KIESÉS ({okok}) — a vita-ügynökök ({', '.join(kimenet)}) helyett EGY "
+                jegyzet = (f"{szolgaltato.kieses_jel()} ({okok}) — a vita-ügynökök ({', '.join(kimenet)}) helyett EGY "
                            f"hozzászólás, a(z) `{kiszolgalo}` modelltől")
                 conn.execute(
                     "INSERT INTO discussion_entries (discussion_id, instance, content, timestamp) VALUES (?, ?, ?, ?)",
@@ -8371,7 +8374,7 @@ def _sf_szamlara(data: dict | None, model_id: str) -> None:
         llm_kapu.szamla_ir(hiba=True)
         return
     u = data.get("usage") or {}
-    usd = llm_kapu.sf_koltes_usd({"usage": u, "model": model_id})
+    usd = llm_kapu.sf_koltes_usd({"usage": u, "model": model_id, "cost": data.get("cost")})
     llm_kapu.szamla_ir(be=int(u.get("prompt_tokens") or 0), ki=int(u.get("completion_tokens") or 0), usd=usd)
     kassza_bekotes.koltes("llm", usd)            # 10: a Kassza költés-könyve (az aktív LLM-szolgáltató fiókja)
 
@@ -8410,17 +8413,19 @@ def _sf_classify(status: int, body: str) -> tuple[str, str]:
     """
     snippet = (body or "")[:400]
     low = snippet.lower()
+    if szolgaltato.hibakod(status, snippet) == "model_missing":       # Venice: 404 „Specified model not found”
+        return "model_missing", f"HTTP {status} — ez a modell NEM LÉTEZIK a(z) {szolgaltato.nev()}-en: {snippet}"
     if status == 429:
         return "rate_limit", f"HTTP 429 rate limit — {snippet}"
     if status >= 500:
         return "server_error", f"HTTP {status} szolgáltatói hiba — {snippet}"
     if status in (401, 403):
-        return "auth", f"HTTP {status} hitelesítési hiba — ellenőrizd a SILICONFLOW_API_KEY-t"
+        return "auth", f"HTTP {status} hitelesítési hiba — ellenőrizd a {szolgaltato.kulcs_nev()}-t"
     if status == 402:
         # MÉRVE 2026-10-07 és 11-20: `{"code":30001,"message":"Sorry, your account balance is insufficient"}`.
         # Nem modellhiba és nem a kérés hibája: ezen a kulcson elfogyott a pénz. Másik kulcs (másik fiók) segíthet,
         # másik modell nem.
-        return "payment", f"HTTP 402 — elfogyott a SiliconFlow-egyenleg ezen a kulcson: {snippet}"
+        return "payment", f"HTTP 402 — elfogyott a(z) {szolgaltato.nev()}-egyenleg ezen a kulcson: {snippet}"
     if status == 400:
         # `20012` = "Model does not exist" — MÉRVE (a DeepSeek-V4-Lite és a
         # csupasz DeepSeek-V4 erre fut). Ezt szét KELL választani az átmeneti
@@ -8448,7 +8453,7 @@ async def _sf_post_once(client, payload: dict,
             f"{SILICONFLOW_BASE_URL}/chat/completions",
             headers={"Authorization": f"Bearer {api_key or SILICONFLOW_API_KEY}",
                      "Content-Type": "application/json"},
-            json=payload,
+            json=szolgaltato.keres(payload),     # Venice-módban a Venice nyelvén (modellnév, gondolkodás-kapcsoló)
         )
     except Exception as e:
         return None, {"code": "transport", "message": f"{type(e).__name__}: {e}"}
@@ -8463,7 +8468,7 @@ async def _sf_post_once(client, payload: dict,
     if not isinstance(data, dict) or not data.get("choices"):
         return None, {"code": "no_choices",
                       "message": f"200-as válasz `choices` nélkül: {str(data)[:300]}"}
-    return data, None
+    return szolgaltato.valasz(data, str(payload.get("model") or "")), None
 
 
 def _with_sf_notes(content: str, notes: list) -> str:
@@ -8873,7 +8878,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
     # A 2026-11-20-i leállás: mindkét kulcs 402, és nem volt hova menni. Ha a SiliconFlow az elsődleges, de a saját
     # önjavítása után is elbukott (402, tartós kiesés), és van Anthropic-kulcs: az válaszol — kimondva.
     if _anthropic_tartalek and last_err is not None:
-        notes.append(f"SILICONFLOW-KIESÉS ({last_err.get('code')}) — a választ az Anthropic adja")
+        notes.append(f"{szolgaltato.kieses_jel()} ({last_err.get('code')}) — a választ az Anthropic adja")
         logger.warning("sf_chat[%s]: SiliconFlow-kiesés (%s), tartalék: Anthropic",
                        purpose or "?", last_err.get("code"))
         _a_data, _a_err = await _anthropic_helyett(payload, purpose, model, _nevesitett, notes)
@@ -9213,9 +9218,11 @@ async def _rizs_eszkozhurok(model_id: str, messages: list, *, purpose: str, max_
 #: A dispatch-mód a `SILICONFLOW_MODELS` aliasait hívja. A kabin „Közös feladatok” részletnézete (ui_kabin) EBBŐL
 #: mondja meg, melyik modell írta a választ — ezért egy helyen van, nem a hívóhelyeken szétszórva.
 AI_TASK_MODELLEK = {
-    "kimi": "moonshotai/Kimi-K2.7-Code",
+    # 2026-11-30 (a Kommandant, a Venice-cserénél): „K2.7 kidobva, K3.1. és GLM 5.3 flash is kell” — a Kimi helyén
+    # mindenhol a K3.1 Pro, a GLM-ből az 5.3; a DeepSeek V4 Pro marad.
+    "kimi": "moonshotai/Kimi-K3.1-Pro",
     "deepseek": "deepseek-ai/DeepSeek-V4-Pro",
-    "glm5": "zai-org/GLM-5.2",
+    "glm5": "zai-org/GLM-5.3",
 }
 AI_TASK_SZINTEZIS_SORREND = ("kimi", "deepseek", "glm5")
 #: A koordinátori szintézis kimeneti plafonja (2026-11-24): a csonkolás miatti bővítés sem megy fölé
@@ -10719,8 +10726,8 @@ def _probe_siliconflow_model(alias: str, model_id: str):
                 # `dsflash` első éles próbája 23,6 MÁSODPERCET adott, mert a
                 # `_model_extra` nélkül bekapcsolva maradt a gondolkodása;
                 # a termék `thinking=disabled`-del hívja, és ott 4-5 s.
-                json={"model": model_id, "messages": [{"role": "user", "content": "ping"}],
-                      "max_tokens": 2000, **_model_extra(model_id)},
+                json=szolgaltato.keres({"model": model_id, "messages": [{"role": "user", "content": "ping"}],
+                                        "max_tokens": 2000, **_model_extra(model_id)}),
                 timeout=_SF_PROBE_TIMEOUT,
             )
         except Exception as e:

@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 
 SF_KEY = os.environ.get("SILICONFLOW_API_KEY", "")
 SF_URL = "https://api.siliconflow.com/v1/chat/completions"
-MODEL = os.environ.get("ORAKEL_MODEL", "tencent/Hy3")
+import szolgaltato as _szolgaltato
+# 2026-11-30: Venice-módban a Hy3 nincs — a VALÓBAN válaszoló modell neve (a forrás-sorba is ez kerül)
+MODEL = _szolgaltato.valodi_modell(os.environ.get("ORAKEL_MODEL", "tencent/Hy3"))
 CONCURRENCY = int(os.environ.get("ORAKEL_CONCURRENCY", "8"))
 
 # Provider switch — default SiliconFlow (tencent/Hy3); set ORAKEL_PROVIDER=openai to
@@ -41,6 +43,11 @@ def _provider() -> tuple:
                 os.environ.get("OPENAI_API_KEY", ""),
                 os.environ.get("ORAKEL_OPENAI_MODEL", "gpt-4o"),
                 False)  # OpenAI has no "thinking" param
+    import szolgaltato
+    if szolgaltato.venice():
+        # 2026-11-30: a Venice-en (a Hy3 ott nincs: a `szolgaltato.VENICE_HELYETTES` szerint a DeepSeek V4.1 Flash
+        # válaszol, és a naplóban kimondva). A gondolkodás-kapcsolót a `_chat` a `szolgaltato.keres`-en át fordítja.
+        return (f"{szolgaltato.alap_url()}/chat/completions", szolgaltato.kulcs(), MODEL, True)
     return (SF_URL, SF_KEY, MODEL, True)
 
 
@@ -329,7 +336,8 @@ async def _chat(client, prompt: str, max_tokens: int = 260, temperature: float =
             body["thinking"] = {"type": "disabled"}
     for attempt in range(retries):
         try:
-            r = await client.post(url, json=body)
+            import szolgaltato
+            r = await client.post(url, json=szolgaltato.keres(body))   # Venice-módban a Venice nyelvén
             # 429 → AIMD-jelzés a pacernek (getattr: a teszt-fake kliensek
             # válaszán nincs status_code — az nem hiba)
             if pacer is not None and getattr(r, "status_code", None) == 429:

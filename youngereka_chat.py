@@ -47,6 +47,7 @@ from starlette.responses import (HTMLResponse, JSONResponse, RedirectResponse,
                                  Response, StreamingResponse)
 
 import llm_kapu
+import szolgaltato
 import youngereka_budget as budget
 import youngereka_docs as docs
 import youngereka_guest as guest
@@ -1352,10 +1353,10 @@ async def _call_model(alias: str, model_id: str, messages: list):
     try:
         async with httpx.AsyncClient(timeout=_timeout_for(alias)) as client:
             async with client.stream(
-                "POST", f"{_CFG['base_url']}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}",
+                "POST", f"{szolgaltato.alap_url(_CFG['base_url'])}/chat/completions",
+                headers={"Authorization": f"Bearer {szolgaltato.kulcs(api_key)}",
                          "Content-Type": "application/json"},
-                json=payload,
+                json=szolgaltato.keres(payload),     # Venice-módban a Venice nyelvén (2026-11-30)
             ) as resp:
                 if resp.status_code != 200:
                     raw = (await resp.aread()).decode("utf-8", "replace")

@@ -112,9 +112,9 @@ async def _studio_szoveg(file_id: str) -> str:
 # ── Átírás (fénykép, szkennelt oldal) ───────────────────────────────────────
 
 async def atir(kepek: list[bytes], nev: str) -> str:
-    """A képek szó szerinti átirata a Sonnettel (a kapu közép szintje; tartalék: a Kimi K2.7 vision)."""
+    """A képek szó szerinti átirata a Sonnettel (a kapu közép szintje; tartalék: a Kimi K3.1 Pro vision — a K2.7 11-30-án kidobva)."""
     import llm_kapu
-    payload = {"model": "moonshotai/Kimi-K2.7-Code", "max_tokens": 8000,
+    payload = {"model": "moonshotai/Kimi-K3.1-Pro", "max_tokens": 8000,
                "messages": [{"role": "user",
                              "content": yd.vision_content(ATIRO_PROMPT.format(nev=nev), kepek[:ATIRAS_MAX_OLDAL])}]}
     data, err, _ = await llm_kapu.chat(payload, purpose="melleklet/atiras")

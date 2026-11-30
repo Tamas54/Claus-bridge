@@ -54,7 +54,9 @@ GENESIS = "GENESIS"
 # default-ja a tencent/Hy3 (NULLTARIF; Kommandant 07-20: a FOGÁS is mehet Hy3-ra,
 # Hy3-tiltó őr NINCS). Flash SEHOL nem default és nem silent fallback —
 # motorhiba = hangos hiba (a pollster._chat exception-nel + loggal hasal el).
-NOWCAST_MODEL = os.environ.get("DELPHOI_NOWCAST_MODEL", "tencent/Hy3")
+import szolgaltato as _szolgaltato
+# 2026-11-30: Venice-módban a Hy3 nincs — a VALÓBAN válaszoló modell neve kerül a naplóba és a kalibráció kulcsába
+NOWCAST_MODEL = _szolgaltato.valodi_modell(os.environ.get("DELPHOI_NOWCAST_MODEL", "tencent/Hy3"))
 # 11-22 (a Kommandant: „mehet minden”): a FOGÁS-ág V4.1-Flashre vált. Mérve: a HU választás előtti backteszten a Hy3
 # ma −10,0 ± 5,4 (júliusban +15,0 — elsodródott), a V4.1-Flash +15,5 ± 2,2; a közmédia-kapun csak a V4.1-Flash megy át;
 # panelenként 1,0 cent a Hy3 1,2-je helyett (orakel_backteszt/olcso_swarm_20261122/JEGYZOKONYV.md).
@@ -1213,8 +1215,11 @@ async def _default_embed_fn(texts, deps):
     if openai_key:
         url, key, model = "https://api.openai.com/v1/embeddings", openai_key, EMBED_MODEL_OPENAI
     else:
-        base = deps.get("siliconflow_base_url", "https://api.siliconflow.com/v1")
-        url, key, model = f"{base}/embeddings", deps.get("siliconflow_api_key", ""), EMBED_MODEL_SF
+        import szolgaltato
+        base = szolgaltato.alap_url(deps.get("siliconflow_base_url", "https://api.siliconflow.com/v1"))
+        # Venice-módban a Qwen3-Embedding-8B Venice-neve (`szolgaltato.keres`); közvélemény-szöveg, nem személyes adat
+        url, key, model = (f"{base}/embeddings", szolgaltato.kulcs(deps.get("siliconflow_api_key", "")),
+                           szolgaltato.keres({"model": EMBED_MODEL_SF, "input": []})["model"])
     async with httpx.AsyncClient(timeout=deps.get("siliconflow_timeout", 60)) as client:
         resp = await client.post(url, headers={"Authorization": f"Bearer {key}"},
                                  json={"model": model, "input": list(texts)})

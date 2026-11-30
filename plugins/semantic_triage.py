@@ -26,6 +26,7 @@ import os
 from datetime import datetime, timezone
 
 import llm_kapu
+import szolgaltato
 
 logger = logging.getLogger("plugins.semantic_triage")
 
@@ -41,6 +42,26 @@ EMBEDDING_MODEL = "BAAI/bge-m3"
 # A border-eset kuszobok (lasd docstring).
 BORDERLINE_MARGIN = 0.04   # top-2 score-kulonbseg ennel kisebb -> hatareset
 BORDERLINE_MIN_TOP = 0.45  # top score ennel kisebb -> hatareset
+
+# VENICE-MODBAN (2026-11-30, `LLM_SZOLGALTATO=venice`): a level NEM mehet kinai beagyazo modellre (a bge-m3 a BAAI-e;
+# a Kommandant 11-30: a kinai modell a Venice-en sem kap szemelyes adatot). MERVE 11-30, 40 cimkezett probalevelen
+# (HU+EN, 10/kategoria), a mai prototipus-centroidokkal:
+#   bge-m3 (alapvonal)            39/40   top p10/p50 0,576/0,634   elvalasztas p25/p50 0,037/0,057
+#   text-embedding-3-large        39/40   top p10/p50 0,388/0,475   elvalasztas p25/p50 0,074/0,110  <- a legtisztabb
+#   multilingual-e5-large-instr.  38/40   top p10/p50 0,857/0,874   elvalasztas p25/p50 0,009/0,017  (szinte minden hatareset)
+#   gemini-embedding-2-preview    39/40   top p10/p50 0,718/0,759   elvalasztas p25/p50 0,027/0,048
+VENICE_EMBEDDING_MODEL = "text-embedding-3-large"
+#: (elvalasztas, minimalis top) modellenkent — a 3-large skalaja mas: a hatareset-arany igy marad ~25%.
+KUSZOBOK = {EMBEDDING_MODEL: (BORDERLINE_MARGIN, BORDERLINE_MIN_TOP), VENICE_EMBEDDING_MODEL: (0.075, 0.30)}
+
+
+def aktiv_modell() -> str:
+    """A beagyazo modell az aktiv szolgaltato szerint."""
+    return VENICE_EMBEDDING_MODEL if szolgaltato.venice() else EMBEDDING_MODEL
+
+
+def kuszobok() -> tuple:
+    return KUSZOBOK.get(aktiv_modell(), (BORDERLINE_MARGIN, BORDERLINE_MIN_TOP))
 
 # ---------------------------------------------------------------------------
 # Kategoria prototipus-mondatok (magyar ES angol vegyesen, valodi email-szovegszeruen).
@@ -102,6 +123,7 @@ CATEGORY_PROTOTYPES = {
 # import-kor NEM hivunk halozatot!
 # ---------------------------------------------------------------------------
 _CENTROID_CACHE = {}  # {kategoria: [float, ...]}  -- normalt centroid-vektor
+_CENTROID_MODELL = {"nev": None}  # melyik modellel keszult a cache (szolgaltato-valtaskor ujra kell)
 
 
 # ---------------------------------------------------------------------------
@@ -200,14 +222,15 @@ def register_tools(app, deps):
         (402, megszakito nyitva) nincs mire valtani — `EmbeddingNemElerheto`-t dobunk OKKAL, es a hivo a kulcsszavas
         besorolasra lep, a valaszban `fallback_reason`-nel. Nyitott megszakitonal az SF-et meg sem hivjuk."""
         if llm_kapu.sf_megszakito.nyitva():
-            raise EmbeddingNemElerheto(f"a SiliconFlow kiesett ({llm_kapu.sf_megszakito.ok()}, megszakito nyitva) "
-                                       f"— az Anthropicnak nincs embedding-API-ja")
-        payload = {"model": EMBEDDING_MODEL, "input": texts}
+            raise EmbeddingNemElerheto(f"a(z) {szolgaltato.nev()} kiesett ({llm_kapu.sf_megszakito.ok()}, "
+                                       f"megszakito nyitva) — az Anthropicnak nincs embedding-API-ja")
+        modell = aktiv_modell()
+        payload = {"model": modell, "input": texts}
         async with httpx.AsyncClient(timeout=sf_timeout) as client:
             resp = await client.post(
-                f"{sf_base}/embeddings",
+                f"{szolgaltato.alap_url(sf_base)}/embeddings",
                 headers={
-                    "Authorization": f"Bearer {sf_key}",
+                    "Authorization": f"Bearer {szolgaltato.kulcs(sf_key)}",
                     "Content-Type": "application/json",
                 },
                 json=payload,
@@ -216,11 +239,11 @@ def register_tools(app, deps):
         if status != 200:
             if status == 402:
                 llm_kapu.sf_megszakito.kieses("payment", "embedding: HTTP 402")
-            raise EmbeddingNemElerheto(f"az embedding-API HTTP {status}-t adott ({EMBEDDING_MODEL}): "
+            raise EmbeddingNemElerheto(f"az embedding-API HTTP {status}-t adott ({modell}): "
                                        f"{(getattr(resp, 'text', '') or '')[:160]}")
         data = json.loads(resp.text)
         if not isinstance(data, dict) or "data" not in data:
-            raise EmbeddingNemElerheto(f"az embedding-valaszban nincs `data` ({EMBEDDING_MODEL}): {str(data)[:160]}")
+            raise EmbeddingNemElerheto(f"az embedding-valaszban nincs `data` ({modell}): {str(data)[:160]}")
         llm_kapu.sf_megszakito.siker()           # a SiliconFlow kiszolgalt — a megszakito zarhat
         # Az API "data" listat ad vissza, mindegyikben "embedding" + "index".
         items = sorted(data["data"], key=lambda d: d.get("index", 0))
@@ -231,11 +254,13 @@ def register_tools(app, deps):
 
         Ezert nem fut halozati hivas import-kor — csak az elso tool-hivasnal.
         """
-        if _CENTROID_CACHE:
+        if _CENTROID_CACHE and _CENTROID_MODELL["nev"] in (None, aktiv_modell()):
             return
+        _CENTROID_CACHE.clear()     # mas modell (szolgaltato-valtas): a centroidok ujra
         for category, prototypes in CATEGORY_PROTOTYPES.items():
             vecs = await _embed(prototypes)
             _CENTROID_CACHE[category] = _mean_vectors(vecs)
+        _CENTROID_MODELL["nev"] = aktiv_modell()
         logger.info("Semantic triage centroidok kiszamolva: %d kategoria", len(_CENTROID_CACHE))
 
     def _log_to_db(message_id, sender, subject, category, score, method, borderline, gatekeeper_called):
@@ -410,7 +435,7 @@ def register_tools(app, deps):
                 "score": fb["score"],
                 "borderline": False,
                 "method": "keyword_fallback",
-                "fallback_reason": "nincs SILICONFLOW_API_KEY — az embeddinghez SiliconFlow kell "
+                "fallback_reason": f"nincs {szolgaltato.kulcs_nev()} — az embeddinghez {szolgaltato.nev()} kell "
                                    "(az Anthropicnak nincs embedding-API-ja)",
                 "gatekeeper": None,
             }, ensure_ascii=False)
@@ -437,7 +462,8 @@ def register_tools(app, deps):
         # --- Hatareset-detektalas ---
         second_score = ranked[1][1] if len(ranked) > 1 else 0.0
         margin = top_score - second_score
-        borderline = (margin < BORDERLINE_MARGIN) or (top_score < BORDERLINE_MIN_TOP)
+        _kmarg, _kmin = kuszobok()
+        borderline = (margin < _kmarg) or (top_score < _kmin)
 
         gatekeeper_result = None
         gatekeeper_called = False

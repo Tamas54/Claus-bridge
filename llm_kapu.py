@@ -93,12 +93,18 @@ SF_ISMERETLEN_AR = (2.70, 13.50)
 
 
 def sf_ar(modell: str) -> tuple[float, float]:
-    return SF_ARAK.get(modell or "", SF_ISMERETLEN_AR)
+    """A modell becsült ára (USD/M: bemenet, kimenet) — Venice-módban a Venice-árlistából (`szolgaltato.VENICE_ARAK`)."""
+    import szolgaltato
+    return szolgaltato.ar(modell or "") or SF_ARAK.get(modell or "", SF_ISMERETLEN_AR)
 
 
 def sf_koltes_usd(data: dict | None) -> float:
     """Egy SiliconFlow-válasz ára a `usage`-ből (OpenAI-alak: prompt_tokens, completion_tokens — a gondolkodás a
     kimenetben van). Becslés (`SF_ARAK`); az Anthropic-válaszhoz a kapu maga írja a `koltes_usd`-t."""
+    import szolgaltato
+    mondott = szolgaltato.koltes_usd(data)      # a Venice minden válaszban megmondja a tényleges árat (`cost.usd`)
+    if mondott is not None:
+        return mondott
     u = (data or {}).get("usage") or {}
     be, ki = sf_ar(str((data or {}).get("model") or ""))
     return (int(u.get("prompt_tokens") or 0) * be + int(u.get("completion_tokens") or 0) * ki) / 1_000_000
@@ -1069,6 +1075,7 @@ def allapot() -> dict:
         "modellek": {k: v["modell"] for k, v in SZINTEK.items()},
         "strategiai": strategiai_allapot(),
         "siliconflow_megszakito": sf_megszakito.allapot(),
+        "szolgaltato": __import__("szolgaltato").jelentes(),     # 11-30: SiliconFlow vagy Venice (kulcs nélkül)
         "kapu_bekotve": kapu_bekotve(),
         "megjegyzes": "memóriabeli számláló, újraindításkor nulláról indul; a kemény plafon az Anthropic Console "
                       "havi költségkerete",
@@ -1732,8 +1739,9 @@ class SfMegszakito:
         with self._zar:
             ok = self._ok or "?"
             hatra = max(0.0, self._eddig - _most())
-        return (f"SILICONFLOW-KIESÉS ({ok}) — a megszakító még {hatra / 60:.0f} percig kihagyja a SiliconFlow-t, "
-                f"a választ az Anthropic adja")
+        import szolgaltato
+        return (f"{szolgaltato.kieses_jel()} ({ok}) — a megszakító még {hatra / 60:.0f} percig kihagyja a(z) "
+                f"{szolgaltato.nev()}-t, a választ az Anthropic adja")
 
     def allapot(self) -> dict:
         """A `/api/status` blokkja."""
@@ -1789,6 +1797,8 @@ def sf_hibakod(status: int, szoveg: str) -> str:
         return "auth"
     if status == 400 and ("20012" in low or "does not exist" in low):
         return "model_missing"
+    if status == 404 and ("model not found" in low or "specified model" in low):   # Venice (mérve 11-30)
+        return "model_missing"
     if status == 400:
         return "bad_request"
     return "http_error"
@@ -1808,17 +1818,18 @@ async def _kozvetlen_sf(payload: dict, *, sf_kulcs: str = "", sf_alap: str = "",
                         timeout: float | None = None) -> tuple[dict | None, dict | None, list[str]]:
     """A RÉGI közvetlen út (bejegyzett kapu nélkül): egy SiliconFlow-hívás, tipizált hibával, újrapróbálás nélkül."""
     import httpx
-    kulcs = sf_kulcs or os.environ.get("SILICONFLOW_API_KEY", "")
+    import szolgaltato
+    kulcs = szolgaltato.kulcs(sf_kulcs)
     if not kulcs:
-        return None, {"code": "nincs_kulcs", "message": "nincs SILICONFLOW_API_KEY (és nincs bejegyzett kapu)",
-                      "provider": "siliconflow"}, []
-    alap = (sf_alap or os.environ.get("SILICONFLOW_BASE_URL", "") or "https://api.siliconflow.com/v1").rstrip("/")
+        return None, {"code": "nincs_kulcs", "message": f"nincs {szolgaltato.kulcs_nev()} (és nincs bejegyzett kapu)",
+                      "provider": szolgaltato.aktiv()}, []
+    alap = szolgaltato.alap_url(sf_alap)
     try:
         async with httpx.AsyncClient(timeout=timeout or 220) as client:
             resp = await client.post(f"{alap}/chat/completions",
                                      headers={"Authorization": f"Bearer {kulcs}",
                                               "Content-Type": "application/json"},
-                                     json=sf_tisztit(payload))
+                                     json=szolgaltato.keres(sf_tisztit(payload)))
     except Exception as e:  # noqa: BLE001 — tipizált hibaként megy vissza
         return None, {"code": "transport", "message": f"{type(e).__name__}: {e}"[:400], "provider": "siliconflow",
                       "idotullepes": isinstance(e, httpx.TimeoutException)}, []
@@ -1834,7 +1845,7 @@ async def _kozvetlen_sf(payload: dict, *, sf_kulcs: str = "", sf_alap: str = "",
     if not isinstance(data, dict) or not data.get("choices"):
         return None, {"code": "no_choices", "message": f"válasz `choices` nélkül: {str(data)[:300]}",
                       "provider": "siliconflow"}, []
-    return data, None, []
+    return szolgaltato.valasz(data, str(payload.get("model") or "")), None, []
 
 
 async def kapun(payload: dict, *, purpose: str = "", sf_elso: bool = False, sf_kulcs: str = "",
@@ -1897,7 +1908,7 @@ def helyettesitett(data: dict | None, kert_modell: str = "") -> str | None:
 #: ilyen: annak a végén teljes válasz jött.
 SF_CSONKA_JELEK = ("CSONKA válasz", "is csonkolt")
 #: A tartalékra váltás jegyzetei: SF-modellváltás a láncon, Anthropic → SiliconFlow, SiliconFlow → Anthropic.
-SF_TARTALEK_JELEK = ("MODELLVÁLTÁS", "ANTHROPIC-KIESÉS", "SILICONFLOW-KIESÉS")
+SF_TARTALEK_JELEK = ("MODELLVÁLTÁS", "ANTHROPIC-KIESÉS", "SILICONFLOW-KIESÉS", "VENICE-KIESÉS")
 _SF_SZINT_KIS = {k.lower(): v for k, v in SF_SZINT.items()}
 
 

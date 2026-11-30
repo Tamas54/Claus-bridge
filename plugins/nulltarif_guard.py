@@ -20,6 +20,8 @@ import logging
 import os
 from datetime import datetime, timezone
 
+import szolgaltato
+
 logger = logging.getLogger("plugins.nulltarif_guard")
 
 __plugin_meta__ = {
@@ -51,6 +53,9 @@ _PRICE_KEYS = ("price", "input_price", "output_price", "prompt_price",
 
 
 def _api_key(deps: dict | None = None) -> str:
+    # Venice-módban (2026-11-30) a deps kulcsa a Venice-é — az SOHA nem mehet a SiliconFlow címére.
+    if szolgaltato.venice():
+        return os.environ.get("SILICONFLOW_API_KEY", "")
     d = deps or _DEPS or {}
     return d.get("siliconflow_api_key") or os.environ.get("SILICONFLOW_API_KEY", "")
 
@@ -164,6 +169,11 @@ async def daily_check(deps: dict | None = None, send_fn=None, fetch_fn=None,
     fetch_fn/send_fn/probe_fn injektálható (teszt: mock). A lekérés hibája is
     HANGOS (alert=True) — a néma őr rosszabb, mint a téves riasztás."""
     ts = datetime.now(timezone.utc).isoformat()
+    if szolgaltato.venice() and fetch_fn is None:
+        # A nulltarif a SiliconFlow ingyenes sávja (Hy3 $0) — a Venice-en nincs ilyen, nincs mit őrizni.
+        logger.info("nulltarif-őr: Venice-mód — kihagyva (a SiliconFlow ingyenes sávja nincs használatban)")
+        return {"model": GUARD_MODEL, "skipped": True, "alert": False, "checked_at": ts,
+                "reason": "Venice-mód (LLM_SZOLGALTATO=venice): a SiliconFlow ingyenes sávja nincs használatban"}
     try:
         models = await (fetch_fn() if fetch_fn else _default_fetch_models(deps))
         report = evaluate(models)
