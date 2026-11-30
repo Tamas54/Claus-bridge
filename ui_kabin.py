@@ -460,6 +460,7 @@ def faber_kartyak(conn, k_faber: bytes | None, limit: int = 400) -> list[dict]:
                 "id": kid, "repo": str(d.get("repo") or ""), "kivansag": str(d.get("kivansag") or ""),
                 "jelentes": str(d.get("jelentes") or ""), "diffstat": str(d.get("diffstat") or ""),
                 "_kod": str(d.get("kod") or ""), "kapu_sor": r["id"], "ido": r["timestamp"],
+                "hol": str(d.get("hol") or "gep"),
                 "allapot": "var", "szoveg": "", "frissitve": r["timestamp"], "dontes": None,
             }
         elif kid in kartyak:
@@ -909,6 +910,13 @@ async def api_faber_dont(request: Request):
         adat = f"{dontes}:{kid}:{kartya['_kod']}"
         if not faber_relay.gomb_e(adat):
             return JSONResponse({"hiba": "a kérelem kódja nem érvényes — a Faber-kártya hibás"}, status_code=422)
+        if kartya.get("hol") == "felho":      # 11-30 (09): a felhős kérelmet a merge-komponens viszi, nem a relay
+            import faber_api
+            szoveg = await faber_api.gomb_kezel_async(adat)
+            if szoveg is None:      # a sor most nem olvasható: a felhős kártya NEM mehet a gépi Fabernek
+                return JSONResponse({"hiba": "a Faber-sor most nem érhető el — próbáld újra pár perc múlva"},
+                                    status_code=503)
+            return JSONResponse({"ok": True, "dontes": dontes, "id": kid, "szoveg": szoveg})
         mid = faber_relay.tovabbit(conn, token, "gomb", adat, _iso())
     finally:
         conn.close()
@@ -916,6 +924,19 @@ async def api_faber_dont(request: Request):
         return JSONResponse({"hiba": "a Faber-továbbítás nem megy: nincs Telegram-token a Bridge-en"}, status_code=503)
     logger.info("ui_kabin: Faber-döntés a felületről: %s #%d (Bridge #%d)", dontes, kid, mid)
     return JSONResponse({"ok": True, "bridge_id": mid, "dontes": dontes, "id": kid})
+
+
+@_vedett
+async def api_faber_osszkep(request: Request):
+    """GET /api/ui/faber/osszkep — a kabin Faber-lapja (09): hol fut Faber, mennyit költött, mi vár (faber_sor)."""
+    import faber_sor
+    try:
+        kep = await asyncio.to_thread(faber_sor.osszkep)
+        kep["osszevetes"] = await asyncio.to_thread(faber_sor.osszevetes)
+    except Exception as e:  # noqa: BLE001 — a sor kiesése ne vigye el a Faber-ablakot
+        logger.warning("ui_kabin: a Faber-sor most nem olvasható: %s", e)
+        return JSONResponse({"hiba": f"a Faber-sor most nem olvasható ({type(e).__name__})"}, status_code=503)
+    return JSONResponse(kep)
 
 
 def _draftok(conn) -> list[dict]:
@@ -2066,6 +2087,7 @@ API_UTAK = [
     ("/api/ui/chat/{kor_id}", ["GET"], api_chat_kor),
     ("/api/ui/nyom/jel", ["POST"], api_nyom_jel),
     ("/api/ui/faber/dont", ["POST"], api_faber_dont),
+    ("/api/ui/faber/osszkep", ["GET"], api_faber_osszkep),
     ("/api/ui/draft/dont", ["POST"], api_draft_dont),
     ("/api/ui/mittettem", ["GET"], api_mit_tettem),
     ("/api/ui/vita/{vita_id:int}", ["GET", "POST"], api_vita),

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "faber_felho/Dockerfile",
+    "watchPatterns": ["faber_felho/**", "faber_or.py", "faber_github.py", "hopsz.py", "bizalom.py"]
+  },
+  "deploy": {
+    "startCommand": "python -m faber_felho fut",
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 10,
+    "numReplicas": 1
+  }
+}

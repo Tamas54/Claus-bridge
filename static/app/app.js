@@ -734,6 +734,63 @@ function eszkozBlokk(lista) {
 
 function allapotChip(szoveg, fajta) { return el('span', { class: `allapot ${fajta}` }, szoveg); }
 
+// ══ FABER-LAP (Opus-prompt 09): hol fut Faber, mennyit költött, mi vár — a Bridge kérelem-sorából ══════════════
+async function faberOsszkepBetolt() {
+  try { S.faberKep = await api('/api/ui/faber/osszkep'); } catch (e) { S.faberKep = { hiba: e.message || String(e) }; }
+  const regi = S.ref.atirat?.querySelector('.faber-panel');
+  if (regi && S.nezet.tipus === 'ugynok' && S.nezet.id === 'faber') regi.replaceWith(faberPanel());
+}
+
+const FABER_HOL = { gep: 'a gépeden', felho: 'a felhőben' };
+const FABER_ALLAPOT_SZO = { uj: 'sorban', dolgozik: 'dolgozik', jovahagyasra_var: 'jóváhagyásra vár' };
+const dollar = (x) => `$${(Number(x) || 0).toFixed(2)}`;
+
+function faberPanel() {
+  const k = S.faberKep;
+  if (!k) return el('div', { class: 'faber-panel' }, el('span', { class: 'halk' }, 'A Faber-sor betöltése…'));
+  if (k.hiba) return el('div', { class: 'faber-panel' }, allapotChip(k.hiba, 'hiba'));
+  const m = k.munkasok || {};
+  const munkas = (id) => {
+    const x = m[id] || {};
+    const cimke = id === 'gep' ? 'Gépi Faber' : 'Felhős Faber';
+    const all = x.el ? allapotChip('él', 'kesz') : allapotChip(x.utolso ? 'nem jelentkezik' : 'még nem indult', 'semleges');
+    return el('div', { class: 'faber-munkas' }, el('b', {}, cimke), all,
+      x.utolso ? el('small', { class: 'halk' }, relativ(x.utolso)) : null,
+      x.info?.mod ? el('span', { class: 'chip' }, x.info.mod === 'arnyek' ? 'árnyék' : 'éles') : null);
+  };
+  const gepi = (k.muhelyek || []).filter((w) => w.gazda === 'gep' && !w.arnyek).map((w) => w.repo);
+  const hol = [...(k.muhelyek || []).filter((w) => w.gazda === 'felho' || w.arnyek)
+    .map((w) => el('span', { class: 'chip', title: w.arnyek ? 'a felhős Faber árnyékban is lefuttatja (kártya nélkül)' : '' },
+      `${w.repo}: ${FABER_HOL[w.gazda] || w.gazda}${w.arnyek ? ' + árnyék a felhőben' : ''}`)),
+    gepi.length ? el('span', { class: 'chip' }, `${gepi.join(', ')}: a gépeden`) : null];
+  const h = k.honap || {};
+  const arany = h.keret ? Math.min(100, Math.round(100 * ((h.koltes || 0) + (h.foglalt || 0)) / h.keret)) : 0;
+  const v = k.var || {};
+  const sor = (x) => el('button', { class: 'faber-sor', title: 'a kártyájához gördít',
+    onclick: () => document.querySelector(`[data-faber-kerelem="${x.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
+    el('b', {}, `#${x.id}`), el('span', { class: 'chip' }, x.repo), el('span', { class: 'faber-kiv' }, x.kivansag || ''),
+    allapotChip(FABER_ALLAPOT_SZO[x.allapot] || x.allapot, x.allapot === 'jovahagyasra_var' ? 'var' : x.allapot === 'dolgozik' ? 'fut' : 'semleges'),
+    el('small', { class: 'halk' }, FABER_HOL[x.gazda] || x.gazda));
+  const varo = [...(v.jovahagyasra_var || []), ...(v.dolgozik || []), ...(v.uj || [])];
+  const futas = (f) => el('div', { class: 'faber-futas' },
+    el('span', {}, `#${f.kerelem_id}`), el('span', { class: 'chip' }, f.munkas === 'felho' ? (f.arnyek ? 'felhő · árnyék' : 'felhő') : 'gép'),
+    el('span', {}, f.allapot === 'fut' ? `fut · foglalva ${dollar(f.foglalt_usd)}` : dollar(f.koltseg_usd)),
+    el('span', { class: 'halk' }, f.perc != null ? `${f.perc} perc` : ''),
+    f.teszt_ok === true ? allapotChip('teszt zöld', 'kesz') : f.teszt_ok === false ? allapotChip('teszt bukott', 'hiba') : el('span'));
+  return el('div', { class: 'faber-panel' },
+    k.pg === false ? el('div', { class: 'faber-figyel' }, 'A Faber-sor most memóriában van (a Bridge nem éri el a Postgrest) — újraindulásnál elveszik.') : null,
+    el('div', { class: 'faber-resz' }, el('div', { class: 'szakasz-cim' }, 'Hol fut'),
+      el('div', { class: 'faber-munkasok' }, munkas('gep'), munkas('felho')), el('div', { class: 'faber-chipek' }, ...hol)),
+    el('div', { class: 'faber-resz' }, el('div', { class: 'szakasz-cim' }, `Költés · ${h.honap || ''}`),
+      el('div', { class: 'faber-keret', title: 'a felhős futások lista-áron; a foglalt összeg a futó munkamenet plafonja' },
+        el('div', { class: 'faber-keret-sav' }, el('div', { class: 'faber-keret-tolt', style: `width:${arany}%` })),
+        el('div', { class: 'faber-keret-szam' }, el('b', {}, dollar(h.koltes)), ` / ${dollar(h.keret)} a hónapban`,
+          h.foglalt ? ` · foglalva ${dollar(h.foglalt)}` : '', ` · marad ${dollar(h.marad)} · kérelmenként legfeljebb ${dollar(h.kerelem_keret)}`))),
+    el('div', { class: 'faber-resz' }, el('div', { class: 'szakasz-cim' }, varo.length ? `Mi vár (${varo.length})` : 'Mi vár'),
+      varo.length ? el('div', { class: 'faber-sorok' }, ...varo.map(sor)) : el('div', { class: 'halk' }, 'Semmi: nincs nyitott kérelem.')),
+    (k.futasok || []).length ? el('details', { class: 'faber-resz faber-futasok' }, el('summary', {}, 'Legutóbbi futások'), ...(k.futasok || []).map(futas)) : null);
+}
+
 function faberAllapot(c) {
   if (c.var_dontesre) return allapotChip('Jóváhagyásra vár', 'var');
   if (c.dontes && ['var', 'vár'].includes((c.allapot || '').toLowerCase())) {
@@ -750,9 +807,10 @@ function faberKartya(c, { tomor = false } = {}) {
   const gombok = c.var_dontesre ? el('div', { class: 'kartya-gombok' },
     el('button', { class: 'gomb gomb-fo gomb-kicsi', onclick: (ev) => faberDont(c.id, 'mehet', ev.currentTarget.parentNode, hibaSav) }, 'Mehet'),
     el('button', { class: 'gomb gomb-kicsi', onclick: (ev) => faberDont(c.id, 'megse', ev.currentTarget.parentNode, hibaSav) }, 'Mégse')) : null;
-  return el('div', { class: `kartya${c.var_dontesre ? ' var' : ''}` },
+  return el('div', { class: `kartya${c.var_dontesre ? ' var' : ''}`, 'data-faber-kerelem': c.id },
     el('div', { class: 'kartya-fej' }, avatar('faber', { kicsi: true }), el('b', {}, `Faber · #${c.id}`),
-      c.repo ? el('span', { class: 'chip' }, c.repo) : null, el('span', { class: 'allapot-hely', style: 'margin-left:auto' }, faberAllapot(c))),
+      c.repo ? el('span', { class: 'chip' }, c.repo) : null, c.hol === 'felho' ? el('span', { class: 'chip' }, 'felhő') : null,
+      el('span', { class: 'allapot-hely', style: 'margin-left:auto' }, faberAllapot(c))),
     el('p', {}, c.kivansag || '(nincs leírás)'),
     c.szoveg ? el('p', { class: 'halk' }, c.szoveg) : null,
     !tomor && c.jelentes ? el('details', {}, el('summary', {}, 'Jelentés'), el('div', { class: 'jelentes' }, c.jelentes)) : null,
@@ -763,8 +821,10 @@ function faberKartya(c, { tomor = false } = {}) {
 async function faberDont(id, dontes, gombSor, hibaSav) {
   gombSor?.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   try {
-    await api('/api/ui/faber/dont', { method: 'POST', body: { id, dontes } });
-    ertesit(dontes === 'mehet' ? `Mehet — továbbítva a Fabernek (#${id}).` : `Mégse — továbbítva a Fabernek (#${id}).`);
+    const v = await api('/api/ui/faber/dont', { method: 'POST', body: { id, dontes } });
+    // 09: a felhős kérelemnél a merge-komponens mondata jön vissza (beolvasztva / miért nem)
+    ertesit(v?.szoveg || (dontes === 'mehet' ? `Mehet — továbbítva a Fabernek (#${id}).` : `Mégse — továbbítva a Fabernek (#${id}).`));
+    if (S.nezet.tipus === 'ugynok' && S.nezet.id === 'faber') faberOsszkepBetolt();
     await frissit({ tortenet: S.nezet.tipus === 'ugynok' && S.nezet.id === 'faber' });
   } catch (e) {
     if (e instanceof Hiba401) return;
@@ -933,6 +993,7 @@ function atiratRajzol({ gorget = null } = {}) {
   }
   if (!lista.length && !S.futok[kulcs]) nodes.push(uresAllapot());
   if (S.nezet.tipus === 'vita') { const p = vitaPanel(); if (p) nodes.unshift(p); }
+  if (S.nezet.tipus === 'ugynok' && S.nezet.id === 'faber') nodes.unshift(faberPanel());   // 09: a Faber-lap
   S.ref.elo = el('div', { class: 'elo' });
   nodes.push(S.ref.elo);
   S.ref.atirat.replaceChildren(...nodes);
@@ -1042,6 +1103,7 @@ async function tortenetBetolt({ csendes = false } = {}) {
     mitTettemRajzol(m);
     return;
   }
+  if (n.tipus === 'ugynok' && n.id === 'faber') faberOsszkepBetolt();   // 09: a Faber-lap adatai, párhuzamosan
   const ablak = n.tipus === 'ugynok' ? n.id : 'postalada';
   const j = await api(`/api/ui/beszelgetes?ablak=${encodeURIComponent(ablak)}`);
   if (nezetKulcs() !== kulcs) return;

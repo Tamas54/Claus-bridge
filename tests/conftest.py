@@ -88,6 +88,8 @@ _LIVE_CREDENTIAL_ENV = (
     # 2026-11-29: a közös Postgres-kapu (pgtar) DSN-jei — ha a fejlesztő héjában élő adatbázisra mutatnak, a nyom, a
     # tanuló és a széf tesztjei oda írnának. Az élő PG-próba saját változóval megy (pl. `NYOM_TESZT_DSN`).
     "BRIDGE_PG_DSN", "PIAC_ELTERES_PG_DSN", "ELSO_KOZLES_PG_DSN",
+    # 2026-11-30 (09): a felhős Faber kulcsa és a két GitHub App privát kulcsa — a tesztek hamisat állítanak be
+    "FABER_FELHO_KULCS", "FABER_GH_APP_KULCS", "FABER_MERGE_APP_KULCS",
 )
 for _name in _LIVE_CREDENTIAL_ENV:
     os.environ.pop(_name, None)

@@ -854,3 +854,29 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .ek-zart { margin-top: 14px; }
 .ek-zart > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 4px 2px; }
 .ek-zart .ek-lista { margin-top: 8px; }
+
+/* FABER-LAP (Opus-prompt 09): hol fut Faber, mennyit költött, mi vár — a Faber-ablak tetején, csak tokenekből */
+.faber-panel { margin: -6px 0 16px; padding: 12px 14px 10px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); display: grid; gap: 4px; }
+.faber-panel .szakasz-cim { margin: 6px 0 6px; }
+.faber-resz { min-width: 0; }
+.faber-munkasok { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.faber-munkas { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.faber-chipek { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.faber-keret { display: grid; gap: 6px; }
+.faber-keret-sav { height: 6px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
+.faber-keret-tolt { height: 100%; background: var(--accent); border-radius: 999px; }
+.faber-keret-szam { font-size: 12.5px; color: var(--ink-2); }
+.faber-keret-szam b { color: var(--ink); }
+.faber-sorok { display: grid; gap: 4px; }
+.faber-sor { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: var(--bg-2); text-align: left; cursor: pointer; font-size: 12.5px; }
+.faber-sor:hover { background: var(--hover); }
+.faber-sor:has(.allapot.var) { background: var(--needs-soft); }
+.faber-sor:has(.allapot.var) > b { color: var(--needs); }
+.faber-kiv { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.faber-figyel { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--problem-soft); color: var(--problem); font-size: 12.5px; }
+.faber-futasok > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; padding: 6px 0 2px; }
+.faber-futas { display: grid; grid-template-columns: 44px auto 1fr auto auto; align-items: center; gap: 8px; padding: 3px 0; font-size: 12.5px; color: var(--ink-2); }
+@media (max-width: 720px) {
+  .faber-futas { grid-template-columns: 40px auto 1fr; }
+  .faber-sor small { display: none; }
+}
