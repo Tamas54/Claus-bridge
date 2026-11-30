@@ -1,0 +1,27 @@
+# A felhős Faber pull requestjeinek GÉPI tesztje (Opus-prompt 09, „Mér”): a teljes sor + a tesztpadló, a PONTOS
+# commiton. A Bridge merge-komponense (faber_merge.py) csak akkor olvaszt, ha ez az ellenőrzés zöld a jóváhagyott
+# commiton. Csak a `faber/*` ágakról jövő PR-en fut; titkot nem használ; a GITHUB_TOKEN csak olvas.
+# A Faber GitHub App-ja `workflows` jog nélkül ezt a fájlt nem módosíthatja (a GitHub nem engedi), és az őr is védi.
+name: faber-teszt
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: faber-teszt-${{ github.head_ref }}
+  cancel-in-progress: true
+jobs:
+  faber-teszt:
+    if: startsWith(github.head_ref, 'faber/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r requirements-dev.txt
+      - run: python scripts/check_test_floor.py

@@ -70,3 +70,8 @@ Brotli>=1.2.0
 # dokumentációjának mintáján ellenőrizve (tests/test_twitter_poszt.py).
 oauthlib>=3.2,<4
 psycopg[binary]>=3.2,<4
+
+# ── Faber a felhőben (2026-11-30, Opus-prompt 09: faber_github.py) ───────────
+# A merge-komponens GitHub App-JWT-je (RS256). Eddig is itt volt TRANZITÍVAN (mcp → pyjwt[crypto]), de a hiánya NÉMA
+# bukás lenne a [Mehet]-nél — ezért kifejezetten is (az oauthlib mintájára). Helyben: PyJWT 2.12.1, cryptography 46.
+PyJWT[crypto]>=2.10,<3

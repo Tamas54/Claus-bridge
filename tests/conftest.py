@@ -91,6 +91,8 @@ _LIVE_CREDENTIAL_ENV = (
     # 2026-11-30 (Opus-prompt 10): a Kassza szolgáltató-kulcsai — a Kassza-tesztek hamisat állítanak be
     "VENICE_API_KEY", "ANTHROPIC_ADMIN_KEY", "RAILWAY_API_TOKEN", "RAILWAY_WORKSPACE_ID", "HOSTMAN_API_TOKEN",
     "LLM_SZOLGALTATO", "KASSZA_DOMAINEK",
+    # 2026-11-30 (09): a felhős Faber kulcsa és a két GitHub App privát kulcsa — a tesztek hamisat állítanak be
+    "FABER_FELHO_KULCS", "FABER_GH_APP_KULCS", "FABER_MERGE_APP_KULCS",
 )
 for _name in _LIVE_CREDENTIAL_ENV:
     os.environ.pop(_name, None)

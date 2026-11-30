@@ -1,0 +1,5 @@
+# A felhős Faber (faber_felho) saját, KIS függősége — NEM a Bridge requirements.txt-je (az a Bridge képéé).
+# A futtató csak a Managed Agents SDK-t, a GitHub App JWT-jét (RS256) és a szabványos könyvtárat használja;
+# a Bridge-ből a hopsz, bizalom, faber_or, faber_github modult importálja (mind szabványos könyvtáras).
+anthropic==2.12.0
+PyJWT[crypto]>=2.10,<3

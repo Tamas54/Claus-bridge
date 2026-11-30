@@ -12506,7 +12506,13 @@ async def _telegram_poll_loop():
                         if str(cq.get("from", {}).get("id", "")) == TELEGRAM_CHAT_ID:
                             adat = cq.get("data", "")
                             valasz = "Ismeretlen gomb"
-                            if faber_relay.gomb_e(adat):
+                            # 11-30 (09): a FELHŐS kérelem gombját a merge-komponens viszi; a gépié a relayen megy
+                            felho_valasz = (await faber_api.gomb_kezel_async(adat)
+                                            if faber_relay.gomb_e(adat) and "faber_api" in globals() else None)
+                            if felho_valasz is not None:
+                                valasz = felho_valasz[:190]
+                                await _telegram_push(felho_valasz)
+                            elif faber_relay.gomb_e(adat):
                                 conn = get_db()
                                 try:
                                     ok = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "gomb", adat, now())
@@ -13258,6 +13264,20 @@ try:
     })
 except Exception as _uie:  # noqa: BLE001
     logger.error("Bridge UI v2 (ui_kabin) bekötése bukott (a Bridge megy tovább): %s", _uie, exc_info=True)
+
+# 11-30 (Opus-prompt 09): a Faber kérelem-sora a Bridge Postgresében (faber_sor.py) és az útjai (faber_api.py) — a gépi
+# és a felhős Faber ebből olvas; a felhős kérelem [Mehet]-jét a merge-komponens (faber_merge.py) viszi.
+try:
+    import faber_api
+    faber_api.regisztral(mcp, {
+        "get_db": get_db,
+        "bot_token": lambda: TELEGRAM_BOT_TOKEN,
+        "chat_id": lambda: TELEGRAM_CHAT_ID,
+        # a felhős Faber Claude (Opus): a tudásbázis csak Claude-nak megy ki (futar_kliens.CLAUDE_CSAK_MUVELETEK)
+        "futar_hiv": lambda m, a: futar_kliens.hiv(m, a, get_db=get_db, modell="claude-opus-5-5"),
+    })
+except Exception as _fae:  # noqa: BLE001
+    logger.error("Faber-sor (faber_api) bekötése bukott (a Bridge megy tovább): %s", _fae, exc_info=True)
 
 # ── PYTHIA B3: publikus DELPHOI SaaS MCP-kapu — MÁSODIK, IZOLÁLT FastMCP-app ──
 # a fő Starlette-appban. A fő `mcp` custom-route listája Starlette BaseRoute-okat
