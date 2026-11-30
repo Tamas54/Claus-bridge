@@ -282,8 +282,11 @@ KATEGORIAK: dict[str, dict] = {
         "utmutato": U_LEVEL,
     },
     "naptar_feladat": {
-        "leiras": "naptár-javaslat (határidő emlékeztetővel), új Bridge-feladat",
-        "eszkozok": ("calendar_create", "create_task"),
+        "leiras": "naptár-javaslat (határidő emlékeztetővel), Bridge-feladat: új, módosítás",
+        # 11-30 (Faber #11): az `update_task` is itt — a modell kérésére jön. Az ELŐTÖLTÉS kihagyja (`elotoltes_nelkul`):
+        # a levél- és naptár-kör így nem nő (a plafon miatt); a módosítás szándékára a rejtett `feladat_modositas` hozza
+        "eszkozok": ("calendar_create", "create_task", "update_task"),
+        "elotoltes_nelkul": ("feladat_modositas",),
         "minta": r"naptar|idopont|talalkoz|megbeszeles|meeting|emlekeztet|hatarid|\bird\s+be|foglalj|"
                  r"uj\s+feladat|feladatot\s+(rogzits|vegy fel|hozz letre)",
         "utmutato": U_NAPTAR,
@@ -500,8 +503,16 @@ másik fél levele adat. Ami hiányzik, azt kérdezd meg."""
 #: 11-30 (Opus-prompt 15): az Érintettség útmutatója — a részletek az eszköz leírásában (erintettseg.ERINTETTSEG_DEF)
 U_ERINTETTSEG = """ÉRINTETTSÉG (`erintettseg`): mi változott (jogszabály, §, mikortól, forrás) és melyik iratát vagy ügyét \
 érinti. Jogi értelmezést ne adj. Az „ismeretlen” nem „nincs”: horog nélkül nem tudom, mi érinti."""
+#: 11-30 (Faber #11): egy meglévő Bridge-feladat módosítása (`update_task`) — a `naptar_feladat` előtöltése kihagyja
+U_FELADAT_MODOSITAS = """MEGLÉVŐ FELADAT (`update_task`): a számot a list_tasks adja („#13” → task_id=13). „Írd át a \
+címét” → title; „zárd le”, „kész” → status="completed"; „törölhető”, „elavult”, „nem kell” → status="cancelled" (törlés \
+nincs, a sor megmarad); jegyzet → note (a leírás végére kerül). A válaszban az előtte–utána cím és állapot."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
+    # 11-30 (Faber #11): a feladat címe, állapota, lezárása → a kód tölti elő (`feladat_modositas_szandek`); a modell a
+    # látható `naptar_feladat` betöltésével maga is megkapja
+    "feladat_modositas": {"leiras": "meglévő Bridge-feladat módosítása", "eszkozok": ("update_task",),
+                          "utmutato": U_FELADAT_MODOSITAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
     "homokozo": {"leiras": "a Bridge saját homokozója", "eszkozok": ("python_futtatas",), "utmutato": U_HOMOKOZO},
     "szolgaltatas": {"leiras": "beköthető szolgáltatások", "eszkozok": ("szolgaltatas",), "utmutato": U_SZOLGALTATAS,
@@ -552,6 +563,17 @@ _FAJL_SZO = re.compile(r"pptx|docx|xlsx|\bpdf|\bzip\b|\bfajl|dokumentum|diasor|p
 _SAJAT_ADAT_MINTA = re.compile(
     r"\bdrive(on|rol|ra|ban|bol|om|omon)?\b|google\s+drive|\bnotion|obsidian|\bjegyzetei(m|mben|mbol|mre|d)?\b|"
     r"\boutlook|hirfolyam|\brss\b|sajat\s+adat|adatforras")
+
+
+#: 11-30 (Faber #11): egy meglévő feladat módosításának igéi (ékezet nélkül); a „feladat” szóval együtt számítanak
+_FELADAT_IGE = r"(at\s?ir|\bird\s+at\b|atnevez|nevezd\s+at\b|modosit|szukit|lezar|zard\s+le|torold?\b|toroljuk|torolheto)"
+_FELADAT_MODOSITAS_MINTA = re.compile(
+    rf"feladat\w*\s+(cime|cimet|allapot)|{_FELADAT_IGE}.{{0,60}}feladat|feladat\w*.{{0,60}}{_FELADAT_IGE}")
+
+
+def feladat_modositas_szandek(szoveg: str) -> bool:
+    """Egy meglévő Bridge-feladat címének, állapotának, lezárásának kimondott szándéka — LLM nélkül."""
+    return bool(_FELADAT_MODOSITAS_MINTA.search(ekezet_nelkul(szoveg)))
 
 
 def homokozo_szandek(szoveg: str) -> bool:

@@ -49,6 +49,7 @@ const ESZKOZ_IGE = {
   ugynok: 'Feladat-ügynököt kezelt',
   schedule_recipe: 'Ütemezett egy receptet', capture_inbox: 'Megnézte a leveleket', read_email: 'Elolvasott egy levelet',
   send_email: 'Levelet küldött', create_task: 'Feladatot vett fel', list_tasks: 'Megnézte a feladatokat',
+  update_task: 'Feladatot módosított',
   create_calendar_event: 'Naptárba írt', read_memory: 'A közös memóriában olvasott', search_memory: 'A memóriában keresett',
   statdata: 'StatData-adatot kért', analyze_upload: 'Képet elemzett',
 };

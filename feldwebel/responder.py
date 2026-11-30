@@ -164,6 +164,16 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "list_tasks", "description": "Nyitott feladatok listázása.",
         "parameters": {"type": "object", "properties": {}}}},
+    # 11-30 (Faber #11): meglévő feladat módosítása — egy út a szerver MCP-eszközével (feladatlista.py)
+    {"type": "function", "function": {
+        "name": "update_task", "description": "Meglévő Bridge-feladat módosítása a száma alapján (a számot a list_tasks adja; „#13” → 13): a cím átírása, az állapot (lezárás: completed = kész, cancelled = elvetve, fölösleges, „törölhető”), jegyzet a leírás VÉGÉRE (a régi leírás megmarad). Törlés nincs: a fölösleges feladatot cancelled-re zárd. A válaszban mondd el, mi volt előtte és mi lett (elotte / utana).",
+        "parameters": {"type": "object", "properties": {
+            "task_id": {"type": "integer", "description": "A feladat száma"},
+            "title": {"type": "string", "description": "Az új cím — csak ha a címet kell átírni"},
+            "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"],
+                       "description": "Az új állapot — csak ha változik"},
+            "note": {"type": "string", "description": "Jegyzet, amit a leírás végére fűz (időbélyeggel, a te neveddel)"},
+        }, "required": ["task_id"]}}},
     # ── AI agentek ──
     {"type": "function", "function": {
         "name": "ai_query", "description": "Feladat EGY agentnek: kimi (kutató), deepseek (elemző), glm5 (kódoló/MCP specialist); a válasz itt jön (≤120 s). Eszközökkel dolgozik: web, Echolot, böngésző, StatData, Lexonomics, Medical, Makronóm, Engine, Studio-dokumentum — tudásbázis, Gmail, naptár, levélküldés NINCS náluk.",
@@ -824,6 +834,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # a `gep` kategória betöltve már hozza)
     if _gep.ESZKOZ in elerheto and "gep" not in kategoriak and eszkoz_ut.homokozo_szandek(text):
         kategoriak = list(kategoriak) + ["homokozo"]
+    # FELADATLISTA (Faber #11): egy meglévő feladat címe, állapota, lezárása → a rejtett `feladat_modositas` kategória
+    # (egy eszköz: `update_task`; a `naptar_feladat` előtöltése kihagyja, a modell kérésére azzal együtt is jön)
+    if "update_task" in elerheto and eszkoz_ut.feladat_modositas_szandek(text):
+        kategoriak = list(kategoriak) + ["feladat_modositas"]
     # BEKÖTHETŐ SZOLGÁLTATÁS (07/C): „kösd be az X-et”, „MCP”, vagy egy felvett szolgáltatás neve → a rejtett
     # `szolgaltatas` kategória (a link-eszköz + a felvett szerverek eszközei, ha a készletben vannak)
     if _mcp.ESZKOZ in elerheto and _mcp.szandek(text):
@@ -1684,16 +1698,29 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"error": "Nincs feladat megadva"})
         try:
             conn = ctx.get_db()
-            conn.execute(
-                "INSERT INTO tasks (title, assigned_to, assigned_by, status, priority, created_at) "
-                "VALUES (?, 'cli-claus', 'feldwebel', 'pending', 'normal', ?)",
-                (title, datetime.now(timezone.utc).isoformat())
+            ts = datetime.now(timezone.utc).isoformat()
+            # 11-30 (Faber #11): az `updated_at` a szerver sémájában NOT NULL — nélküle a beszúrás „NOT NULL constraint
+            # failed” hibával bukott; a felvevő a kör szerepe (feldwebel / leutnant)
+            cur = conn.execute(
+                "INSERT INTO tasks (title, assigned_to, assigned_by, status, priority, created_at, updated_at) "
+                "VALUES (?, 'cli-claus', ?, 'pending', 'normal', ?, ?)",
+                (title, str((kor or {}).get("szerep") or "feldwebel"), ts, ts)
             )
             conn.commit()
             conn.close()
-            return json.dumps({"success": True, "title": title})
+            return json.dumps({"success": True, "task_id": cur.lastrowid, "title": title}, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    if name == "update_task":
+        import feladatlista
+        try:
+            ered = feladatlista.modosit(ctx.get_db, args.get("task_id"), title=args.get("title") or None,
+                                        status=args.get("status") or None, description=args.get("note") or None,
+                                        caller=str((kor or {}).get("szerep") or "feldwebel"))
+        except Exception as e:  # noqa: BLE001 — az eszközhurok hibát kap, nem kivételt
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
+        return json.dumps(ered, ensure_ascii=False)
 
     if name == "list_tasks":
         try:

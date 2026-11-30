@@ -191,7 +191,7 @@ TILTOTT = frozenset({
     "calendar_create", "create_calendar_event", "gmail_poll", "calendar_poll",  # naptárírás / mellékhatásos lekérdezés
     "agora", "story_comments", "echolot", "engine", "echolot_query",            # publikálás / saját AI-jú MCP
     "ai_query", "ai_task", "create_task", "execute_recipe", "create_recipe",    # SiliconFlow-ügynök, általuk olvasott tár
-    "schedule_recipe", "read_task_results", "analyze_upload",
+    "schedule_recipe", "read_task_results", "analyze_upload", "update_task",
     "chatgpt", "gemini", "studio", "web_search", "web_fetch", "web_scrape",     # a listán kívüli kimenő utak
     "draft_reply",                                                              # a SiliconFlow-Kimivel írna
 })

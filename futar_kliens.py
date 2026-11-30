@@ -164,7 +164,10 @@ SF_FELE_IRASKOR = {"agora": lambda a: str(a.get("action") or "").lower() == "com
                    # Claude-példány (cli-Claus, web-Claus) címzett mehet; minden más címzett tiltott marad.
                    "send_message": lambda a: not claude_posta(a.get("recipient")),
                    # a Pyramid-vita résztvevői (Kimi, DeepSeek, GLM) látják a témát, a kontextust és a hozzászólást
-                   "vita": lambda a: str(a.get("muvelet") or "") in ("indit", "hozzaszol", "parancs")}
+                   "vita": lambda a: str(a.get("muvelet") or "") in ("indit", "hozzaszol", "parancs"),
+                   # Faber #11 (11-30): a feladatlistát a feladat-ügynök is olvassa — szöveg (cím, jegyzet) nem mehet
+                   # bele tudásbázis-tartalmú körből; a puszta állapotváltás (lezárás) igen
+                   "update_task": lambda a: bool(a.get("title") or a.get("note") or a.get("description"))}
 
 
 # ══ KULCS, ALÁÍRÁS, ÜZENETEK ═════════════════════════════════════════════

@@ -137,7 +137,8 @@ KIFELE = frozenset({
 #: ezekre áll (ALAPELV, 11-23: „azért építjük az eszközöket, hogy használjuk”; futar_kliens.SF_FELE).
 KINAI_UGYNOKHOZ = frozenset({
     "ai_query", "ai_task", "create_task", "execute_recipe", "create_recipe", "schedule_recipe", "read_task_results",
-    "send_message", "megvitat", "utasit", "agora", "story_comments"})
+    "send_message", "megvitat", "utasit", "agora", "story_comments",
+    "update_task"})          # Faber #11 (11-30): a feladatlista szövege a feladat-ügynök olvasott tára (futar_kliens)
 #: Jogbővítés és költség: a feladat-ügynök a saját jogait nem bővítheti (faber, ugynok), a fizetős gépi utak (chatgpt,
 #: gemini) és a SiliconFlow-ügynököt közvetlenül hívók (szimulátor, képfeltöltés-elemzés) a Kommandant döntései.
 JOGBOVITES = frozenset({"faber", "ugynok", "gmail_poll", "calendar_poll", "chatgpt", "gemini", "dontes_szimulator",
