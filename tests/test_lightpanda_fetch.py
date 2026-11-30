@@ -432,8 +432,9 @@ def _proba_kornyezet(monkeypatch, post, delete):
     return hivasok
 
 
-_EXAMPLE = ("# Example Domain\n\nThis domain is for use in documentation examples "
-            "without needing permission. Avoid use in operations.\n\nLearn more")
+# Az ÉLES kimenet (11-30): a <h1> nincs benne, csak a bekezdés — 156 karakter.
+_EXAMPLE = ("This domain is for use in documentation examples without needing permission. "
+            "This is not a service; avoid relying on it for anything important. Learn more")
 
 
 def test_probe_green_on_short_known_page(monkeypatch):

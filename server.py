@@ -10880,7 +10880,10 @@ def _probe_brave_mcp() -> selfdiag.ProbeResult:
 
 
 _LP_PROBA_URL = "https://example.com/"
-_LP_PROBA_JEL = "Example Domain"
+# A Lightpanda markdownja a <h1>-et ("Example Domain") NEM adja vissza, csak a bekezdést — mérve élesben 11-30.
+# Ez a mondatkezdet az example.com régi és új szövegében is megvan („…for use in illustrative examples…” /
+# „…for use in documentation examples…”).
+_LP_PROBA_JEL = "This domain is for use"
 
 
 def _lightpanda_proba() -> tuple[bool | None, str, int]:
