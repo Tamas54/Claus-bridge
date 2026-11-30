@@ -378,6 +378,21 @@ def _ezres(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
+#: HUROK-ŐR (12-01; OpenMausBot `repeat-detector.ts`, OpenClaw `tool-loop-detection.ts`): ugyanaz az eszköz UGYANAZOKKAL
+#: a paraméterekkel egy hurokban. A HUROK_FIGYEL-edik hívástól figyelmeztetés kerül az eredmény mellé; a HUROK_ALLJ-adiktól
+#: már nem fut le (a hívó a modellnek az elutasítást adja). Ők csak figyelnek, mert nem övék a hurok — a miénk igen.
+HUROK_FIGYEL, HUROK_ALLJ = 3, 5
+
+
+def hurok_kulcs(nev: str, args: dict | None) -> str:
+    """Eszköz + normalizált paraméterek (kulcssorrend és szóköz nem számít)."""
+    try:
+        a = json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        a = str(args)
+    return f"{nev}|{' '.join(a.split())}"
+
+
 class EredmenyTar:
     """Egy hurok kivonatolt eszközeredményei (memóriában, a hurok végéig)."""
 
@@ -390,6 +405,9 @@ class EredmenyTar:
         #: url_kulcs → {"nev", "azon", "szoveg", "lenyeg"} — egy futás olvasott oldalai (`ismetles`)
         self._url: dict[str, dict] = {}
         self.ismetlesek = 0
+        #: hurok_kulcs → hányszor kérte (a hurok-őr); `hurok_megallitva`: hány hívást nem futtattunk le
+        self._hivasok: dict[str, int] = {}
+        self.hurok_megallitva = 0
         #: azon → címsorok (térképes dokumentum) / a lapozó részei / eddig kiadott karakter (az arányos keret)
         self._fejek: dict[str, list[dict]] = {}
         self._lapok: dict[str, list[tuple[int, int]]] = {}
@@ -397,6 +415,34 @@ class EredmenyTar:
 
     def __len__(self) -> int:
         return len(self._tar)
+
+    def hurok(self, nev: str, args: dict | None) -> str | None:
+        """A hívás számlálása VÉGREHAJTÁS ELŐTT. None: mehet; különben az elutasítás (JSON-hiba), ami a modellhez megy
+        a futtatás helyett. A lapozó nem eszközhívás, nem számít."""
+        if nev == LAPOZ_NEV:
+            return None
+        k = hurok_kulcs(nev, args)
+        n = self._hivasok[k] = self._hivasok.get(k, 0) + 1
+        if n < HUROK_ALLJ:
+            return None
+        self.hurok_megallitva += 1
+        try:
+            import nyom
+            nyom.jel("hurokor", n)
+        except Exception:  # noqa: BLE001 — a nyom hiánya ne állítsa meg a kört
+            pass
+        return json.dumps({"error": f"HUROK-ŐR: a(z) `{nev}` hívást ugyanezekkel a paraméterekkel már {n - 1}-szer "
+                                    f"futtattad ebben a feladatban, ugyanazt adja. NEM futtatom le újra. Válts utat "
+                                    f"(más eszköz, más paraméter, más forrás), vagy válaszolj abból, ami megvan, és "
+                                    f"mondd ki, mi hiányzik."}, ensure_ascii=False)
+
+    def hurok_figyelmeztetes(self, nev: str, args: dict | None) -> str:
+        """Az eredmény mögé fűzendő figyelmeztetés a HUROK_FIGYEL-edik azonos hívástól (különben üres)."""
+        n = self._hivasok.get(hurok_kulcs(nev, args), 0)
+        if n < HUROK_FIGYEL:
+            return ""
+        return (f"\n\n[HUROK-ŐR: ez a(z) {n}. azonos `{nev}` hívás ebben a feladatban (ugyanazok a paraméterek). "
+                f"A {HUROK_ALLJ}.-et már nem futtatom. Válts utat, vagy zárd le abból, ami megvan.]")
 
     def _tarol(self, szoveg: str, fejek: list[dict] | None = None) -> str:
         azon = f"e{len(self._tar) + 1}"
@@ -469,6 +515,10 @@ class EredmenyTar:
                 f" Más szemponthoz: ugyanez az eszköz `kerdes`-sel (új kivonat a tárolt szövegből).]")
 
     async def feldolgoz(self, nev: str, args: dict | None, eredmeny: str, *, feladat: str = "") -> str:
+        """A kontextusba menő alak (`_feldolgoz`), a hurok-őr figyelmeztetésével, ha az azonos hívás már ismétlődik."""
+        return await self._feldolgoz(nev, args, eredmeny, feladat=feladat) + self.hurok_figyelmeztetes(nev, args)
+
+    async def _feldolgoz(self, nev: str, args: dict | None, eredmeny: str, *, feladat: str = "") -> str:
         """A kontextusba menő alak: a kuszob alatt változatlan; fölötte kimondott kivonat (plafonnal) + lapozható
         teljes szöveg. Hosszú, tagolt dokumentumnál (`TERKEP_KUSZOB` fölött, címsorokkal) TÉRKÉP is jár; ha az olvasó
         nem látná egészben, CSAK a térkép (a részleges olvasat félrevezet) — a szöveget a lapozó adja fejezetenként."""

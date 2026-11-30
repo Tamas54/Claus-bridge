@@ -9135,6 +9135,9 @@ async def _rizs_eszkozhurok(model_id: str, messages: list, *, purpose: str, max_
         if len(hivott) >= max_hivas:
             nyom.jel("eszkozkeret", max_hivas)
             return keret_hiba
+        megall = tar.hurok(nev, args)               # 12-01 HUROK-ŐR: az ötödik azonos hívás már nem fut
+        if megall is not None:
+            return megall
         hivott.append(nev)
         if nev not in SUBAGENT_TOOL_NAMES:
             valasz = (_sf_ugynok_elutasitas(nev, args)

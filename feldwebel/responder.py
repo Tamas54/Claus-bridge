@@ -1133,9 +1133,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 if fn_name == _kivonat.LAPOZ_NEV:
                     lap = tar.lapoz(fn_args)
                     return lap, None, lap
+                megall = tar.hurok(fn_name, fn_args)        # 12-01 HUROK-ŐR: az ötödik azonos hívás már nem fut
+                if megall is not None:
+                    return megall, None, megall
                 ism = await tar.ismetles(fn_name, fn_args, feladat=text)   # ugyanaz az URL: nem tölt le újra
                 if ism is not None:
-                    return ism, None, ism
+                    return ism + tar.hurok_figyelmeztetes(fn_name, fn_args), None, ism
                 _et = _kimenet.eszkoz_indul(fn_name, fn_args) if _kimenet is not None else None
                 try:
                     result = await _execute_tool(fn_name, fn_args, ctx, kor=kor_adat, modell=kor_modell, vedett=vedett)

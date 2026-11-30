@@ -842,9 +842,12 @@ async def _hurok(messages: list, tools: list, *, purpose: str, szamla: Szamla, c
             async def _egy(n, a):
                 if n == kivonat.LAPOZ_NEV:
                     return tar.lapoz(a)
+                megall = tar.hurok(n, a)                            # 12-01 HUROK-ŐR: az ötödik azonos hívás már nem fut
+                if megall is not None:
+                    return megall
                 ism = await tar.ismetles(n, a, feladat=feladat)     # ugyanaz az URL másodszor: nem tölt le, nem ír be
                 if ism is not None:
-                    return ism
+                    return ism + tar.hurok_figyelmeztetes(n, a)
                 return await tar.feldolgoz(n, a, await vegrehajto(n, a, modell), feladat=feladat)
             eredmenyek = await asyncio.gather(*(_egy(n, a) for _, n, a in reszek))
             # 11-29 (bizalom.py): a kívülről jött eredmény (levél, naptár, web, MCP) egységes adatblokkban
