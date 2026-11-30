@@ -1445,6 +1445,28 @@ def nowcast_status(get_db, entity_key: str = "", limit: int = 12) -> dict:
 # ---------------------------------------------------------------------------
 # Cron belépési pont — a server _cron_loop special-case hívja (heti).
 # ---------------------------------------------------------------------------
+async def _hianyos_kor_jelzes(d: dict, rep: dict, oks: int) -> None:
+    """A web-Claus 11-30-i ellenőrzése: a heti nowcast „lefutott”, de ledger-sort nem írt (11-30-án a SiliconFlow 402-je
+    miatt minden persona-hívás elhalt), és erről senki nem tudott. Most a hiányos kör HIBA a naplóban, és Telegram-jelzés
+    megy entitásonként az okkal. A kimaradt heteket nem pótoljuk visszadátumozva (a lánc szerver-idejű)."""
+    futott = int(rep.get("ran") or 0)
+    if futott and oks >= futott:
+        return
+    hibak = [f"{r.get('entity_key')}: {str(r.get('error') or r.get('skip') or '?')[:120]}"
+             for r in rep.get("results", []) if not r.get("ok")]
+    uzenet = (f"⚠ DELPHOI heti nowcast: {oks}/{futott} entitás kapott ledger-sort"
+              + (" — EGY SEM" if futott and not oks else "") + (" (egy entitás sem futott)" if not futott else "")
+              + (".\n" + "\n".join(f"• {h}" for h in hibak[:12]) if hibak else ".")
+              + "\nA kimaradt hetet nem pótoljuk visszadátumozva.")
+    logger.error("delphoi nowcast HIÁNYOS: %s", uzenet.replace("\n", " | "))
+    kuld = d.get("telegram")
+    if kuld is not None:
+        try:
+            await kuld(uzenet)
+        except Exception as e:  # noqa: BLE001 — a jelzés hibája nem viheti el a kört
+            logger.warning("delphoi: a hiányos kör jelzése nem ment ki: %s", e)
+
+
 async def cron_entry(recipe_name: str, deps: dict | None = None) -> None:
     d = deps or _DEPS
     if not d:
@@ -1460,6 +1482,7 @@ async def cron_entry(recipe_name: str, deps: dict | None = None) -> None:
         oks = sum(1 for r in rep.get("results", []) if r.get("ok"))
         logger.info("delphoi nowcast cron kész: %d/%d entitás, anchor=%s",
                     oks, rep.get("ran", 0), rep.get("anchor", {}).get("channel"))
+        await _hianyos_kor_jelzes(d, rep, oks)
     except Exception:  # noqa: BLE001
         logger.exception("delphoi cron_entry (%s) failed", recipe_name)
 

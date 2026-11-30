@@ -261,3 +261,40 @@ def test_ugynok_identitasa_kimondja_a_mostani_helyet(venice):
     from pyramid.agents import get_agent_personality
     p = get_agent_personality("kimi")
     assert "Jelenleg a Venice-en futsz" in p and "SiliconFlow" not in p
+
+
+def test_delphoi_hianyos_heti_kor_jelez():
+    """A web-Claus 11-30-i ellenőrzése: a heti nowcast „lefutott”, de egy ledger-sort sem írt — senki nem tudta."""
+    from plugins import delphoi
+    kuldott = []
+
+    async def tg(sz):
+        kuldott.append(sz)
+
+    rep = {"ran": 2, "results": [{"entity_key": "Q22686", "ok": False, "error": "üres panel (minden hívás elhalt)"},
+                                 {"entity_key": "andy-burnham", "ok": False, "error": "HTTP 402"}]}
+    asyncio.run(delphoi._hianyos_kor_jelzes({"telegram": tg}, rep, 0))
+    assert len(kuldott) == 1 and "0/2 entitás kapott ledger-sort — EGY SEM" in kuldott[0]
+    assert "Q22686: üres panel" in kuldott[0] and "visszadátumozva" in kuldott[0]
+    asyncio.run(delphoi._hianyos_kor_jelzes({"telegram": tg}, {"ran": 2, "results": [{"ok": True}, {"ok": True}]}, 2))
+    assert len(kuldott) == 1                                                     # teljes kör: nincs jelzés
+
+
+def test_onvizsgalati_proba_kimondja_a_szolgaltatot_es_a_helyettest(venice, monkeypatch):
+    """A web-Claus 11-30-i ellenőrzése: a „siliconflow” komponens 8 próbája zöld, miközben a SiliconFlow 402-n áll — a
+    részletből nem derült ki, hogy a próbák már a Venice-re mennek."""
+    import httpx
+    import server
+    monkeypatch.setattr(server, "SILICONFLOW_API_KEY", venice)
+
+    class _V:
+        status_code = 200
+
+        def json(self):
+            return {"model": "deepseek-v4-1-flash", "choices": [{}]}
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: _V())
+    p = server._probe_siliconflow_model("hy3", "tencent/Hy3")()
+    assert p.ok is True and "Venice" in p.detail and "`deepseek-v4-1-flash`" in p.detail and "helyettes" in p.detail
+    p = server._probe_siliconflow_model("dsflash", "deepseek-ai/DeepSeek-V4.1-Flash")()
+    assert p.ok is True and "helyettes" not in p.detail

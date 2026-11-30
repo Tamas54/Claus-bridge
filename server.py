@@ -10738,7 +10738,16 @@ def _probe_siliconflow_model(alias: str, model_id: str):
         if r.status_code == 200:
             # a mért egészség a megszakítót is zárja (feltöltés után nem kell kivárni az ablakot)
             llm_kapu.sf_megszakito.siker()
-            return selfdiag.ProbeResult(alias, True, "200")
+            # 11-30 (web-Claus): a komponens neve „siliconflow” maradt — a részlet mondja meg, HOL fut a próba, és melyik
+            # modell válaszolt (a Hy3 helyén a Venice-en a V4.1 Flash)
+            try:
+                _valaszolo = str(r.json().get("model") or "")
+            except Exception:  # noqa: BLE001
+                _valaszolo = ""
+            _helyettes = (" — helyettes, a kért modell itt nincs"
+                          if szolgaltato.valodi_modell(model_id) != model_id else "")
+            return selfdiag.ProbeResult(alias, True, f"200 · {szolgaltato.nev()}"
+                                        + (f" (`{_valaszolo}`)" if _valaszolo else "") + _helyettes)
         code, msg = _sf_classify(r.status_code, r.text)
         if code == "payment":
             llm_kapu.sf_megszakito.kieses(code, msg)
@@ -14625,6 +14634,8 @@ async def _cron_loop():
                             "siliconflow_base_url": SILICONFLOW_BASE_URL,
                             "siliconflow_timeout": SILICONFLOW_TIMEOUT,
                             "siliconflow_models": SILICONFLOW_MODELS,
+                            # 11-30: a hiányos heti kör (0/12 ledger-sor) jelzése — eddig csendben „lefutott”
+                            "telegram": _telegram_push,
                         }
                         asyncio.create_task(_delphoi_cron(r["name"], _delphoi_deps))
                         logger.info("Cron delphoi: %s háttér-task elindítva", r["name"])

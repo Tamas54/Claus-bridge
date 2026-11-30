@@ -664,3 +664,19 @@ def test_pg_meresek_kor_es_napi_kor_ujrainditas_utan(monkeypatch):
     n = kb.RiasztasNaplo.szotarbol(pgtar.kv().olvas(kb.KV_NAPLO))
     assert n.kuszob["Hostman"] == 3
     assert kb.kabin_allapot(most=most)["pg"] is True
+
+
+def test_venice_modban_a_siliconflow_kivezetve_es_nem_riaszt(monkeypatch):
+    """A web-Claus 11-30-i ellenőrzése: „KIFOGYÓBAN: SiliconFlow (402); 0/5 szolgáltató mérve; nincs adat: Venice,
+    Anthropic, Railway, Hostman” — a kivezetett SiliconFlow riasztott, és a „nincs adat” nem mondta meg, miért."""
+    most = time.time()
+    monkeypatch.setenv("SILICONFLOW_API_KEY", SF_KULCS)
+    asyncio.run(kb.riaszt_402("SiliconFlow", "402", most=most))
+    assert "SiliconFlow (402)" in kb.onvizsgalat().detail                        # SiliconFlow-módban riaszt
+    monkeypatch.setenv("LLM_SZOLGALTATO", "venice")
+    monkeypatch.setenv("VENICE_API_KEY", VENICE_KULCS)
+    assert "SiliconFlow" not in kb.figyelt() and "Venice" in kb.figyelt()
+    p = kb.onvizsgalat()
+    assert "KIFOGYÓBAN" not in p.detail and "kivezetve: SiliconFlow" in p.detail
+    assert "nincs mérőeszköz (kulcs): " in p.detail and "Railway (RAILWAY_API_TOKEN)" in p.detail
+    assert "még nem mérve (a következő napi körben): Venice" in p.detail

@@ -132,6 +132,13 @@ def _ekezet_nelkul(s: str) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
+def kivezetett() -> set[str]:
+    """A már nem használt LLM-szolgáltató (11-30: a Venice váltotta a SiliconFlow-t) — a Kassza nem figyeli, és nem riaszt
+    rá. A web-Claus 11-30-i ellenőrzése: „a Kassza a kivezetett SiliconFlow miatt riaszt, a Venice-t nem látja”."""
+    import szolgaltato
+    return {"SiliconFlow"} if szolgaltato.venice() else set()
+
+
 def figyelt(tar_nevek: set[str] | None = None) -> list[str]:
     """Kiket mutat a Kassza: akinek kulcsa van, aki az aktív LLM-szolgáltató, akinek már van mérése; a Railway és a
     Hostman mindig (a Bridge a Railway-n, a Lexonomics a Hostmanon fut) — kulcs nélkül is látszik, mi hiányzik."""
@@ -143,6 +150,8 @@ def figyelt(tar_nevek: set[str] | None = None) -> list[str]:
             tar_nevek = set()
     ki = []
     for n, sz in SZOLGALTATOK.items():
+        if n in kivezetett():
+            continue
         if (n in ("Railway", "Hostman") or _env(sz["kulcs"]) or n in tar_nevek or n == llm_szolgaltato()
                 or (n == "Anthropic" and _env("ANTHROPIC_API_KEY"))):
             ki.append(n)
@@ -1164,7 +1173,14 @@ def onvizsgalat():
              for a, x in allok if _szint(a, x) == "veszely"]
     mert = [a for a, x in allok if a.egyenleg is not None or (x.get("adat") or {}).get("havi_eddig") is not None]
     hiany = [a.szolgaltato for a, x in allok if _szint(a, x) in ("nincs", "ismeretlen")]
-    reszlet = (f"{len(mert)}/{len(allok)} szolgáltató mérve" + (f"; nincs adat: {', '.join(hiany)}" if hiany else ""))
+    # 11-30 (web-Claus): a „nincs adat” két különböző dolog — nincs mérőeszköz (kulcs), vagy van, de még nem mért
+    kulcs_nelkul = [f"{n} ({SZOLGALTATOK[n]['kulcs']})" for n in hiany
+                    if n in SZOLGALTATOK and not _env(SZOLGALTATOK[n]["kulcs"])]
+    meg_nem = [n for n in hiany if n in SZOLGALTATOK and _env(SZOLGALTATOK[n]["kulcs"])]
+    reszlet = (f"{len(mert)}/{len(allok)} szolgáltató mérve"
+               + (f"; nincs mérőeszköz (kulcs): {', '.join(kulcs_nelkul)}" if kulcs_nelkul else "")
+               + (f"; még nem mérve (a következő napi körben): {', '.join(meg_nem)}" if meg_nem else "")
+               + (f"; kivezetve: {', '.join(sorted(kivezetett()))}" if kivezetett() else ""))
     if rossz:
         return selfdiag.ProbeResult("egyenlegek", False, f"KIFOGYÓBAN: {', '.join(rossz)}; {reszlet}")
     if not mert:
