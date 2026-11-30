@@ -8406,6 +8406,10 @@ def _sf_classify(status: int, body: str) -> tuple[str, str]:
     low = snippet.lower()
     if szolgaltato.hibakod(status, snippet) == "model_missing":       # Venice: 404 „Specified model not found”
         return "model_missing", f"HTTP {status} — ez a modell NEM LÉTEZIK a(z) {szolgaltato.nev()}-en: {snippet}"
+    if status != 402 and llm_kapu.fizetesi_hiba(status, snippet):
+        # 12-01: fizetési hiba 400 / 403 / 429 alatt is jöhet („insufficient balance”) — a megszakítónak payment kell,
+        # különben rate limitnek / auth-hibának venné, és minden hívás újra nekimenne a kiürült fióknak
+        return "payment", f"HTTP {status} — elfogyott a(z) {szolgaltato.nev()}-egyenleg vagy -kvóta: {snippet}"
     if status == 429:
         return "rate_limit", f"HTTP 429 rate limit — {snippet}"
     if status >= 500:

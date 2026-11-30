@@ -138,7 +138,7 @@ def test_az_ablak_utan_egy_proba_megy_es_a_siker_zar(k, monkeypatch):
     ido = [1000.0]
     monkeypatch.setattr(llm_kapu, "_most", lambda: ido[0])
     llm_kapu.sf_megszakito.kieses("payment", "teszt")                 # a hamis órán nyit újra
-    ido[0] += llm_kapu.sf_megszakito.ablak_s() + 1                    # lejárt az ablak
+    ido[0] += llm_kapu.sf_megszakito.ablak("payment") + 1            # lejárt az ablak (fizetésnél lépcsőzetes, 12-01)
     sf.status, sf.szoveg, sf.payload = 200, "", _ok_payload("SF él", model="zai-org/GLM-5.3")
     d, e, notes = _run(server.sf_chat({"model": "zai-org/GLM-5.3", "messages": [{"role": "user", "content": "x"}]},
                                       purpose="vita/glm53", sf_elso=True))
@@ -587,3 +587,36 @@ def test_az_uj_celok_szintje(purpose, model, szint):
 ])
 def test_az_uj_celok_nevesitett_ugynoke(purpose, ugynok):
     assert llm_kapu.nevesitett_ugynok(purpose) == ugynok
+
+
+# ── 12-01: fizetési hiba — lépcsőzetes ablak és szöveg szerinti felismerés (OpenClaw billing-backoff) ─────────────
+
+def test_fizetesi_nyitas_lepcsozetes_es_a_siker_nullaz(monkeypatch):
+    m = llm_kapu.SfMegszakito()
+    ido = [0.0]
+    monkeypatch.setattr(llm_kapu, "_most", lambda: ido[0])
+    monkeypatch.setattr(llm_kapu, "_kasszaba", lambda *a, **kw: None)
+    ablakok = []
+    for _ in range(6):
+        m.kieses("payment", "elfogyott")
+        ablakok.append(round(m.ablak("payment") / 60))
+        ido[0] += m.ablak("payment") + 1
+        assert m.kihagy() is False                                  # a próba-hely
+    assert ablakok == [30, 60, 120, 240, 360, 360], ablakok          # 6 óra a plafon
+    m.siker()
+    m.kieses("payment")
+    assert round(m.ablak("payment") / 60) == 30, "a sikeres válasz után a lépcső elölről indul"
+    assert m.ablak("transport") == m.ablak_s(), "a tartós kiesés ablaka változatlan"
+
+
+@pytest.mark.parametrize("status,szoveg,vart", [
+    (402, "", "payment"),
+    (429, '{"error":"Insufficient USD or Diem balance to complete request"}', "payment"),
+    (403, "Your credit balance is too low to access the API", "payment"),
+    (400, "You exceeded your current quota", "payment"),
+    (429, "rate limit exceeded, slow down", "rate_limit"),
+    (403, "invalid api key", "auth"),
+])
+def test_fizetesi_hiba_szovegbol_is(status, szoveg, vart):
+    assert llm_kapu.sf_hibakod(status, szoveg) == vart
+    assert server._sf_classify(status, szoveg)[0] == vart

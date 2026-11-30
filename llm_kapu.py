@@ -1667,10 +1667,20 @@ class SfMegszakito:
             self._egymas_utan = 0                # tartós kiesés-számláló (a küszöbig)
             self._proba_eddig = 0.0              # a folyamatban lévő próba határideje
             self._nyitasok = 0
+            self._fizetesi_nyitasok = 0          # egymás utáni fizetési nyitások (a lépcsőhöz); siker nullázza
 
     @staticmethod
     def ablak_s() -> float:
         return _env_szam("SF_MEGSZAKITO_PERC", 10.0) * 60.0
+
+    def ablak(self, ok: str) -> float:
+        """A nyitott ablak hossza. Fizetési hibánál LÉPCSŐZETES (12-01, az OpenClaw billing-backoffja): az elfogyott
+        egyenleg 10 perc alatt nem jön vissza — a sikeres válaszig egymás utáni fizetési nyitásonként 30 perc, 1, 2, 4
+        óra, legfeljebb `SF_FIZETESI_MAX_ORA` (alap 6). A feltöltés után az első sikeres próba (vagy az önvizsgálat) zár."""
+        if ok not in MEGSZAKITO_AZONNAL:
+            return self.ablak_s()
+        alap = max(self.ablak_s(), 30 * 60.0)
+        return min(alap * (2 ** max(0, self._fizetesi_nyitasok - 1)), _env_szam("SF_FIZETESI_MAX_ORA", 6.0) * 3600.0)
 
     @staticmethod
     def kuszob() -> int:
@@ -1680,11 +1690,14 @@ class SfMegszakito:
         # a zár alatt hívandó
         elso = self._ok is None
         self._ok, self._uzenet = ok, (uzenet or "")[:200]
-        self._eddig = _most() + self.ablak_s()
+        if ok in MEGSZAKITO_AZONNAL:
+            self._fizetesi_nyitasok += 1
+        ablak = self.ablak(ok)
+        self._eddig = _most() + ablak
         self._proba_eddig = 0.0
         self._nyitasok += 1
         logger.warning("llm_kapu: SILICONFLOW-MEGSZAKÍTÓ %s (%s) — %.0f percig a SiliconFlow kimarad, az Anthropic "
-                       "válaszol", "NYIT" if elso else "ÚJRA NYIT", ok, self.ablak_s() / 60)
+                       "válaszol", "NYIT" if elso else "ÚJRA NYIT", ok, ablak / 60)
 
     def nyitva(self) -> bool:
         """Csak olvas: él-e a kihagyási ablak (a próba-helyet NEM foglalja — az embedding-visszalépés ezt nézi)."""
@@ -1711,6 +1724,7 @@ class SfMegszakito:
                 logger.warning("llm_kapu: SILICONFLOW-MEGSZAKÍTÓ ZÁR — a SiliconFlow újra kiszolgál (volt: %s)",
                                self._ok)
             self._ok, self._uzenet, self._eddig, self._proba_eddig, self._egymas_utan = None, "", 0.0, 0.0, 0
+            self._fizetesi_nyitasok = 0
         if volt in MEGSZAKITO_AZONNAL:
             _kasszaba("fizetes_rendben", "llm")
 
@@ -1750,7 +1764,8 @@ class SfMegszakito:
             return {"nyitva": self._ok is not None and most < self._eddig, "ok": self._ok,
                     "uzenet": self._uzenet, "hatra_mp": round(max(0.0, self._eddig - most)) if self._ok else 0,
                     "tartos_szamlalo": self._egymas_utan, "nyitasok": self._nyitasok,
-                    "ablak_perc": self.ablak_s() / 60, "kuszob": self.kuszob()}
+                    "fizetesi_nyitasok": self._fizetesi_nyitasok,
+                    "ablak_perc": (self.ablak(self._ok) if self._ok else self.ablak_s()) / 60, "kuszob": self.kuszob()}
 
 
 #: A Bridge EGY megszakítója (a `server.sf_chat`, a családi chat streamje és az embedding-visszalépés közösen nézi).
@@ -1784,10 +1799,26 @@ def kapu_bekotve() -> bool:
     return _KAPU is not None
 
 
+#: 12-01 (OpenClaw `classifyFailoverReason`): a fizetési hiba nem mindig 402 — szolgáltatónként 400 / 403 / 429 is jöhet
+#: „insufficient balance” szöveggel. Ha ezt rate limitnek vagy auth-hibának vesszük, a megszakító nem nyit, és minden hívás
+#: újra nekimegy a kiürült fióknak.
+_FIZETESI_JELEK = ("insufficient balance", "balance is insufficient", "insufficient funds", "insufficient credit",
+                   "insufficient usd", "insufficient diem", "out of credits", "credit balance is too low",
+                   "quota exceeded", "exceeded your current quota", "payment required")
+
+
+def fizetesi_hiba(status: int, szoveg: str) -> bool:
+    """A válasz fizetési hiba-e (elfogyott egyenleg / kvóta) — státuszkód VAGY a hibaszöveg szerint."""
+    if status == 402:
+        return True
+    low = (szoveg or "").lower()
+    return status in (400, 403, 429) and any(j in low for j in _FIZETESI_JELEK)
+
+
 def sf_hibakod(status: int, szoveg: str) -> str:
     """Egyszerű hibakód a közvetlen úthoz (a `server._sf_classify` nyelvén)."""
     low = (szoveg or "").lower()
-    if status == 402:
+    if fizetesi_hiba(status, szoveg):
         return "payment"
     if status == 429:
         return "rate_limit"
