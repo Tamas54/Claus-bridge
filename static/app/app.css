@@ -1106,3 +1106,12 @@ button.lj-irat.ful-sor:hover { background: var(--hover); }
 .uv-dosszie-md { max-height: 520px; overflow-y: auto; overflow-x: hidden; }
 .uv-dosszie-md pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 @media (max-width: 720px) { .uv-jogalap { padding-left: 0; } .uv-kartya .gomb-sor .gomb { flex: 1 1 auto; } }
+
+/* 11-30: a link előnézete (OG-kártya) a tweet-tervezeten és a Közlések blokkban */
+.og-elonezet { display: block; position: relative; margin-top: 8px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--hair); }
+.og-elonezet img { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; object-fit: cover; }
+.kozles-sor { padding: 8px 0; border-bottom: 1px solid var(--hair); }
+.kozles-sor:last-child { border-bottom: 0; }
+.kozles-agora { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.og-elonezet.kicsi { margin-top: 6px; }
+.og-elonezet .nyelv-cimke { position: absolute; top: 4px; right: 4px; font-size: 11px; padding: 1px 5px; border-radius: 4px; background: var(--bg); color: var(--ink); border: 1px solid var(--hair); text-transform: uppercase; }

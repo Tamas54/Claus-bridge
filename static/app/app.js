@@ -1713,12 +1713,18 @@ function munkapadRajzol() {
       : el('div', { class: 'ures' }, 'Még nincs közös feladat. Mondd Clausnak: „add ki Kiminek, DeepSeeknek és GLM-nek: …”'),
     kozos.length ? el('a', { class: 'halk tovabb-link', href: '/dashboard' }, 'Régebbiek: a régi műszerfal „AI feladatok” fülén') : null);
 
+  // KÖZLÉSEK (a Kommandant, 11-30: „szeretném látni a dashboardon is”): a közlés-figyelő észlelt közlései — szám,
+  // előrejelzésünk, eltérés, a saját Agora-közleményeink (hu, en) OG-képpel, és a rájuk linkelő tweet-tervezetek
+  const kozlesek = (a.kozlesek || []).length ? el('section', { class: 'blokk' },
+    el('div', { class: 'szakasz-cim' }, 'Közlések'),
+    a.kozlesek.map(kozlesSor)) : null;
+
   const esemenyek = el('section', { class: 'blokk' }, el('div', { class: 'szakasz-cim' }, 'Friss események'),
     (a.esemenyek || []).length ? a.esemenyek.map(esemenySor) : el('div', { class: 'ures' }, 'Csend.'));
 
   const peldanyok = Object.entries(a.peldanyok || {});
   // a hiányzó blokk (null) kimarad — a replaceChildren különben „null” szöveget írna ki
-  S.ref.munkapad.replaceChildren(...[jovahagyas, fokonyvBlokk(a.fokonyv), kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu), kasszaBlokk(a.kassza), tanuloBlokk(a.tanulo),
+  S.ref.munkapad.replaceChildren(...[jovahagyas, fokonyvBlokk(a.fokonyv), kozosBlokk, friss, kozlesek, esemenyek, koltesBlokk(a.llm_kapu), kasszaBlokk(a.kassza), tanuloBlokk(a.tanulo),
     csatornakBlokk(a.csatornak),
     peldanyok.length ? el('section', { class: 'blokk' }, el('div', { class: 'szakasz-cim' }, 'Claude-példányok'),
       peldanyok.map(([nev, p]) => el('div', { class: 'jelenlet-sor' }, el('span', {}, nev),
@@ -1871,9 +1877,12 @@ function tweetKartya(d) {
   const forras = d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök tervezete`
     : (FORRAS_NEV[d.forras] || (d.forras ? `${d.forras} — tervezet` : 'a Feldwebel tervezete'));
   const tul = d.karakter > d.max;
+  // 11-30: a link előnézete — a saját Agora-közleményünk OG-kártyája, ahogy az X is mutatja
+  const elonezet = d.og_kep ? el('a', { href: d.link, target: '_blank', rel: 'noopener', class: 'og-elonezet', title: d.link },
+    el('img', { src: d.og_kep, alt: 'a link előnézete (OG-kártya)', loading: 'lazy' })) : null;
   return el('div', { class: 'draft' }, el('b', {}, '🐦 X/Twitter-poszt'),
     el('small', {}, `${forras} · ${d.karakter}/${d.max} karakter${tul ? ' — TÚL HOSSZÚ' : ''}`),
-    el('div', { class: 'tweet-szoveg' }, d.szoveg), sor, hiba);
+    el('div', { class: 'tweet-szoveg' }, d.szoveg), elonezet, sor, hiba);
 }
 
 // 🐗 HOG (2026-11-23, hog.py): az oldal címe + a kártya-főcím, a tweet-szöveg karakterszámmal és a mód; az elemzés és
@@ -1935,6 +1944,20 @@ function hogKartya(d) {
       el('a', { href: h.oldal_url, target: '_blank', rel: 'noopener' }, h.oldal_url)) : null,
     telefon ? el('div', {}, el('a', { href: telefon, target: '_blank', rel: 'noopener' }, '📱 Válasz a telefonról')) : null,
     sor, hiba);
+}
+
+function kozlesSor(k) {
+  const tervek = (k.tervezetek || []).map((t) => `#${t.draft_id} (${t.nyelv})`).join(', ');
+  return el('div', { class: 'kozles-sor' },
+    el('div', {}, el('b', {}, `${k.cim}: ${k.ertek}`), el('small', { class: 'halk' }, ` · ${relativ(k.eszleles)}${k.keses ? ` (${k.keses})` : ''}`)),
+    k.elorejelzes ? el('div', { class: 'halk' }, `előrejelzésünk ${k.elorejelzes}`) : null,
+    k.elteres ? el('div', { class: 'halk' }, k.elteres) : null,
+    (k.agora || []).length ? el('div', { class: 'kozles-agora' }, k.agora.map((g) =>
+      el('a', { href: g.link, target: '_blank', rel: 'noopener', class: 'og-elonezet kicsi', title: `Agora-közlemény (${g.nyelv})` },
+        g.og_kep ? el('img', { src: g.og_kep, alt: `Agora-közlemény (${g.nyelv})`, loading: 'lazy' }) : `Agora (${g.nyelv}) ↗`,
+        el('span', { class: 'nyelv-cimke' }, g.nyelv)))) : null,
+    k.agora_hiba ? el('div', { class: 'hiba' }, `⚠ Agora: ${k.agora_hiba}`) : null,
+    tervek ? el('div', { class: 'halk' }, `tweet-tervezet: ${tervek}`) : null);
 }
 
 function draftKartya(d) {

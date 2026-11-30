@@ -129,6 +129,7 @@ import faber_relay
 import feladat_ugynok
 import kimenet as kimenet_mod
 import hog
+import kozles_figyelo
 import twitter_poszt
 
 logger = logging.getLogger("ui_kabin")
@@ -988,6 +989,15 @@ async def api_faber_osszkep(request: Request):
     return JSONResponse(kep)
 
 
+def _kozlesek() -> list[dict]:
+    """A munkapad „Közlések” blokkja (a Kommandant, 11-30): a közlés-figyelő észlelt közlései Agora-linkkel. Sosem dob."""
+    try:
+        return kozles_figyelo.kabin_kozlesek()[:12]
+    except Exception as e:  # noqa: BLE001 — a tár hiánya (DSN nélkül, teszt) nem viheti el a kabint
+        logger.warning("ui_kabin: a közlések nem olvashatók: %s", e)
+        return []
+
+
 def _draftok(conn) -> list[dict]:
     try:
         sorok = conn.execute("SELECT id, kind, title, due_at, payload_json, created_at FROM action_drafts "
@@ -1008,6 +1018,9 @@ def _draftok(conn) -> list[dict]:
             szoveg = str(p.get("szoveg") or r["title"])
             d.update(szoveg=szoveg, karakter=twitter_poszt.hossz(szoveg), max=twitter_poszt.MAX_HOSSZ,
                      hiba=str(p.get("utolso_hiba") or "") or None, reszlet="")
+            # 11-30: a link és — ha a saját Agora-közleményünk — az OG-kártyája: a Kommandant azt is látja, amit az X mutat
+            link = str(p.get("link") or "") or None
+            d.update(link=link, og_kep=kozles_figyelo.agora_og_kep(link))
         elif r["kind"] == bizalom.KIND:
             # BIZALMI KAPU (2026-11-29): a pontos művelet, a címzett, a kérdés és a kapu oka — erre mondja az igent
             d.update(bizalom.kartya(p), reszlet="")
@@ -1491,6 +1504,7 @@ async def api_allapot(request: Request):
                        "faber_friss": [_kartya_kifele(c) for c in kartyak if not c["var_dontesre"]][:4],
                        "draftok": draftok},
         "esemenyek": esemenyek,
+        "kozlesek": _kozlesek(),
         "kozos_feladatok": kozos,
         "llm_kapu": _DEPS["llm_allapot"]() if _DEPS.get("llm_allapot") else None,
         "tanulo": tanulo,

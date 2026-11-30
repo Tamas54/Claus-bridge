@@ -592,23 +592,24 @@ def test_agora_kozlemeny_szovege_destatis():
                       eszleles=_t("2026-11-30T14:00:08+01:00").isoformat(), keses_mp=8.0,
                       forras_url="https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/11/PD26_417_611.html")
     t = kf.agora_szovegek(s, e)
-    assert t["hu"]["cim"] == "🇩🇪 Destatis infláció (előzetes), 2026. november: 2,6%"
+    assert t["hu"]["cim"] == "Destatis infláció (előzetes), 2026. november: 2,6%"      # zászló nélkül: az OG-kártya
     assert "Destatis: Destatis infláció (előzetes), 2026. november: 2,6% (előző, 2026. október: 2,8%)." in t["hu"]["torzs"]
     assert "A mi előrejelzésünk (HICP): 2,8%, 80%-os sáv 2,6–3,1." in t["hu"]["torzs"]
     assert "a kettő nem ugyanaz, ezért eltérést nem számolunk" in t["hu"]["torzs"]
     assert "Megjelent 14:00 (CET), mi 14:00:08-kor láttuk (+8 mp)." in t["hu"]["torzs"]
     assert t["hu"]["torzs"].endswith("Forrás: Destatis — https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/11/"
                                      "PD26_417_611.html")
-    assert t["en"]["cim"] == "🇩🇪 Germany flash CPI, Nov 2026: 2.6%"
+    assert t["en"]["cim"] == "Germany flash CPI, Nov 2026: 2.6%"
     assert "Our forecast (HICP): 2.8%, 80% band 2.6–3.1." in t["en"]["torzs"]
     assert "Released 14:00 CET, seen by us at 14:00:08 (+8 s)." in t["en"]["torzs"]
     assert "LLM nélkül" in t["hu"]["jegyzet"] and "no LLM" in t["en"]["jegyzet"]
 
 
-def test_agora_kozlemeny_kozzetetel_von_takt_neveben(monkeypatch):
+def test_agora_kozlemeny_kozzetetel_a_kozles_operatortol(monkeypatch):
+    """A Kommandant (11-30): külön operátor („Echolot Release Watch”), nem Von Takt — az ő napi kerete az esszéié."""
     from plugins import agora_duty as ad
     monkeypatch.setattr(ad, "_kill_switch_on", lambda g: False)
-    monkeypatch.setattr(ad, "_operator_key", lambda g, a: "op-kulcs" if a == "von_takt" else "")
+    monkeypatch.setenv("AGORA_OP_KEY_KOZLES", "op-kulcs")
     naplo = []
     monkeypatch.setattr(ad, "_log_act", lambda g, *a: naplo.append(a))
     hivasok = []
@@ -622,14 +623,15 @@ def test_agora_kozlemeny_kozzetetel_von_takt_neveben(monkeypatch):
     assert hiba is None
     assert linkek == {"hu": "https://echolotnews.com/agora/p1/cim?lang=hu", "en": "https://echolotnews.com/agora/p2/cim?lang=en"}
     assert [h[0] for h in hivasok] == ["publish", "publish"]
-    assert all(h[1]["agent_label"] == "Von Takt" and h[1]["operator_key"] == "op-kulcs" for h in hivasok)
+    assert all(h[1]["agent_label"] == "Echolot Release Watch" and h[1]["operator_key"] == "op-kulcs" for h in hivasok)
+    assert {h[1]["lang"] for h in hivasok} == {"hu", "en"}
     assert [n[1] for n in naplo] == ["kozles", "kozles"]                 # nem a napi note/essay-kvóta
 
 
 def test_agora_nelkul_nincs_tweet_es_kimondja(monkeypatch, get_db):
     """Saját link nélkül nincs X-tervezet — mások közleményét nem reklámozzuk; a Telegram megmondja, miért."""
     async def _bukik(get_db, s, e, **kw):
-        return {}, "nincs Von Takt Agora-kulcsa (AGORA_OP_KEY_VON_TAKT)"
+        return {}, "nincs a közlés-operátor Agora-kulcsa (AGORA_OP_KEY_KOZLES)"
 
     monkeypatch.setattr(kf, "agora_kozlemeny", _bukik)
     tar, tg = kf.MemoriaTar(), Telegram()
@@ -639,7 +641,7 @@ def test_agora_nelkul_nincs_tweet_es_kimondja(monkeypatch, get_db):
     assert _run(kf.eszlelt(dict(e), olv, _t("2026-11-11T10:00:31+01:00"), cfg=CFG, tar=tar, telegram=tg,
                            get_db=get_db, naplo=ek.MemoriaNaplo()))
     assert twitter_poszt.fuggok(get_db) == []
-    assert "⚠ Az Agora-közlemény nem ment ki: nincs Von Takt Agora-kulcsa" in tg.uzenetek[0]
+    assert "⚠ Az Agora-közlemény nem ment ki: nincs a közlés-operátor Agora-kulcsa" in tg.uzenetek[0]
     assert "saját link nélkül nincs X-tervezet" in tg.uzenetek[0]
 
 
@@ -650,3 +652,51 @@ def test_a_tweet_a_sajat_agora_linkre_mutat(get_db):
     assert len(d) == 2
     for t in twitter_poszt.fuggok(get_db):
         assert "echolotnews.com/agora/" in t["szoveg"] and "ksh.hu" not in t["szoveg"]
+
+
+
+def test_kulcs_nelkul_nincs_kozzetetel(monkeypatch):
+    from plugins import agora_duty as ad
+    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: False)
+    monkeypatch.delenv("AGORA_OP_KEY_KOZLES", raising=False)
+
+    async def pub(*a, **kw):
+        raise AssertionError("kulcs nélkül nem hívhat")
+
+    linkek, hiba = _run(_VALODI_AGORA(lambda: None, kf.sorozat_cfg(CFG, "HU_CPI"), _kesz_esemeny(CFG), kozzetevo=pub))
+    assert linkek == {} and "AGORA_OP_KEY_KOZLES" in hiba
+
+
+def test_kabin_kozlesek_lista_es_og_kep():
+    """A kabin munkapadja (a Kommandant, 11-30): a közlés, az előrejelzésünk, az eltérés és az Agora-linkek OG-képpel."""
+    assert kf.agora_og_kep("https://echolotnews.com/agora/ab12cd/cim?lang=en") == "https://echolotnews.com/og/agora/ab12cd.png"
+    assert kf.agora_og_kep("https://echolotnews.com/hu/agora/ab12cd/cim") == "https://echolotnews.com/og/agora/ab12cd.png"
+    assert kf.agora_og_kep("https://www.destatis.de/x") is None
+    tar = kf.MemoriaTar()
+    e = _kesz_esemeny(CFG, allapot="eszlelve", konszenzus=4.3,
+                      agora={"linkek": dict(AGORA_LINK), "hiba": None}, tervezetek=[{"nyelv": "en", "draft_id": 7}])
+    tar.beszur(e)
+    lista = kf.kabin_kozlesek(tar=tar, most=_t("2026-11-12T10:00:00+01:00"))
+    assert len(lista) == 1
+    k = lista[0]
+    assert k["cim"] == "🇭🇺 KSH infláció (okt.)" and k["ertek"] == "4,1%"
+    assert k["elorejelzes"] == "4,2% (sáv 3,9–4,5)"
+    assert k["elteres"] == "−0,2 százalékpont a várakozáshoz képest, a sávunkon belül"
+    assert [a["og_kep"] for a in k["agora"]] == ["https://echolotnews.com/og/agora/a1.png",
+                                                 "https://echolotnews.com/og/agora/a2.png"]
+    assert k["tervezetek"] == [{"nyelv": "en", "draft_id": 7}]
+
+
+def test_kabin_tweet_kartya_linkkel_es_og_keppel(get_db):
+    """A kabin tweet-kártyája (11-30): a link és — saját Agora-közleménynél — az OG-kártya, amit az X is mutat."""
+    import ui_kabin
+    s = kf.sorozat_cfg(CFG, "HU_CPI")
+    kf.x_tervezetek(get_db, s, _kesz_esemeny(CFG), dict(AGORA_LINK))
+    conn = get_db()
+    try:
+        d = [x for x in ui_kabin._draftok(conn) if x["fajta"] == "tweet"]
+    finally:
+        conn.close()
+    assert {x["link"] for x in d} == set(AGORA_LINK.values())
+    assert {x["og_kep"] for x in d} == {"https://echolotnews.com/og/agora/a1.png", "https://echolotnews.com/og/agora/a2.png"}
+    assert all(x["forras"] == "kozles-figyelo" for x in d)

@@ -972,7 +972,7 @@ def telegram_szoveg(s: dict, e: dict, *, kesve: bool = False, tervezetek: list |
     if e.get("forras_url"):
         sorok.append(str(e["forras_url"]))
     for nyelv, link in (agora or {}).items():
-        sorok.append(f"Agora-közlemény ({nyelv}, Von Takt): {link}")
+        sorok.append(f"Agora-közlemény ({nyelv}, {AGORA_CIMKE}): {link}")
     if agora_hiba:
         sorok.append(f"⚠ Az Agora-közlemény nem ment ki: {agora_hiba}"
                      + ("" if tervezetek else " — saját link nélkül nincs X-tervezet."))
@@ -1025,11 +1025,15 @@ def x_szovegek(s: dict, e: dict) -> dict[str, str]:
 
 # ══ 7/B. SAJÁT FORRÁS: AGORA-KÖZLEMÉNY (2026-11-30) ═══════════════════════════════════════════════════════════
 #: A Kommandant (11-30), a Destatis-tervezetekre: „SAJÁT forrást akarunk reklámozni a twitteren, nem mások
-#: közleményeit … a Destatis eredményről, de a saját forrásunkon.” Ezért a közlésről Von Takt (az Echolot Agora
-#: makró-perszónája) Agora-közleményt tesz közzé, sablonból, LLM nélkül; a tweet ERRE linkel. A hivatalos forrás a
-#: tweetben megnevezve, a közleményben linkelve marad. Saját link nélkül nincs tweet-tervezet (kimondva).
-AGORA_SZERZO = "von_takt"
-AGORA_CIMKE = "Von Takt"
+#: közleményeit … a Destatis eredményről, de a saját forrásunkon.” Ezért a közlésről az Agorán közlemény jelenik meg
+#: (magyarul ÉS angolul), sablonból, LLM nélkül; a tweet ERRE linkel. A hivatalos forrás a tweetben megnevezve, a
+#: közleményben linkelve marad. Saját link nélkül nincs tweet-tervezet (kimondva).
+#: SZERZŐ (a Kommandant, 11-30: „külön operátor”): az „Echolot Release Watch” operátor — nem Von Takt, mert az Agora
+#: napi 2 posztos operátorkerete az ő esszéinek a helyét venné el; ennek az operátornak az Echolot napi 12-t ad
+#: (`echolot_agora.POSTS_PER_DAY_BY_OPERATOR`, operator_id a5bbfd49-…).
+AGORA_SZERZO = "kozles"                  # az `agora_activity` naplóban
+AGORA_CIMKE = "Echolot Release Watch"
+AGORA_KULCS_ENV = "AGORA_OP_KEY_KOZLES"
 AGORA_ORIGIN = "https://echolotnews.com"
 
 
@@ -1053,13 +1057,14 @@ def agora_szovegek(s: dict, e: dict) -> dict[str, dict]:
     esz = bp(e["eszleles"]) if e.get("eszleles") else None
     kamat = e.get("tipus") == "kamat"
     if kamat:
-        cim_hu, cim_en = f"{s['zaszlo']} {s['nev_hu']}: {ertek_hu(s, x)}", f"{s['zaszlo']} {s['nev_en']}: {ertek_en(s, x)}"
+        # a cím zászló nélkül: az Agora OG-kártyájának betűkészlete nem rajzolja ki (üres négyzet lenne)
+        cim_hu, cim_en = f"{s['nev_hu']}: {ertek_hu(s, x)}", f"{s['nev_en']}: {ertek_en(s, x)}"
         nyito_hu = f"{forras}: {s['nev_hu']} {ertek_hu(s, x)}"
         nyito_en = f"{forras}: {s['nev_en']} {ertek_en(s, x)}"
     else:
         kiad_hu = f" ({e['kiadas']})" if e.get("kiadas") else ""
-        cim_hu = f"{s['zaszlo']} {s['nev_hu']}, {idoszak_hu(e['idoszak'], True)}{kiad_hu}: {ertek_hu(s, x)}"
-        cim_en = f"{s['zaszlo']} {s['nev_en']}, {idoszak_en(e['idoszak'])}: {ertek_en(s, x)}"
+        cim_hu = f"{s['nev_hu']}, {idoszak_hu(e['idoszak'], True)}{kiad_hu}: {ertek_hu(s, x)}"
+        cim_en = f"{s['nev_en']}, {idoszak_en(e['idoszak'])}: {ertek_en(s, x)}"
         nyito_hu = f"{forras}: {s['nev_hu']}, {idoszak_hu(e['idoszak'], True)}{kiad_hu}: {ertek_hu(s, x)}"
         nyito_en = f"{forras}: {s['nev_en']}, {idoszak_en(e['idoszak'])}: {ertek_en(s, x)}"
     if _szam(el.get("ertek")) is not None and el.get("idoszak") and el.get("idoszak") != e.get("idoszak"):
@@ -1119,15 +1124,15 @@ def agora_szovegek(s: dict, e: dict) -> dict[str, dict]:
 
 
 async def agora_kozlemeny(get_db, s: dict, e: dict, *, kozzetevo=None) -> tuple[dict[str, str], str | None]:
-    """A két Agora-közlemény közzététele Von Takt nevében → ({nyelv: nyilvános link}, hiba | None). Az Agora vészféke és
-    az operátor-kulcs a meglévő Agora-szolgálaté (`plugins.agora_duty`); a `kozles` fajta a napi kvótába nem számít.
+    """A két Agora-közlemény közzététele az „Echolot Release Watch” nevében → ({nyelv: nyilvános link}, hiba | None).
+    Az Agora vészféke a meglévő Agora-szolgálaté (`plugins.agora_duty`); a kulcs az `AGORA_OP_KEY_KOZLES`.
     `kozzetevo(action, **kw)`: az Echolot `agora_action`-je (a teszt cseréli)."""
     from plugins import agora_duty as ad
     if get_db is not None and ad._kill_switch_on(get_db):
         return {}, "az Agora vészféke be van kapcsolva"
-    kulcs = ad._operator_key(get_db, AGORA_SZERZO) if get_db is not None else ""
+    kulcs = os.environ.get(AGORA_KULCS_ENV, "").strip()
     if not kulcs:
-        return {}, "nincs Von Takt Agora-kulcsa (AGORA_OP_KEY_VON_TAKT)"
+        return {}, f"nincs a közlés-operátor Agora-kulcsa ({AGORA_KULCS_ENV})"
     pub = kozzetevo or ad._echolot().agora_action
     linkek: dict[str, str] = {}
     hibak: list[str] = []
@@ -1149,6 +1154,47 @@ async def agora_kozlemeny(get_db, s: dict, e: dict, *, kozzetevo=None) -> tuple[
         if get_db is not None:
             ad._log_act(get_db, AGORA_SZERZO, "kozles", "", str(r.get("post_id") or ""), nyelv, t["cim"][:150])
     return linkek, ("; ".join(hibak) or None)
+
+
+def agora_og_kep(link: str | None) -> str | None:
+    """Az Agora-poszt OG-kártyája (`/og/agora/<id>.png`) a linkből — a kabin előnézetének."""
+    m = re.search(r"^(https?://[^/]+)(?:/[a-z]{2})?/agora/([A-Za-z0-9]+)", link or "")
+    return f"{m.group(1)}/og/agora/{m.group(2)}.png" if m else None
+
+
+def kabin_kozlesek(*, tar=None, napok: int = 14, most: datetime | None = None, cfg: dict | None = None) -> list[dict]:
+    """A kabin munkapadjának „Közlések” blokkja (a Kommandant, 11-30): az észlelt közlések, a legfrissebb elöl — szám,
+    előrejelzésünk, eltérés, az Agora-közlemények linkje és OG-képe, a tweet-tervezetek."""
+    tar = tar or tar_kapcsolat()
+    cfg = cfg or konfig()
+    most = _utc(most) or _most()
+    ki = []
+    for e in tar.esemenyek(most - timedelta(days=napok), most + timedelta(days=1), allapotok=["eszlelve"]):
+        try:
+            s = sorozat_cfg(cfg, e["sorozat"])
+        except Exception:  # noqa: BLE001 — a konfigból azóta kivett sorozat
+            continue
+        if _szam(e.get("ertek")) is None:
+            continue
+        o = osszevetes(e, e["ertek"])
+        f = e.get("elorejelzes")
+        m = o.get("meglepetes")
+        ag = e.get("agora") or {}
+        linkek = ag.get("linkek") or {}
+        ki.append({
+            "kulcs": e["kulcs"], "cim": _cim_hu(s, e), "ertek": ertek_hu(s, e["ertek"]),
+            "elorejelzes": (f"{ertek_hu(s, f['pont'])}{_sav_hu(s, f)}"
+                            + ("" if o["osszevetheto"] else f" — {f.get('mertek')}, más mérték") if f else None),
+            "elteres": (f"{elteres_hu(s, m['elteres'])} a {'várakozáshoz' if m['vs'] == 'várakozás' else 'mi előrejelzésünkhöz'}"
+                        f" képest" + (f", {m['hely'].replace('a sáv', 'a sávunk')}" if m.get("hely") else "")) if m else None,
+            "eszleles": _iso(e.get("eszleles")), "keses": keses_szoveg(e.get("keses_mp")),
+            "agora": [{"nyelv": ny, "link": l, "og_kep": agora_og_kep(l)} for ny, l in linkek.items()],
+            "agora_hiba": ag.get("hiba"),
+            "tervezetek": e.get("tervezetek") or [],
+            "forras_url": e.get("forras_url"),
+        })
+    ki.sort(key=lambda x: x["eszleles"] or "", reverse=True)
+    return ki
 
 
 def terv_szoveg(cfg: dict, esemenyek: list[dict]) -> str:
