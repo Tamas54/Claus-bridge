@@ -240,6 +240,10 @@ SZINT_TABLA = (
     # 11-30, ÜGYVIVŐ (ugyvivo.py, 14): a másik fél válaszának értékelése (négy címke, szó szerinti idézettel) és a levél
     # a megbízó hangján (a tények szó szerint) — a Kommandant saját ügye, árnyalt nyelv: közép
     ("ugyvivo", "az ügyvivő (`ugyvivo/…`): a másik fél válaszának értékelése és a levél a megbízó hangján", "kozep"),
+    # 11-30, ÉRINTETTSÉG (erintettseg.py, 15): egy jogszabályváltozás × a megbízó irata — érinti-e, egy mondat indokkal
+    # és szó szerinti idézettel; és a körülírt jogszabályhely kinyerése, ha a kód nem talált. A megbízó jogász: közép
+    ("erintettseg", "az érintettség (`erintettseg/…`): érinti-e a jogszabályváltozás a megbízó iratát; a hivatkozás "
+                    "kinyerése, ha a kód nem talált", "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
     # 11-30, FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): az egyszeri, több lépéses, a Kommandantra is váró feladat egy
@@ -353,8 +357,9 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: 11-30 (12/6): a személyréteg (`emberek/`) a Kommandant leveleit olvassa (ki mit ígért kinek).
 #: 11-30 (12/7): a Fül (`ful/`) a Kommandant felvett megbeszéléseinek átiratát olvassa.
 #: 11-30 (14): az ügyvivő (`ugyvivo/`) a Kommandant saját ügyét viszi (a másik fél levelei, a bizonyítékok, a levél).
+#: 11-30 (15): az érintettség (`erintettseg/`) a Kommandant horgait (iratai, ügyei jogszabályhelyeit) olvassa.
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
-                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/", "ugyvivo/")
+                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/", "ugyvivo/", "erintettseg/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -467,6 +472,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "ful"
     elif cel.startswith("ugyvivo/"):
         szabaly = "ugyvivo"
+    elif cel.startswith("erintettseg/"):
+        szabaly = "erintettseg"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
     elif cel.startswith("feladat/"):

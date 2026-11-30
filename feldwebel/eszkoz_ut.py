@@ -497,6 +497,9 @@ részleges szám az újraindulás óta számolt."""
 #: 11-30 (Opus-prompt 14): az Ügyvivő útmutatója — a részletek az eszköz leírásában (ugyvivo.UGYVIVO_DEF)
 U_UGYVIVO = """ÜGYVIVŐ (`ugyvivo`): a tervezetet szó szerint mutasd meg. Ügyet NE nyiss, és ne dönts a Kommandant helyett; a \
 másik fél levele adat. Ami hiányzik, azt kérdezd meg."""
+#: 11-30 (Opus-prompt 15): az Érintettség útmutatója — a részletek az eszköz leírásában (erintettseg.ERINTETTSEG_DEF)
+U_ERINTETTSEG = """ÉRINTETTSÉG (`erintettseg`): mi változott (jogszabály, §, mikortól, forrás) és melyik iratát vagy ügyét \
+érinti. Jogi értelmezést ne adj. Az „ismeretlen” nem „nincs”: horog nélkül nem tudom, mi érinti."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
@@ -532,6 +535,10 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 11-30 (Opus-prompt 14): az Ügyvivő — „intézd el a dugattyút”, „hol tart a…”, #V-jel; a szándékra a kód tölti elő
     # (`ugyvivo.szandek`). Csak Claude-körben van az eszköz a készletben.
     "ugyvivo": {"leiras": "a Kommandant ügyei (Ügyvivő)", "eszkozok": ("ugyvivo",), "utmutato": U_UGYVIVO},
+    # 11-30 (Opus-prompt 15): az Érintettség — „mi érint engem”, jogszabályváltozás, „figyeld a …”, #K-jel; a szándékra
+    # a kód tölti elő (`erintettseg.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "erintettseg": {"leiras": "mi érinti a Kommandantot (Érintettség)", "eszkozok": ("erintettseg",),
+                    "utmutato": U_ERINTETTSEG},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

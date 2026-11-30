@@ -2865,6 +2865,8 @@ function elokeszitesRajzol(m, kertId) {
     lap.append(el('div', { class: 'halk ek-csendes' }, `csendes órák: ${cs.ertek}${cs.most ? ' · most csend van: az értesítés és az új felmérés vár' : ''}`));
   }
   lap.append(ekMeres(m.meres || {}));
+  const er = erBlokk(m.erintettseg);
+  if (er) lap.append(er);
   lap.append(el('div', { class: 'ek-forrasok' }, (m.forrasok || []).map((f) => el('span', {
     class: `chip${f.hiba && !f.nincs ? ' ek-hiba' : ''}`, title: f.hiba || `${f.periodus_perc} percenként nézem, modell nélkül`,
   }, `${f.cim}: ${f.nincs ? 'nincs bekötve' : f.hiba ? 'hiba' : f.utolso_siker ? `nézve ${relativ(f.utolso_siker)}` : 'első nézésre vár'}`))));
@@ -2950,6 +2952,56 @@ async function ekKuld(id, muvelet, gomb, { csendes = false } = {}) {
     }
     frissit({}).catch(() => {});
   } catch (e) { hibaKezel(e); } finally { if (gomb) gomb.disabled = false; }
+}
+
+// ── ÉRINTETTSÉG (2026-11-30, Opus-prompt 15) ──────────────────
+// Az előkészítés lapján, a jelzések fölött: a figyelt horgok (jogszabályhely + §, a forrásirat vagy az ügy, meddig él,
+// figyelhető-e) és a friss találatok (mi változott, mikortól, a megítélés a szó szerinti idézettel). A jelzés maga ügy a
+// listában (forrás: Érintettség). Ami nem figyelhető (rendelet), bíbor betűvel: a Kommandant tudja meg.
+const ER_ITELET = { erint: 'érinti', nem_erint: 'nem érinti', bizonytalan: 'bizonytalan' };
+function erBlokk(er) {
+  if (!er || !Array.isArray(er.horgok)) return null;
+  const t = er.talalatok || [];
+  const p = ((er.meres || {}).parok || {})['jogszabalyhely×lexonomics'] || {};
+  const stat = (ertek, cimke, var_ = false) => el('div', { class: `ek-stat${var_ ? ' var' : ''}` }, el('b', {}, String(ertek)), el('span', {}, cimke));
+  // alapból zárva: a jelzés maga ügy a listában (az a teendő); ez a rész a háttér — mit figyelek, és miért
+  return el('details', { class: 'ek-zart er-blokk' },
+    el('summary', {}, `⚖ Érintettség — ${er.elo || 0} figyelt jogszabályhely`
+      + (er.nem_figyelheto ? ` (${er.nem_figyelheto} nem figyelhető)` : '') + ` · ${t.length} találat`),
+    el('div', { class: 'halk er-bev' }, 'Az irataidban, a nyitott ügyeidben és a kérésedre hivatkozott §-okat figyelem a Lexonomicsban. '
+      + 'Ha egy változik, megítélem, érinti-e az iratot; ha igen, a jelzés ügyként a listában vár. Jogi értelmezést nem adok.'),
+    el('div', { class: 'halk' }, `mód: ${er.mod_nev || er.mod} · tár: ${er.tartos ? 'Postgres' : 'memória (újraindulásig)'} · küszöb: ${er.kuszob || 1} szó`
+      + ` · illesztő: ${(er.illesztok || []).filter((x) => x.reteg).map((x) => `${x.fajta_nev} → ${x.reteg_nev}`).join(', ') || '—'}`
+      + ` · a többi horogfajta (cég, entitás, hely, ticker, dátum, tárgy) illesztője a következő párokban jön`),
+    el('div', { class: 'ek-meres' }, stat(p.talalat || 0, `találat (${(er.meres || {}).nap || 28} nap)`),
+      stat(p.erint || 0, 'érinti'), stat(p.bizonytalan || 0, 'bizonytalan'), stat(p.nem_erint || 0, 'nem érinti'),
+      stat(p.megnyitott || 0, 'megnyitottad'), stat(p.elvetett || 0, 'nem kellett', p.zaj)),
+    p.zaj ? el('div', { class: 'ej-figyel' }, el('b', {}, 'Tartósan zaj: '), p.javaslat || '') : null,
+    el('div', { class: 'szakasz-cim' }, 'Figyelt jogszabályhelyek'),
+    er.horgok.length ? el('div', { class: 'er-lista' }, er.horgok.map(erHorog))
+      : el('div', { class: 'ures' }, 'Még nincs horog. Új irat, egy nyitott ügy vagy a szavad („figyeld a Ptk. 6:163-at”) hozza.'),
+    t.length ? el('div', { class: 'szakasz-cim' }, 'Találatok') : null,
+    t.length ? el('div', { class: 'er-lista' }, t.map(erTalalat)) : null);
+}
+function erHorog(h) {
+  const f = h.forras || {};
+  return el('div', { class: `er-sor ${h.allapot}`, title: (h.tortenet || []).map((x) => `${relativ(x.ido)}: ${x.mi}`).join('\n') },
+    el('span', { class: 'ek-szam' }, h.jel), el('b', {}, h.hivatkozas),
+    el('span', { class: 'chip' }, h.allapot_nev),
+    f.link && /^(https?:|\/)/.test(f.link)
+      ? el('a', { class: 'chip', href: f.link, target: '_blank', rel: 'noopener noreferrer', title: `${f.fajta_nev}: megnyitás` }, `${f.fajta_nev} · ${f.cim}`)
+      : el('span', { class: 'chip' }, f.cim && f.cim !== f.fajta_nev ? `${f.fajta_nev} · ${f.cim}` : f.fajta_nev),
+    el('span', { class: 'halk' }, `${h.tol || '?'} → ${h.ig || 'nyitott'}`),
+    el('span', { class: `chip${h.fedes === 'nincs' ? ' er-nincs' : ''}`, title: h.fedes_ok || h.fedes_nev }, h.fedes === 'nincs' ? 'nem figyelhető' : h.fedes === 'law_events' ? 'law_events' : 'időállapotok'),
+    el('span', { class: 'halk er-miert' }, h.modszer_nev + (h.lezaras_ok ? ` · ${h.lezaras_ok}` : '')));
+}
+function erTalalat(x) {
+  return el('div', { class: `er-sor ${x.itelet || 'uj'}` },
+    el('span', { class: 'ek-szam' }, x.horog), el('b', {}, `${x.hivatkozas} · ${x.nap}`),
+    el('span', { class: `chip${x.itelet === 'erint' ? ' er-erint' : ''}` }, ER_ITELET[x.itelet] || 'megítélésre vár'),
+    el('span', { class: 'halk' }, `${x.valtozas} (${x.meret} szó) → ${x.irat}`),
+    x.forras ? el('a', { class: 'chip', href: x.forras, target: '_blank', rel: 'noopener noreferrer', title: 'a változás forrása (NJT)' }, 'NJT') : null,
+    x.indok ? el('div', { class: 'er-indok' }, x.indok, x.idezet ? el('q', {}, x.idezet) : null) : null);
 }
 
 // ── LEJÁRATOK (2026-11-30, Opus-prompt 12/2) ──────────────────

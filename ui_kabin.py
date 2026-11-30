@@ -1959,7 +1959,16 @@ def _elokeszites_jelzes_fv():
 @_vedett
 async def api_elokeszites(request: Request):
     import elokeszites
-    return JSONResponse(await asyncio.to_thread(elokeszites.kabin_allapot))
+    d = await asyncio.to_thread(elokeszites.kabin_allapot)
+    # ÉRINTETTSÉG (11-30, Opus-prompt 15): a figyelt horgok és a friss találatok az előkészítés lapján (a jelzés maga
+    # ügy a listában); hibája a lapot nem viszi el
+    try:
+        import erintettseg
+        d["erintettseg"] = await asyncio.to_thread(erintettseg.kabin_allapot)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("ui_kabin: az érintettség állapota nem olvasható: %s", e)
+        d["erintettseg"] = {"hiba": f"{type(e).__name__}"}
+    return JSONResponse(d)
 
 
 @_vedett

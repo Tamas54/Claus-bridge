@@ -329,6 +329,9 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     # a soron kívüli lépés kifelé hat. Az ügyvivő levele maga `send_email`, a kapun, az ügy engedélyével.
     "ugyvivo": lambda a: {"terv": "tervezet", "lista": "olvas", "allapot": "olvas", "nyit": "beallit",
                           "dont": "beallit", "lep": "kuld"}.get(str(a.get("muvelet") or ""), ISMERETLEN_OSZTALY),
+    # 11-30 (Opus-prompt 15, erintettseg.py): a horgok és a jelzések olvasása; a figyelés felvétele vagy leállítása a
+    # Bridge SAJÁT feljegyzése (a kabinban a Kommandant elé kerül), kifelé nem hat → tervezet
+    "erintettseg": lambda a: "olvas" if str(a.get("muvelet") or "lista") == "lista" else "tervezet",
 }
 
 

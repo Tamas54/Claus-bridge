@@ -1,0 +1,426 @@
+{
+ "leiras": "20 VALÓDI múltbeli jogszabályváltozás a hungary-law korpuszból (Tamas54/hungary-law, main; forrás: NJT). Az `amended_by` a korpuszban nincs kitöltve.",
+ "korpusz_main": "c86832b5b49161147329b792faafd7ae2375131a",
+ "esetek": [
+  {
+   "id": "E01",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:155. §",
+   "provision_path": "tv/2013/5/6-0155.md",
+   "in_force_date": "2016-03-24",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 81,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.3",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2016-03-24",
+   "korpusz_commit": "146214bf28c9c024153ca65f87963831fc77f16b",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "Ha vállalkozások közötti szerződés esetén a kötelezett, szerződő hatóságnak szerződő hatóságnak nem minősülő vállalkozással kötött szerződése esetén a szerződő hatóság fizetési késedelembe esik, köteles a jogosultnak a követelése behajtásával kapcsolatos költségei fedezésére negyven eurónak a Magyar Nemzeti Bank késedelmi kamatfizetési kötelezettség kezdőnapján érvényes hivatalos deviza-középárfolyama alapján meghatározott forintösszeget megfizetni. E kötelezettség teljesítése nem mentesít a késedelem egyéb jogkövetkezményei alól; a …",
+    "beszurt": ""
+   }
+  },
+  {
+   "id": "E02",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:159. §",
+   "provision_path": "tv/2013/5/6-0159.md",
+   "in_force_date": "2022-01-01",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 50,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.23",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2022-01-01",
+   "korpusz_commit": "496dd7ef2f37ef2d81b2151b55e2435157a53599",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "– a (2a) bekezdés szerinti kivétellel – | (2a) Fogyasztó és vállalkozás közötti – ingó dolognak minősülő áru adásvételére, digitális tartalom szolgáltatására vagy digitális szolgáltatások nyújtására irányuló – szerződés esetén a fogyasztó kellékszavatossági jogai gyakorlása keretében a hibát a kötelezett költségére maga nem javíthatja ki, illetve mással sem javíttathatja ki azt. |"
+   }
+  },
+  {
+   "id": "E03",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:157. §",
+   "provision_path": "tv/2013/5/6-0157.md",
+   "in_force_date": "2025-08-22",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 32,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.44",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2025-08-22",
+   "korpusz_commit": "001c7d60584d2cac19d1ba34e8fc12054d68b021",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "(3) E fejezet fogyasztóra vonatkozó rendelkezéseit a szakmája, önálló foglalkozása vagy üzleti tevékenysége körén kívül eljáró, a kis- és középvállalkozásokról, fejlődésük támogatásáról szóló törvény szerinti mikro-, kis- és középvállalkozásra is alkalmazni kell. |"
+   }
+  },
+  {
+   "id": "E04",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:216. §",
+   "provision_path": "tv/2013/5/6-0216.md",
+   "in_force_date": "2025-01-15",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 25,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.35",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2025-01-15",
+   "korpusz_commit": "99a3c1cce7f4bce08ea55692ea5a9c54c2fb171b",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "fenntarthatja. | eladó köteles a tulajdonjog-fenntartás tényének és a vevő személyének a | feljegyeztetni. |",
+    "beszurt": "fenntarthatja, ennek időtartama alatt a vevő tulajdonszerzésre irányuló jogát hozzájárulása nélkül nem csorbíthatja. | ahhoz kapcsolódó vevői jog | kell | bejegyezni. |"
+   }
+  },
+  {
+   "id": "E05",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:193. §",
+   "provision_path": "tv/2013/5/6-0193.md",
+   "in_force_date": "2023-06-24",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 55,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.38",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2023-06-24",
+   "korpusz_commit": "cb343119d97c9b593394ec20f6553dc56ebaaf2c",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "követelést biztosító zálogjogból | kezességből eredő |",
+    "beszurt": "követelés teljesítését elősegítő | annak érvényesítéséhez kapcsolódó | a követelés biztosítékai, | Az engedményes követelheti a zálogtárgy birtokának átruházását, illetve a rá átszálló jelzálogjognak a javára való bejegyzéséhez szükséges jognyilatkozatok kiadását. (4) Ha az engedményezett követelés esedékessége a jogosult jognyilatkozatától vagy egyéb általa teljesítendő feltételtől függ, az engedményes megteheti e jognyilatkozatot vagy teljesítheti az esedékesség bekövetkezéséhez szükséges feltételt. |"
+   }
+  },
+  {
+   "id": "E06",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:254. §",
+   "provision_path": "tv/2013/5/6-0254.md",
+   "in_force_date": "2018-07-01",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 24,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.9",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2018-07-01",
+   "korpusz_commit": "a1e058b936b08d4e27fd44c1a9594666cee0a70e",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "szerződést írásba | foglalni; semmis a szerződés olyan kikötése, amelyet nem foglaltak írásba. |",
+    "beszurt": "díjengedmény, illetve a kártérítési igény elévülése szempontjából a fogyasztónak nem minősülő megrendelőt is fogyasztónak | tekinteni. |"
+   }
+  },
+  {
+   "id": "E07",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:7. §",
+   "provision_path": "tv/2013/5/6-0007.md",
+   "in_force_date": "2024-01-01",
+   "elozo_allapot": "2022-01-01",
+   "change_type": "changed",
+   "change_size": 44,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.39",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2024-01-01",
+   "korpusz_commit": "03792a4d637e107c15a87d87aa7ecf2f0b3df9aa",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "Ha jogszabály eltérően nem rendelkezik, az ingatlannal kapcsolatos, valamint az öröklési jogi, családjogi, társasági jogi, illetve pénzügyi szolgáltatási jogviszonnyal összefüggésben elektronikus úton tett jognyilatkozat kizárólag akkor minősül írásba foglaltnak, ha annak tartalma írásjegyekkel rögzített és eleget tesz az elektronikus okirat létrehozására irányadó jogszabályi követelményeknek. |",
+    "beszurt": ""
+   }
+  },
+  {
+   "id": "E08",
+   "aktus": "Ptk.",
+   "act_path": "tv/2013/5",
+   "citation": "2013. évi V. törvény",
+   "provision": "6:88. §",
+   "provision_path": "tv/2013/5/6-0088.md",
+   "in_force_date": "2026-09-27",
+   "elozo_allapot": "2014-03-15",
+   "change_type": "changed",
+   "change_size": 13,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2013-5-00-00.49",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2013/5/2026-09-27",
+   "korpusz_commit": "d857d14aa3ebaa4e5165fa7a447225710aec0bba",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "ügyész",
+    "beszurt": "ügyész, illetve közérdekben okozott sérelem megszüntetése érdekében a Nemzeti Vagyonvisszaszerzési és Vagyonvédelmi Hivatal |"
+   }
+  },
+  {
+   "id": "E09",
+   "aktus": "Mt.",
+   "act_path": "tv/2012/1",
+   "citation": "2012. évi I. törvény",
+   "provision": "55. §",
+   "provision_path": "tv/2012/1/0055.md",
+   "in_force_date": "2025-01-01",
+   "elozo_allapot": "2023-01-01",
+   "change_type": "changed",
+   "change_size": 51,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2012-1-00-00.37",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2012/1/2025-01-01",
+   "korpusz_commit": "bed3c6b0573f44607879e0acea3f6f1e910bf4aa",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "az országgyűlési képviselők választásán, az Európai Parlament tagjainak választásán, a helyi önkormányzati képviselők és polgármesterek választásán, a nemzetiségi önkormányzati képviselők választásán, valamint a helyi vagy országos népszavazáson való részvétel céljából legfeljebb két óra időtartamra, amennyiben e napra beosztott rendes vagy elrendelt rendkívüli munkaidő tartama meghaladja a nyolc órát, vagy - n) |"
+   }
+  },
+  {
+   "id": "E10",
+   "aktus": "Mt.",
+   "act_path": "tv/2012/1",
+   "citation": "2012. évi I. törvény",
+   "provision": "46. §",
+   "provision_path": "tv/2012/1/0046.md",
+   "in_force_date": "2023-01-01",
+   "elozo_allapot": "2012-07-01",
+   "change_type": "changed",
+   "change_size": 202,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2012-1-00-00.31",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2012/1/2023-01-01",
+   "korpusz_commit": "e7e327bdc92a38731cc6c3f74cb67bd2e0896d46",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "tizenöt | napi munkaidőről, | az alapbéren túli munkabérről és egyéb juttatásokról, | d) | munkakörbe tartozó feladatokról, - e) a szabadság mértékéről, | kiadásának, valamint | f) | munkáltatóra és | munkavállalóra irányadó | továbbá | g) | tartozik–e, valamint - h) | munkáltatói jogkör gyakorlójáról. (2) | a)–c), és e)–f) | történő | (3) | tizenöt | bekezdésben …",
+    "beszurt": "hét | munkáltatói jogkör gyakorlójáról, | a munkaviszony kezdetéről, tartamáról, | a munkahelyről, - d) a munkakörbe tartozó feladatokról, - e) a napi munkaidő tartamáról, a hét azon napjairól, amelyekre munkaidő osztható be, a beosztás szerinti napi munkaidő lehetséges kezdő és befejező időpontjáról, a rendkívüli munkaidő lehetséges tartamáról, a munkáltató tevékenységének sajátos jellegéről (90. §), - f) | g) az …"
+   }
+  },
+  {
+   "id": "E11",
+   "aktus": "Mt.",
+   "act_path": "tv/2012/1",
+   "citation": "2012. évi I. törvény",
+   "provision": "64. §",
+   "provision_path": "tv/2012/1/0064.md",
+   "in_force_date": "2023-01-01",
+   "elozo_allapot": "2012-07-01",
+   "change_type": "changed",
+   "change_size": 110,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2012-1-00-00.31",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2012/1/2023-01-01",
+   "korpusz_commit": "e7e327bdc92a38731cc6c3f74cb67bd2e0896d46",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "(3) A munkáltató – a munkavállaló kérelmére – indokolási kötelesség hiányában is a (2) bekezdés szerint megindokolja a munkaviszony megszüntetésére irányuló jognyilatkozatát, ha a munkavállaló hivatkozása szerint a munkaviszony megszüntetésére - a) az 55. § (1) bekezdés l) pontja szerinti munkaidő-kedvezmény, - b) az apasági szabadság, - c) a szülői szabadság, - d) a 128. § szerint a gyermek gondozása …"
+   }
+  },
+  {
+   "id": "E12",
+   "aktus": "Mt.",
+   "act_path": "tv/2012/1",
+   "citation": "2012. évi I. törvény",
+   "provision": "66. §",
+   "provision_path": "tv/2012/1/0066.md",
+   "in_force_date": "2020-01-01",
+   "elozo_allapot": "2019-01-01",
+   "change_type": "changed",
+   "change_size": 6,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2012-1-00-00.22",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2012/1/2020-01-01",
+   "korpusz_commit": "0bdda2572e5cfe060723a1e57cad8c6b073a53ef",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "(128. §) |",
+    "beszurt": "[128. § (1) és (2) bekezdése] |"
+   }
+  },
+  {
+   "id": "E13",
+   "aktus": "Mt.",
+   "act_path": "tv/2012/1",
+   "citation": "2012. évi I. törvény",
+   "provision": "204/A. §",
+   "provision_path": "tv/2012/1/0204a.md",
+   "in_force_date": "2024-07-01",
+   "elozo_allapot": null,
+   "change_type": "added",
+   "change_size": 116,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2012-1-00-00.36",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2012/1/2024-07-01",
+   "korpusz_commit": "e7d4e5b98c658020b12280b22e1d0bee966b7664",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "# 204/A. § 204/A. § (1) Ha olyan hivatásos vagy szerződéses szolgálati viszonyban álló tiszti vagy altiszti állománycsoportba tartozó honvéd vezénylésére kerül sor a gazdasági társasághoz, aki az 55. életévét betöltötte, a gazdasági társaság a vezényeltet köteles fogadni, amennyiben a vezényelt az alkalmazási feltételeknek megfelel. Ha a gazdasági társaság nem rendelkezik olyan betölthető munkakörrel, amely a vezényelt képesítésének megfelel, a …"
+   }
+  },
+  {
+   "id": "E14",
+   "aktus": "Mt.",
+   "act_path": "tv/2012/1",
+   "citation": "2012. évi I. törvény",
+   "provision": "197. §",
+   "provision_path": "tv/2012/1/0197.md",
+   "in_force_date": "2022-06-01",
+   "elozo_allapot": "2019-04-26",
+   "change_type": "removed",
+   "change_size": 80,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2012-1-00-00.29",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2012/1/2022-06-01",
+   "korpusz_commit": "8e771a0d8a336f74f19ac95be5f8692e2ed4bff1",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "# 197. § 197. § (1) A munkáltató utasítási joga – eltérő megállapodás hiányában – kizárólag a munkavállaló által ellátandó feladatok meghatározására terjed ki. (2) (3) (4) Eltérő megállapodás hiányában a munkáltató állapítja meg az ellenőrzés módját és a munkavégzés helyeként szolgáló ingatlan területén történő ellenőrzés esetén annak bejelentése és megkezdése közötti legrövidebb tartamot. Az ellenőrzés nem jelenthet a munkavállaló, …",
+    "beszurt": ""
+   }
+  },
+  {
+   "id": "E15",
+   "aktus": "Fgytv.",
+   "act_path": "tv/1997/155",
+   "citation": "1997. évi CLV. törvény",
+   "provision": "17/A. §",
+   "provision_path": "tv/1997/155/0017a.md",
+   "in_force_date": "2025-07-23",
+   "elozo_allapot": "2024-03-01",
+   "change_type": "changed",
+   "change_size": 155,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/1997-155-00-00.81",
+   "eli": "https://njt.jog.gov.hu/eli/TV/1997/155/2025-07-23",
+   "korpusz_commit": "62141515bb746f17c82842c5213a7193cbc9c3ca",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "lakóhelye vagy | meg kell vizsgálni, | orvosolni kell. | köteles | felvenni, | annak | a fogyasztónak átadni, | a fogyasztónak | megküldeni, egyebekben pedig az írásbeli panaszra vonatkozóan a (6) bekezdésben írtak szerint köteles eljárni. | lakcíme, | azonosítószáma. | és | válasz | hatóságoknak kérésükre | lakóhelye vagy |",
+    "beszurt": "lakóhelye, | vagy székhelye | vállalkozás a | megvizsgálja | orvosolja. (3a) | vesz fel, | a (6) bekezdésben foglaltak szerint jár el. (3b) A vállalkozás a (3a) bekezdés szerinti jegyzőkönyv | a fogyasztónak | átadja, | – az (5a) bekezdésben foglalt kivétellel – | megküldi. | lakcíme vagy elektronikus levelezési címe, | azonosítószáma, és - h) az (5a) bekezdésben …"
+   }
+  },
+  {
+   "id": "E16",
+   "aktus": "Fgytv.",
+   "act_path": "tv/1997/155",
+   "citation": "1997. évi CLV. törvény",
+   "provision": "18. §",
+   "provision_path": "tv/1997/155/0018.md",
+   "in_force_date": "2024-01-01",
+   "elozo_allapot": "2023-01-01",
+   "change_type": "changed",
+   "change_size": 152,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/1997-155-00-00.71",
+   "eli": "https://njt.jog.gov.hu/eli/TV/1997/155/2024-01-01",
+   "korpusz_commit": "a78bb75d073f97f8c8ca95defda50d5961f4da35",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "(2a) A békéltető testületek szakmai irányítását a fogyasztóvédelemért felelős miniszter látja el. | A tárgyévi támogatási összeg a tárgyévet megelőző évben a békéltető testületek által meghozott, kötelezést tartalmazó határozatokban megállapított és befolyt eljárási költséggel csökkentett összegben kerül folyósításra azzal, hogy a különbözetet az állam a fogyasztói tudatosság növelését szolgáló intézkedésekre, a békéltető testületi elnökök és tagok képzésére, valamint a békéltető …"
+   }
+  },
+  {
+   "id": "E17",
+   "aktus": "Fgytv.",
+   "act_path": "tv/1997/155",
+   "citation": "1997. évi CLV. törvény",
+   "provision": "17/B. §",
+   "provision_path": "tv/1997/155/0017b.md",
+   "in_force_date": "2022-12-27",
+   "elozo_allapot": "2017-09-01",
+   "change_type": "changed",
+   "change_size": 60,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/1997-155-00-00.68",
+   "eli": "https://njt.jog.gov.hu/eli/TV/1997/155/2022-12-27",
+   "korpusz_commit": "a94f43bd73b7acebe5ec0dd7dc16a1a0ed52c581",
+   "fedes": "provision",
+   "valtozas": {
+    "torolt": "üzletszabályzatát, | feltételeit. |",
+    "beszurt": "üzletszabályzatát és az | feltételeit; - j) az üzletszabályzat, egyéb általános szerződési feltétel módosításáról szóló közérthető tájékoztatót. | (12) A (9) bekezdés j) pontja szerinti, az üzletszabályzat és az általános szerződési feltétel módosításáról szóló közérthető tájékoztatót a vállalkozás az ügyfélszolgálatán is hozzáférhetővé teszi, továbbá – amennyiben a vállalkozás a fogyasztóval történő kapcsolattartás keretében azzal rendelkezik – a fogyasztó elektronikus levélcímére …"
+   }
+  },
+  {
+   "id": "E18",
+   "aktus": "Áfa tv.",
+   "act_path": "tv/2007/127",
+   "citation": "2007. évi CXXVII. törvény",
+   "provision": "169. §",
+   "provision_path": "tv/2007/127/0169.md",
+   "in_force_date": "2020-07-01",
+   "elozo_allapot": "2019-07-01",
+   "change_type": "changed",
+   "change_size": 20,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2007-127-00-00.64",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2007/127/2020-07-01",
+   "korpusz_commit": "f649008699cdb898f5584733c380666d621c7830",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "a terméket beszerző, szolgáltatást igénybevevő adóalanyra a k) pont szerinti áthárított adó a 100 000 forintot eléri vagy meghaladja és |",
+    "beszurt": ""
+   }
+  },
+  {
+   "id": "E19",
+   "aktus": "Áfa tv.",
+   "act_path": "tv/2007/127",
+   "citation": "2007. évi CXXVII. törvény",
+   "provision": "82. §",
+   "provision_path": "tv/2007/127/0082.md",
+   "in_force_date": "2024-01-01",
+   "elozo_allapot": "2012-01-01",
+   "change_type": "changed",
+   "change_size": 38,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2007-127-00-00.77",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2007/127/2024-01-01",
+   "korpusz_commit": "2181d4657880c2b127a0cad39475586b43bc41e2",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "(4) A 3/B. számú mellékletben felsorolt termékek esetében az adó mértéke az adó alapjának 0 százaléka. (5) A 8. számú melléklet I. részében felsorolt műalkotások 24. § szerinti importja esetében az adó mértéke az adó alapjának 5 százaléka. |"
+   }
+  },
+  {
+   "id": "E20",
+   "aktus": "Áfa tv.",
+   "act_path": "tv/2007/127",
+   "citation": "2007. évi CXXVII. törvény",
+   "provision": "58. §",
+   "provision_path": "tv/2007/127/0058.md",
+   "in_force_date": "2019-01-01",
+   "elozo_allapot": "2016-01-01",
+   "change_type": "changed",
+   "change_size": 31,
+   "amended_by": null,
+   "source_url": "https://njt.jog.gov.hu/jogszabaly/2007-127-00-00.56",
+   "eli": "https://njt.jog.gov.hu/eli/TV/2007/127/2019-01-01",
+   "korpusz_commit": "28be1b76252b170ee1d52e08f23acdf46f943ccb",
+   "fedes": "law_events",
+   "valtozas": {
+    "torolt": "",
+    "beszurt": "(5) Ha e § szerinti teljesítést megelőzően a terméket értékesítő vagy szolgáltatást nyújtó adóalany jogutód nélkül szűnik meg, az (1) és (1a) bekezdéstől eltérően teljesítés a jogutód nélküli megszűnést megelőző nap. |"
+   }
+  }
+ ]
+}

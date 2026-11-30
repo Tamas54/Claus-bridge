@@ -1114,6 +1114,14 @@ async def feldolgoz(forras, *, kv, tar_=None, get_db=None, chat: Callable | None
             continue
         nyom_b["megjegyzes"] = megj
         k = kinyer(szoveg, ma=ma) if szoveg.strip() else Kinyeres()
+        # ÉRINTETTSÉG (15): az irat jogszabályhely-horgai — KÓD, modell nélkül; hibája az iratot nem állítja meg
+        if szoveg.strip():
+            try:
+                import erintettseg
+                e = await asyncio.to_thread(erintettseg.irat_horgok, irat, szoveg, kv=kv, most=most)
+                nyom_b["horgok"] = int(e.get("uj") or 0) + int(e.get("frissitve") or 0)
+            except Exception as ex:  # noqa: BLE001
+                logger.warning("irattar: az irat (%s) horgai nem menthetők: %s", irat["ref"], ex)
         if k.modell_kell and modell_db < MODELL_MAX_KOR:
             if not llm_kapu.elerheto():
                 nyom_b["megjegyzes"] = "a kód nem talált dátumot; modell most nincs (nincs Anthropic-kulcs — " \

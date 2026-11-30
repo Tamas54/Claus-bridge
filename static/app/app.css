@@ -855,6 +855,27 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .ek-zart > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 4px 2px; }
 .ek-zart .ek-lista { margin-top: 8px; }
 
+/* ── ÉRINTETTSÉG (2026-11-30, Opus-prompt 15). Az előkészítés lapján, a jelzések fölött; az .ek-* kártyákra épül, színt
+   csak tokenből. A nem figyelhető horog bíbor betű (a Kommandant tudja meg), az érintő találat a „rád vár” bíbora; a
+   lejárt és a törölt horog halk. ── */
+.er-blokk { margin: 10px 0 12px; }
+.er-blokk > summary { font-weight: 600; color: var(--ink); font-size: 14px; }
+.er-bev { margin: 4px 2px 6px; }
+.er-lista { display: grid; gap: 6px; margin-top: 6px; }
+.er-sor { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; min-width: 0;
+  padding: 6px 10px; background: var(--card); border-radius: var(--radius-sm); box-shadow: var(--shadow);
+  overflow-wrap: anywhere; }
+.er-sor a.chip { text-decoration: none; color: var(--link); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.er-sor.lejart, .er-sor.torolve, .er-sor.nem_erint { color: var(--ink-3); }
+.er-sor.erint { box-shadow: inset 3px 0 0 var(--needs), var(--shadow); }
+.chip.er-nincs { color: var(--needs); font-weight: 600; }
+.chip.er-erint { background: var(--needs-soft); color: var(--needs); font-weight: 600; }
+.er-miert { flex-basis: 100%; font-size: 12px; }
+.er-indok { flex-basis: 100%; font-size: 12.5px; color: var(--ink-2); }
+.er-indok q { display: block; margin-top: 3px; padding: 4px 8px; border-left: 3px solid var(--accent-line);
+  background: var(--bg-2); color: var(--ink); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+
 /* ── LEJÁRATOK (2026-11-30, Opus-prompt 12/2). Az előkészítés kártyáira épül (.ek-*); színt csak tokenből. Ami a
    Kommandant döntésére vár — a kérdés és a függő naptár-javaslat —, bíbor (--needs); az elsődleges gomb („Jó a dátum”,
    „Beírom a naptárba”) arany (.gomb-fo, --accent). A naptárban lévő lejárat a „kész” színe (--done). ── */

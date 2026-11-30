@@ -509,6 +509,9 @@ NYOMTAR_ENGEDETT = {
     "elokeszites.py": "a 08/A mérése (a prompt kéri: „a nyomból”): csak a saját körei az `elokeszites` jellel "
                       "(`listaz_jellel`), azokból csak számok a kabinnak; és a Kommandant jele a megfigyelő körére "
                       "(`visszajelez`). A nyom tartalma promptba nem kerül",
+    "erintettseg.py": "a 15 visszamérése (a prompt kéri: „a nyomból”): csak a saját körei az `erintettseg` jellel "
+                      "(`listaz_jellel`), azokból csak számok (körök, hívások, költés) a kabinnak és a mérésnek; a "
+                      "Kommandant jele az ügyén át (`elokeszites.dont`). A nyom tartalma promptba nem kerül",
 }
 #: tömeges olvasás (`listaz`: sok kör kérdésszövege) csak a tanuló moduljaiban
 TOMEGES_ENGEDETT = {"nyom.py", "tanulo.py", "tanulo_bekotes.py"}

@@ -114,7 +114,9 @@ KABIN_NEZET = "elokeszites"
 GYAKORISAG_S = {"level": 300, "naptar": 900, "adat": 300, "feladat": 300, "irat": 900, "ember": 900}
 FORRASOK = ("level", "naptar", "adat", "feladat", "irat", "ember")
 FORRAS_NEV = {"level": "Gmail", "naptar": "Naptár", "adat": "Saját adatforrások", "feladat": "Feladatok",
-              "irat": "Iratok (lejáratok)", "ember": "Emberek (személyréteg)"}
+              "irat": "Iratok (lejáratok)", "ember": "Emberek (személyréteg)",
+              # 11-30 (15): az érintettség ügyei — nem változásjelző-forrás (a FORRASOK-ban nincs), csak a nevük
+              "erintettseg": "Érintettség (jogszabályváltozás × iratok)"}
 HIBA_VISSZALEPES_MAX_S = 3600
 KOTEG_MAX = 10            # egy szűrő- és megfigyelő-köteg legfeljebb ennyi tétel (a Nod mintája: 10 forrás)
 FUGGO_MAX = 200           # ennél több függő tétel fölött a legrégebbiek kiesnek (kimondva, a kabin állapotában)
@@ -344,7 +346,9 @@ ALLAPOTOK = ("nyitott", "halasztva", "lezarva", "elvetve")
 ALLAPOT_NEV = {"nyitott": "nyitott", "halasztva": "halasztva", "lezarva": "lezárva", "elvetve": "elvetve"}
 FAJTAK = ("valasz", "hatarido", "felkeszules", "penzugy", "problema", "eredmeny", "egyeb")
 FAJTA_NEV = {"valasz": "válasz kell", "hatarido": "határidő", "felkeszules": "felkészülés", "penzugy": "pénzügy",
-             "problema": "probléma", "eredmeny": "eredmény", "egyeb": "egyéb"}
+             "problema": "probléma", "eredmeny": "eredmény", "egyeb": "egyéb",
+             # 11-30 (15): az érintettség ügyének fajtája (a megfigyelő `ugy_ment`-je nem választhatja: FAJTAK-ban nincs)
+             "jogvaltozas": "jogszabályváltozás"}
 #: A `teendo` műveletei, amiket a megfigyelő leírhat (a kapu ítéli meg; magától egyik sem fut le).
 TEENDO_MUVELETEK = ("send_email", "create_calendar_event")
 TEENDO_NEV = {"send_email": "levél küldése", "create_calendar_event": "naptárbejegyzés"}
@@ -1579,6 +1583,16 @@ async def kor(*, forras, most: datetime | None = None, chat: Callable | None = N
     except Exception as e:  # noqa: BLE001
         logger.error("elokeszites: a személyréteg köre hibás: %s", e, exc_info=True)
         ossz["emberek"] = {"hiba": f"{type(e).__name__}: {str(e)[:200]}"}
+    # ÉRINTETTSÉG (15): a horgok (az ügyvivő nyitott ügyei, a kinyerésre váró iratok) → a világ-oldal kulcsonként
+    # (változásjelzővel) → találat → megítélés (csak találatra, Claude) → ügy és jelzés ezen a gépezeten. Hibája a kört
+    # nem állítja meg; változatlan világ-oldalnál és találat nélkül nincs modellhívás.
+    import erintettseg
+    try:
+        ossz["erintettseg"] = await erintettseg.kor(forras, kv=kv, ugytar=tar, most=most, chat=chat, get_db=get_db,
+                                                    ertesit=ertesit)
+    except Exception as e:  # noqa: BLE001
+        logger.error("elokeszites: az érintettség köre hibás: %s", e, exc_info=True)
+        ossz["erintettseg"] = {"hiba": f"{type(e).__name__}: {str(e)[:200]}"}
     # a várakozó értesítések (csendes órák vége, lejárt halasztás) — modell nélkül
     for u in await asyncio.to_thread(tar.lista, limit=200):
         if u.allapot == "nyitott" and u.ertesit_kert and ((u.ertesites or {}).get("var") or u.kulcs in ossz["ebredt"]):
