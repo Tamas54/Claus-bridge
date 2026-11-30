@@ -255,3 +255,9 @@ def test_csapatprofil_es_feldwebel_venice_modban(venice):
         os.environ.pop("LLM_SZOLGALTATO", None)
         importlib.reload(eszkoz_ut)
         importlib.reload(responder)
+
+
+def test_ugynok_identitasa_kimondja_a_mostani_helyet(venice):
+    from pyramid.agents import get_agent_personality
+    p = get_agent_personality("kimi")
+    assert "Jelenleg a Venice-en futsz" in p and "SiliconFlow" not in p

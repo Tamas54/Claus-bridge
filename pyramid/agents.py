@@ -208,5 +208,11 @@ def get_agent_personality(agent_id: str) -> str:
         parts.append(f"Személyiséged: {persona}")
     parts.append(f"Szereped: {role}")
     parts.append(f"Erősségeid: {strengths}")
+    if str(agent.get("provider", "")).lower() in ("siliconflow", "venice"):
+        # 2026-11-30: a memóriájában (RAG) a korábbi bemutatkozásai „SiliconFlow-on futok”-at mondanak — a mostani hely
+        # kimondva, hogy ne a régit ismételje (élesben a Venice-re váltás után is SiliconFlow-ot mondott).
+        import szolgaltato
+        parts.append(f"Jelenleg {szolgaltato.helyen()} futsz (a memóriádban álló régebbi szolgáltató-említések "
+                     f"elavultak).")
 
     return " ".join(parts)
