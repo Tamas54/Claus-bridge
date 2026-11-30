@@ -1648,7 +1648,9 @@ def _faber_forras(kor: dict | None) -> tuple[str, str]:
             return (str(f.cel or "") if f is not None else ""), "coordinator"
         forras = str(k.get("szerep") or "feldwebel") if k else ""
         if not k or k.get("hatter"):
-            return "", forras
+            # háttérkör (recept, cron, @-említés) ügy nélkül: nincs mögötte a Kommandant szava → a Faber gépi /
+            # ismeretlen forrásként kezeli, [Mehet] kell (a szerep címkéjét a Faber a Kommandant kérésének venné)
+            return "", "hatter"
         return _bizalom.sajat_szavak(k.get("text") or "").strip()[:4000], forras
     except Exception as e:  # noqa: BLE001
         logger.debug("Faber-relay: a forrás nem állapítható meg: %s", e)

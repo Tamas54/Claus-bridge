@@ -663,3 +663,11 @@ def test_pg_az_ugy_a_fokonyv_tablajaban_el_ujraindulas_utan_is(ugy, monkeypatch)
     assert f.ugy.get("probak") == 0 and f.allapot == "dolgozik"
     FK.indulaskor()                                       # újraindulás: a nyitott ügy marad, és folytatódik
     assert FK.PgFokonyv().olvas(fid).allapot == "dolgozik"
+
+
+def test_hatterkor_faber_kivansaga_nem_a_kommandante():
+    """Recept/cron háttérköre (ügy nélkül) a Fabernek `hatter` forrással megy, Kommandant-szó nélkül → a gépi Faber
+    ismeretlen forrásként [Mehet]-et kér (a `feldwebel` címkét a Kommandant kérésének venné, és magától élesítene)."""
+    from feldwebel import responder
+    assert responder._faber_forras({"hatter": True, "szerep": "feldwebel", "text": "recept"}) == ("", "hatter")
+    assert responder._faber_forras(None) == ("", "hatter")
