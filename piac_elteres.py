@@ -1098,15 +1098,17 @@ def heti_osszesito(nap, k: Konfig, most: datetime, *, napok: int = 7) -> dict:
 
 
 HETI_CIM = "Piac-eltérés — heti elszámolás: mi vagy a piac?"
+#: a jelentés maga mondja meg, mi ez (Faber #14 szövege; Faber #13: a Kommandant a jelentésre: „FITNESZ? Az meg mi a
+#: macska?”). A Bridge-szótár (fogalomtar.py) ugyanezt magyarázza, ha a Kommandant visszakérdez.
+HETI_MI_EZ = ("A lezárt gazdasági fogadásokon (Kalshi, Polymarket) megnézzük, ki tippelt jobban a hivatalos számra: "
+              "a mi előrejelzésünk vagy a piaci ár.")
 
 
 def heti_szoveg(o: dict, *, max_fuggo: int = 3) -> str:
     """A hétfői Telegram-üzenet. A Kommandant (11-30): a „heti fitnesz” nem mondta meg, mi ez → új név, egy mondat
     arról, mit mér, és ha még nincs eredmény, melyik piac zárására vár."""
     fuggo = o.get("fuggo") or []
-    sorok = [f"<b>{HETI_CIM} (árnyék-mód, nem befektetési tanács)</b>",
-             "A lezárt gazdasági fogadásokon (Kalshi, Polymarket) megnézzük, ki tippelt jobban a hivatalos számra: "
-             "a mi előrejelzésünk vagy a piaci ár."]
+    sorok = [f"<b>{HETI_CIM} (árnyék-mód, nem befektetési tanács)</b>", HETI_MI_EZ]
     if not o["sorozatok"]:
         sorok.append("Még nincs feloldott összevetés: egyik piac sem zárt még le úgy, hogy a hivatalos szám is "
                      "megjött volna." if fuggo else

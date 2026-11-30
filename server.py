@@ -13514,6 +13514,26 @@ async def _tanulo_jelentes_kuld(szoveg: str) -> None:
             logger.warning("tanuló: a heti jelentés nem került a Feldwebel-előzménybe: %s", e)
 
 
+#: a piac-eltérés üzenetének felcímkéje a Feldwebel-előzményben (Faber #13)
+PIAC_ELTERES_FELADO = "piac-elteres"
+
+
+async def _piac_elteres_kuld(szoveg: str) -> None:
+    """A piac-eltérés üzenete (árnyék-jelzés, hétfőn a heti fitnesz) a Telegramra, ÉS a Feldwebel-előzménybe (Faber #13,
+    11-30). A Kommandant visszakérdezett a jelentésre („FITNESZ? Az meg mi a macska?”), de a Feldwebel nem látta, mire
+    kérdez, mert az ütemezett üzenet csak Telegramra ment. Most a válasz a Feldwebelnél folytatódik. Nyilvános piaci
+    adat, személyes adat nincs benne, ezért nem kap csak-Claude jelet. Az előzmény hibája a küldést nem állítja meg."""
+    await _telegram_push(szoveg)
+    if FELDWEBEL_ENABLED:
+        try:
+            import html as _html
+            from feldwebel.history import add_message
+            add_message(TELEGRAM_CHAT_ID or "web", "assistant",
+                        _html.unescape(_re_module.sub(r"<[^>]+>", "", str(szoveg or ""))), PIAC_ELTERES_FELADO)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("piac_elteres: az üzenet nem került a Feldwebel-előzménybe: %s", e)
+
+
 async def _tanulo_heti() -> None:
     szoveg = await _tanulo_hiv("heti_jelentes")
     # ELJÁRÁSOK (11-29, Opus-prompt 04): a felfedezett jelöltekből Sonnet-kitöltött vázlat a kabinba (jóváhagyásra), és a
@@ -14134,7 +14154,7 @@ async def _cron_loop():
             kozles_figyelo.cron_lepes(now_local)
             # PIAC-ELTÉRÉS (2026-11-23): naponta egyszer 12:00 után (Budapest), ÁRNYÉK-MÓDBAN — csak napló és pontozás,
             # kereskedés nincs (piac_elteres.py; PIAC_ELTERES=0 leállítja; napló nélkül jelzés sincs)
-            piac_elteres.cron_lepes(now_local, telegram=_telegram_push)
+            piac_elteres.cron_lepes(now_local, telegram=_piac_elteres_kuld)
             # ADATKAPCSOLÓK (2026-11-29, 05): kapcsolónként 30 percenként, egymás után, hiba után visszalépéssel; a helyi
             # mappa a futáron át (adat_bekotes.py; ADAT_SZINKRON=0 leállítja; bekapcsolt forrás nélkül semmi)
             try:
