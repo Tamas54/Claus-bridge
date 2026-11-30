@@ -1061,10 +1061,14 @@ def mertek_en(m: str | None) -> str:
 
 
 def agora_link(url: str, nyelv: str) -> str:
-    """Az Echolot által visszaadott `/agora/<id>/<slug>` a nyilvános, nyelvhez kötött teljes címre."""
+    """Az Echolot által visszaadott `/agora/<id>/<slug>` a nyilvános, KANONIKUS nyelvi címre: `/<nyelv>/agora/…`.
+    A `?lang=` alak 301-gyel ide irányít, de a megosztó botok (Twitterbot) csak a nyelvi utat olvashatják (robots.txt,
+    11-30: „a twitteren nincs az og image”) — a tweet ezért egyenesen a kanonikus címre visz."""
     origin = (os.environ.get("ECHOLOT_PUBLIC_ORIGIN") or AGORA_ORIGIN).rstrip("/")
-    u = url if url.startswith("http") else f"{origin}/{url.lstrip('/')}"
-    return u if "lang=" in u else f"{u}{'&' if '?' in u else '?'}lang={nyelv}"
+    ut = re.sub(r"^https?://[^/]+", "", url or "").split("?", 1)[0]
+    if not re.match(r"^/[a-z]{2}/agora/", ut):
+        ut = f"/{nyelv}/{ut.lstrip('/')}"
+    return f"{origin}{ut}"
 
 
 def agora_szovegek(s: dict, e: dict) -> dict[str, dict]:

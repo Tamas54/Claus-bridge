@@ -48,7 +48,7 @@ def _tiszta(monkeypatch):
     kf._alaphelyzet()
 
 
-AGORA_LINK = {"en": "https://echolotnews.com/agora/a1/x?lang=en", "hu": "https://echolotnews.com/agora/a2/y?lang=hu"}
+AGORA_LINK = {"en": "https://echolotnews.com/en/agora/a1/x", "hu": "https://echolotnews.com/hu/agora/a2/y"}
 _VALODI_AGORA = kf.agora_kozlemeny
 
 
@@ -624,7 +624,7 @@ def test_agora_kozlemeny_kozzetetel_a_kozles_operatortol(monkeypatch):
     s = kf.sorozat_cfg(CFG, "HU_CPI")
     linkek, hiba = _run(_VALODI_AGORA(lambda: None, s, _kesz_esemeny(CFG), kozzetevo=pub))
     assert hiba is None
-    assert linkek == {"hu": "https://echolotnews.com/agora/p1/cim?lang=hu", "en": "https://echolotnews.com/agora/p2/cim?lang=en"}
+    assert linkek == {"hu": "https://echolotnews.com/hu/agora/p1/cim", "en": "https://echolotnews.com/en/agora/p2/cim"}
     assert [h[0] for h in hivasok] == ["publish", "publish"]
     assert all(h[1]["agent_label"] == "Echolot Release Watch" and h[1]["operator_key"] == "op-kulcs" for h in hivasok)
     assert {h[1]["lang"] for h in hivasok} == {"hu", "en"}
@@ -654,7 +654,8 @@ def test_a_tweet_a_sajat_agora_linkre_mutat(get_db):
     d = kf.x_tervezetek(get_db, s, e, dict(AGORA_LINK))
     assert len(d) == 2
     for t in twitter_poszt.fuggok(get_db):
-        assert "echolotnews.com/agora/" in t["szoveg"] and "ksh.hu" not in t["szoveg"]
+        assert "echolotnews.com/hu/agora/" in t["szoveg"] or "echolotnews.com/en/agora/" in t["szoveg"]
+        assert "ksh.hu" not in t["szoveg"]
 
 
 
@@ -736,3 +737,12 @@ def test_a_valodi_kill_switch_engedelyezett_ha_nincs_beallitva(get_db, monkeypat
 
     linkek, hiba = _run(_VALODI_AGORA(get_db, kf.sorozat_cfg(CFG, "HU_CPI"), _kesz_esemeny(CFG), kozzetevo=pub))
     assert hiba is None and sorted(hivasok) == ["en", "hu"] and set(linkek) == {"hu", "en"}
+
+
+
+def test_agora_link_kanonikus_nyelvi_ut():
+    """11-30: „a twitteren nincs az og image” — a Twitterbot csak a `/<nyelv>/agora/` utat olvashatja (robots.txt)."""
+    assert kf.agora_link("/agora/912fa/germany-cpi", "en") == "https://echolotnews.com/en/agora/912fa/germany-cpi"
+    assert kf.agora_link("https://echolotnews.com/agora/efb0/destatis?lang=hu", "hu") == \
+        "https://echolotnews.com/hu/agora/efb0/destatis"
+    assert kf.agora_link("/de/agora/x/y", "en") == "https://echolotnews.com/de/agora/x/y"
