@@ -169,6 +169,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "kassza_status": "olvas", "kassza_forecast": "olvas", "kassza_set_balance": "beallit",
     # ── külső MCP-k (kulso_mcp.py) — az al-eszköz szerint: `_kulso_osztaly` ──
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
+    # 11-30 (Opus-prompt 12/1): a CégTár — nyilvános cégadat olvasása (a beszámoló-eszközök nem is hívhatók)
+    "cegtar": "olvas",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

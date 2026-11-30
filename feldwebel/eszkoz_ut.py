@@ -330,7 +330,11 @@ KATEGORIAK: dict[str, dict] = {
     },
     "makro": {
         "leiras": "kamat, US makró, adatközlési naptár, Makronóm (KSH, Eurostat, EKB, előrejelzés, BÉT, cég, SEC, parlament)",
-        "eszkozok": ("policy_rates", "fred_data", "econ_calendar", "makronom"),
+        # 11-30 (Opus-prompt 12/1): a CégTár (`cegtar`) is itt — a „cég” szóra a modell maga ezt tölti be. Az ELŐTÖLTÉS
+        # kihagyja (`elotoltes_nelkul`): a makró- és a stratégiai kör (az utóbbi mindig előtölti a makrót) így bájtra
+        # ugyanaz marad; a cégadat szándékára a rejtett `cegtar` kategória hozza (mérve: a definíció ~3400 karakter)
+        "eszkozok": ("policy_rates", "fred_data", "econ_calendar", "makronom", "cegtar"),
+        "elotoltes_nelkul": ("cegtar",),
         "minta": r"kamat|inflaci|\bgdp|munkanelkul|\bfed\b|\bekb\b|\becb\b|kamatdont|\bksh|eurostat|makro|gazdasag|"
                  r"hozam|kotveny|statiszti|elorejelz|\bbet\b|\bbux|reszveny|\bceg(adat|ek)?\b|\bsec\b|parlament|"
                  r"dbnomics|recesszi|konjunktur|adatkozles",
@@ -466,6 +470,10 @@ ne kérd el, helyi címet ne javasolj. Egy felvett szolgáltatás eszköze írá
 U_KASSZA = """KASSZA (`kassza_status`, `kassza_forecast`, `kassza_set_balance`): a Kommandant pénze a szolgáltatóknál. \
 Egyenleg, fogyás, mikor fogy el → status / forecast. Kézi egyenleget CSAK a Kommandant kimondott számával rögzíts; \
 becsülni tilos. Az ismeretlen nem nulla: mondd ki."""
+#: 11-30 (Opus-prompt 12/1): a CégTár útmutatója — a részletek az eszköz leírásában (kulso_mcp.SZERVEREK["cegtar"])
+U_CEGTAR = """CÉGTÁR (`cegtar`): cégadat szerződés, számla, megbízás előtt. Ha megvan a cégjegyzékszám vagy az adószám, \
+azzal keress. A válaszban a forrás és a lekérdezés ideje; az „ismeretlen” nem „nincs”. Beszámolót, mérleget, köztartozást \
+ne ígérj: a CégTár ezeket nem adja."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
@@ -476,6 +484,10 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # (`kassza_bekotes.szandek`). Új LÁTHATÓ kategória nem fér a karcsúsítás plafonja alá (a tipikus kör ~7986 / 8000).
     "kassza": {"leiras": "a Kommandant egyenlegei", "eszkozok": ("kassza_status", "kassza_forecast",
                                                                   "kassza_set_balance"), "utmutato": U_KASSZA},
+    # 11-30 (Opus-prompt 12/1): a CégTár — cégjegyzékszám, adószám, felszámolás, köztartozás, „nézd meg a céget”; a
+    # szándékra a kód tölti elő (`cegtar_bekotes.szandek`). A neve egyben az eszköz neve: a `makro` előtöltése ennek a
+    # kategóriának az eszközét hagyja ki (`elotoltes_nelkul`), és a modell kérésére ez pótolja.
+    "cegtar": {"leiras": "cégadat (CégTár)", "eszkozok": ("cegtar",), "utmutato": U_CEGTAR},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.
@@ -615,18 +627,38 @@ def keszlet(osszes: list[dict], extra: list[dict] | None = None) -> list[dict]:
     return mag + [betolto_def()] + list(extra or []) + tobbi
 
 
-def betolt(kategoriak, elerheto: set[str], kesz: set[str] | None = None) -> tuple[str, list[str], list[str]]:
-    """(szöveg az útmutatókkal, a betöltendő eszköznevek, a valódi kategóriák). Az ismeretlen kategória kimondva."""
+def betolt(kategoriak, elerheto: set[str], kesz: set[str] | None = None, *,
+           elotolt: bool = False) -> tuple[str, list[str], list[str]]:
+    """(szöveg az útmutatókkal, a betöltendő eszköznevek, a valódi kategóriák). Az ismeretlen kategória kimondva.
+
+    `elotolt` (11-30, 12/1): a kör eleji, determinisztikus előtöltés — a kategória `elotoltes_nelkul` eszközei (egy-egy
+    rejtett kategória) kimaradnak; a modell saját kérésére jönnek, akkor is, ha a kategória már előtöltve van."""
     import llm_kapu  # noqa: F401 — a melléklet-útmutató profilja miatt nem kell, de a hívók egységesek
     kert = [k for k in (kategoriak or []) if isinstance(k, str)]
     ismeretlen = [k for k in kert if k not in KATEGORIAK and k not in REJTETT_KATEGORIAK]
     kat = [k for k in KATEGORIAK if k in kert] + [k for k in REJTETT_KATEGORIAK if k in kert]
     _kat = {**KATEGORIAK, **REJTETT_KATEGORIAK}
-    nevek, reszek = [], []
+    #: a körben már betöltött rejtett kategóriák eszközei: nem hivatkozunk rájuk újra
+    mar = {n for r in (kesz or ()) if r in REJTETT_KATEGORIAK for n in REJTETT_KATEGORIAK[r]["eszkozok"]}
+    nevek, reszek, potolt = [], [], []
     for k in kat:
+        kimarad = {n for r in _kat[k].get("elotoltes_nelkul", ()) for n in REJTETT_KATEGORIAK[r]["eszkozok"]}
         if kesz is not None and k in kesz:
+            # az előtöltés kihagyta → a modell kérésére most jön, a saját (rejtett) kategóriájával és útmutatójával
+            for r in _kat[k].get("elotoltes_nelkul", ()):
+                if not elotolt and r not in kesz and r not in kat and r not in potolt:
+                    uj = [n for n in REJTETT_KATEGORIAK[r]["eszkozok"] if n in elerheto and n not in nevek]
+                    if uj:
+                        nevek += uj
+                        potolt.append(r)
+                        reszek.append(REJTETT_KATEGORIAK[r]["utmutato"])
             continue
-        nevek += [n for n in _kat[k]["eszkozok"] if n in elerheto and n not in nevek]
+        nevek += [n for n in _kat[k]["eszkozok"] if n in elerheto and n not in nevek and n not in mar
+                  and not (elotolt and n in kimarad)]
+        if kesz is not None and not elotolt:
+            # a modell maga töltötte be egészben: a kör tudja, hogy a „csak kérésre” rész is megvan (nincs újrahivatkozás)
+            potolt += [r for r in _kat[k].get("elotoltes_nelkul", ()) if r not in kat and r not in potolt
+                       and set(REJTETT_KATEGORIAK[r]["eszkozok"]) & set(nevek)]
         u = _kat[k]["utmutato"]
         if u and (k not in REJTETT_KATEGORIAK or not (kesz and "memoria" in kesz)):
             reszek.append(u.replace("{profil}", kommandant_profil()))
@@ -640,7 +672,10 @@ def betolt(kategoriak, elerheto: set[str], kesz: set[str] | None = None) -> tupl
             nevek += [n for n in dn if n in elerheto and n not in nevek]
             if dszoveg:
                 reszek.append(dszoveg)
-    hianyzo = [n for k in kat for n in _kat[k]["eszkozok"] if n not in elerheto]
+    kat += potolt
+    hianyzo = [n for k in kat for n in _kat[k]["eszkozok"] if n not in elerheto
+               and not (elotolt and any(n in REJTETT_KATEGORIAK[r]["eszkozok"]
+                                        for r in _kat[k].get("elotoltes_nelkul", ())))]
     fej = (f"Betöltve: {', '.join(kat) or '—'}"
            + (f" — eszközök: {', '.join(nevek)}" if nevek else "")
            + (f". Most nem elérhető: {', '.join(hianyzo)}" if hianyzo else "")
@@ -664,7 +699,7 @@ def elotoltes(kategoriak: list[str], elerheto: set[str], *, azon: str = ELOTOLTE
     `azon`: a hívás azonosítója (a kör közbeni második előtöltésnek más kell: az API egyedi azonosítót vár)."""
     if not kategoriak:
         return [], set()
-    szoveg, nevek, kat = betolt(kategoriak, elerheto, kesz=kesz)
+    szoveg, nevek, kat = betolt(kategoriak, elerheto, kesz=kesz, elotolt=True)
     if not kat:
         return [], set()
     hivas = {"role": "assistant", "content": "", "tool_calls": [{

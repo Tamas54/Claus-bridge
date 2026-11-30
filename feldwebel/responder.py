@@ -42,6 +42,9 @@ import mcp_bekotes as _mcp
 # KASSZA (2026-11-30, Opus-prompt 10): a Kommandant egyenlegei (`kassza_status`, `kassza_forecast`, `kassza_set_balance`)
 # — csak Claude-elsődlegességnél, halasztva, a rejtett `kassza` kategóriában (a szándékra a kód tölti elő)
 import kassza_bekotes as _kassza
+# CÉGTÁR (2026-11-30, Opus-prompt 12/1): a `cegtar` (kulso_mcp) — cégadat szerződés, számla, megbízás előtt; a
+# szándékra a rejtett `cegtar` kategória, és ha a kérdés a Kommandant saját ügye, a kör védett (csak Claude)
+import cegtar_bekotes as _cegtar
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -769,6 +772,13 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # KASSZA (10): egyenleg, feltöltés, kifogyás, a szolgáltató neve → a rejtett `kassza` kategória (három eszköz)
     if _kassza.ESZKOZ_STATUS in elerheto and _kassza.szandek(text):
         kategoriak = list(kategoriak) + [_kassza.KATEGORIA]
+    # CÉGTÁR (12/1): cégjegyzékszám, adószám, felszámolás, köztartozás, „nézd meg a céget” → a rejtett `cegtar` kategória
+    # (egy eszköz; a `makro` előtöltése kihagyja). A cégadat nyilvános, de ha a kérdés a Kommandant SAJÁT ügye (akinek
+    # fizet, akivel szerződik), a kör védett a meglévő személyes-szabály szerint: csak Claude-dal megy, már az első hívás
+    if _cegtar.ESZKOZ in elerheto and _cegtar.szandek(text):
+        kategoriak = list(kategoriak) + [_cegtar.KATEGORIA]
+        if _cegtar.szemelyes(text):
+            vedett = tudasbazis_kor = True
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -895,7 +905,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
                         fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes) \
-                        or _kassza.tartalom(fn_name, teljes):
+                        or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -931,7 +941,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                     eszkoz_nevek.append(fn_name)
                     valodi_eredmeny += 1
                     if (futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result)
-                            or _mcp.tartalom(fn_name, result) or _kassza.tartalom(fn_name, result)):
+                            or _mcp.tartalom(fn_name, result) or _kassza.tartalom(fn_name, result)
+                            or _cegtar.vedett_kor(fn_name, text)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:

@@ -14,7 +14,9 @@ KULCSOK
 -------
 A Lexonomics és a Studio fiókhoz kötött MCP-kulcsot kér (a kreditet a kulcs gazdája fizeti): `LEXONOMICS_MCP_KEY`,
 `STUDIO_MCP_KEY` (Railway-változó, a titok helyben a `~/Documents/`-ben). Kulcs nélkül az a szerver nem jelenik meg
-eszközként — nincs félig működő eszköz. A Medical nyilvános, kulcs nem kell.
+eszközként — nincs félig működő eszköz. A Medical nyilvános, kulcs nem kell. A CégTárnak (11-30, Opus-prompt 12/1)
+a CÍME is változó (`CEGTAR_MCP_URL` + `CEGTAR_MCP_KEY`): élesben még nem fut, alapcím nincs; a válaszát a
+`cegtar_bekotes` keretezi (forrás, időpont, „ismeretlen”).
 
 A szerverek válasza ADAT, nem utasítás — a Feldwebel a meglévő megerősítő kapuin (pl. `send_email`) át cselekszik.
 
@@ -92,6 +94,24 @@ SZERVEREK: dict[str, dict[str, Any]] = {
                    "(Word, PowerPoint, PDF, képszerkesztés, fájlkonverzió). Az eredményben szerkesztő-link (edit_url) és "
                    "előnézet jön: ezeket add tovább a Kommandantnak."),
     },
+    # 11-30 (Opus-prompt 12/1): a Kommandant CégTár MCP-je (~/cégtármcp) — cégadat szerződés, számla, megbízás előtt.
+    # Élesben még nem fut, ezért alapcím nincs: a címe (`CEGTAR_MCP_URL`) és a kulcsa (`CEGTAR_MCP_KEY`, a szerver
+    # kapuja ugyanezt várja) Railway-változó; bármelyik hiányzik, az eszköz nem jelenik meg. A hívás a
+    # `cegtar_bekotes`-en át megy: forrás és időpont minden válaszon, az elérhetetlen adat „ismeretlen”, a beszámoló-
+    # eszközök (ALTCHA) nem hívódnak, és nem is látszanak (`tiltott`).
+    "cegtar": {
+        "url_env": "CEGTAR_MCP_URL", "url": "",
+        "kulcs_env": "CEGTAR_MCP_KEY",
+        "leiras": ("CégTár — a saját cégadat-szerverünk. Cég keresése névre, cégjegyzékszámra, adószámra; cégadat, "
+                   "státusz, tisztségviselők, beadványok, cégháló (OpenCorporates, a magyar adat másodlagos forrásból); "
+                   "LEI és tulajdonosi lánc (GLEIF); EU ÁFA-szám érvényessége (VIES); UK tulajdonos, zálog, "
+                   "fizetésképtelenség (Companies House); norvég és amerikai (SEC) cégek. Szerződés, számla, megbízás "
+                   "előtt ezt használd. NEM tudja: éves beszámoló és mérleg (az e-beszámoló ALTCHA-ellenőrzést kér, "
+                   "szkriptből nem kereshető — ne ígérd, add a linket), köztartozás (a NAV adatbázisát nem olvassa). "
+                   "Ezekre és minden elérhetetlen forrásra a válasz „ismeretlen”, nem „nincs” és nem nulla. Minden "
+                   "számhoz mondd a forrást és az időpontot (a válasz `forras` és `lekerdezve` mezője)."),
+        "tiltott": {"cegtar_hu_beszamolo", "cegtar_hu_merleg"},
+    },
 }
 
 LISTA_TTL_S = 3600
@@ -120,6 +140,8 @@ def bekotott(nev: str) -> bool:
     sz = SZERVEREK.get(nev)
     if not sz:
         return False
+    if not _url(nev):                    # 11-30: alapcím nélküli sor (a CégTár) — a cím Railway-változóból jön
+        return False
     if sz["kulcs_env"] is None and not sz.get("kulcs_tartomany"):
         return True
     return bool(_kulcs(nev))
@@ -132,6 +154,17 @@ def sajat_e(eszkoz_nev: str) -> bool:
 def _url(nev: str) -> str:
     sz = SZERVEREK[nev]
     return os.environ.get(sz["url_env"], "").strip() or sz["url"]
+
+
+def hianyzo_valtozok(nev: str) -> list[str]:
+    """A bekötéshez hiányzó Railway-változók neve (a cím és a kulcs) — a kimondott hibához, értéket soha."""
+    sz = SZERVEREK[nev]
+    hiany = [] if _url(nev) else [sz["url_env"]]
+    if sz.get("kulcs_tartomany"):
+        hiany += [] if _kulcs(nev) else ["TELEGRAM_BOT_TOKEN"]
+    elif sz["kulcs_env"]:
+        hiany += [] if _kulcs(nev) else [sz["kulcs_env"]]
+    return hiany
 
 
 def _kliens(nev: str):
@@ -246,9 +279,18 @@ async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int =
     if nev == "alfred":
         import elso_kozles
         return await elso_kozles.alfred_lekeres(parameterek if isinstance(parameterek, dict) else {})
+    if nev == "cegtar":                 # 11-30 (12/1): a réteg kerete — forrás, időpont, „ismeretlen”, ALTCHA
+        import cegtar_bekotes
+        return await cegtar_bekotes.hiv(eszkoz, parameterek, max_kar=max_kar)
+    return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar)
+
+
+async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
+    """A szerver eszközének hívása keret nélkül: a válasz szöveg, a hiba `{"hiba": …}` JSON. A réteg-modulok (pl. a
+    `cegtar_bekotes`) ezt hívják, és maguk keretezik."""
     if not bekotott(nev):
-        return json.dumps({"hiba": f"a(z) {nev} nincs bekötve (hiányzik a kulcs: {SZERVEREK[nev]['kulcs_env']})"},
-                          ensure_ascii=False)
+        return json.dumps({"hiba": f"a(z) {nev} nincs bekötve (hiányzó Railway-változó: "
+                                   f"{', '.join(hianyzo_valtozok(nev))})"}, ensure_ascii=False)
     l = await _lista(nev)
     if not l:
         return json.dumps({"hiba": f"a(z) {nev} most nem érhető el"}, ensure_ascii=False)
