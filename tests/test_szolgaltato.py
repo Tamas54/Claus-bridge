@@ -237,3 +237,21 @@ def test_ugynok_a_valodi_szolgaltatojat_mondja(venice):
 def test_ugynok_alapbol_siliconflow(siliconflow):
     from pyramid.agents import get_bridge_info
     assert "Venice" not in get_bridge_info()
+
+
+def test_csapatprofil_es_feldwebel_venice_modban(venice):
+    import importlib
+    from pyramid.agents import get_team_info, load_profile
+    assert "SiliconFlow" not in get_team_info() and "Venice" in get_team_info()
+    assert "SiliconFlow" not in json.dumps(load_profile("team"), ensure_ascii=False)
+    from feldwebel import eszkoz_ut, responder
+    try:
+        importlib.reload(eszkoz_ut)
+        importlib.reload(responder)
+        assert "a Venice-en" in eszkoz_ut.U_AI and "a SiliconFlow-n" not in eszkoz_ut.U_AI
+        assert "a Venice-en" in responder.SYSTEM_PROMPT_TEMPLATE
+    finally:
+        import os
+        os.environ.pop("LLM_SZOLGALTATO", None)
+        importlib.reload(eszkoz_ut)
+        importlib.reload(responder)

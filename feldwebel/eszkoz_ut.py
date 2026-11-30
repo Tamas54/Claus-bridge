@@ -55,6 +55,8 @@ kifelé ható művelet (levél, közzététel, naptárírás) — ezt te intéze
 - Tudásbázis-tartalom NEM mehet nekik (a gép is elutasítja).
 FRISS HÍRKONTEXTUS (`news_context`): akkor töltsd ki, ha a kérés **közvetlenül érintkezik** friss hírekkel (gazdasági elemzés, AI-piac, tech-trend, geopolitikai helyzet, sajtószemle háttér); kódolási kérdés, matek, fordítás, általános tudás → üres (felesleges és pazarlás). Pl. "Kérdezd meg Kimit, mi a friss AI-piaci helyzet" → ai_query(model="kimi", prompt="...", news_context="tech"); "Mind a hárman elemezzétek a Forint mai gyengülését" → ai_task(..., news_context="economy"); "Magyarázd el a transformer architektúrát" → news_context="".
 FELADAT-EREDMÉNY: „Mi lett a feladattal?”, „kész van?”, „nézzük a Task 223-at” → read_task_results(task_id=…)."""
+# 2026-11-30: a szolgáltató kapcsolható (`szolgaltato.py`) — a Feldwebel a valódi helyüket lássa
+U_AI = U_AI.replace("a SiliconFlow-n", __import__("szolgaltato").helyen())
 
 U_UGYNOK = """FELADAT-ÜGYNÖKÖK (`ugynok` eszköz) — a Kommandant saját, névvel ellátott munkásai:
 - „Indíts egy ügynököt, ami minden reggel 7-kor megnézi az MNB-közleményeket, és szól, ha kamatdöntés van” →

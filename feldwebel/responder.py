@@ -482,6 +482,8 @@ CÍMJEGYZÉK — így éred el a többieket (ne mondd, hogy „nincs csatornád�
 Szabályok:
 - Magyar nyelv, hacsak nem kérnek mást
 - Tömör válaszok (max 3-5 mondat, kivéve ha elemzést, iratot vagy tanácsot kérnek)"""
+# 2026-11-30: a szolgáltató kapcsolható (`szolgaltato.py`) — a Feldwebel a rizsrakéták valódi helyét lássa
+SYSTEM_PROMPT_TEMPLATE = SYSTEM_PROMPT_TEMPLATE.replace("a SiliconFlow-n", __import__("szolgaltato").helyen())
 
 #: A mag és az összes kategória-útmutató együtt — amit a Feldwebel összesen tudhat (a régi egyetlen rendszerszöveg
 #: tartalma). Dokumentációs és teszt-célra: a modellhez a mag mindig, egy útmutató a kategóriájával kerül.

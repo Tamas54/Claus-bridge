@@ -160,7 +160,10 @@ def load_profile(name: str) -> dict:
     path = PROFILES_DIR / f"{name}.json"
     if path.exists():
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            # 2026-11-30: a profilokban a szolgáltató „SiliconFlow” — az AKTÍV szolgáltató nevére cserélve (`szolgaltato`),
+            # hogy az ügynök a valódi helyét mondja magáról (élesben a Venice-en „SiliconFlow-on futva” mutatkozott be).
+            import szolgaltato
+            return json.loads(path.read_text(encoding="utf-8").replace("SiliconFlow", szolgaltato.nev()))
         except (json.JSONDecodeError, IOError):
             return {}
     return {}
@@ -177,10 +180,7 @@ def get_bridge_info() -> str:
     info = load_profile("bridge_info")
     if not info:
         return "Claus-Bridge: MCP orchestrációs platform, Railway-on fut."
-    # 2026-11-30: a szolgáltató kapcsolható (`szolgaltato.py`) — az ügynök a VALÓDI szolgáltatóját mondja magáról
-    # (élesben a Venice-re váltás után a Kimi, a DeepSeek és a GLM is „SiliconFlow-on futva” mutatkozott be).
-    import szolgaltato
-    return json.dumps(info, ensure_ascii=False, indent=2).replace("SiliconFlow", szolgaltato.nev())
+    return json.dumps(info, ensure_ascii=False, indent=2)
 
 
 def get_team_info() -> str:

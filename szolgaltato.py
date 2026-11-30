@@ -127,6 +127,11 @@ def kieses_jel() -> str:
     return f"{nev().upper()}-KIESÉS"
 
 
+def helyen() -> str:
+    """Ragozott hely a szövegekbe: „a Venice-en” / „a SiliconFlow-n”."""
+    return "a Venice-en" if venice() else "a SiliconFlow-n"
+
+
 def kulcs_nev() -> str:
     return "VENICE_API_KEY" if venice() else "SILICONFLOW_API_KEY"
 
