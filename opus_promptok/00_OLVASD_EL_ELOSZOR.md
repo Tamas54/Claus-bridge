@@ -26,6 +26,7 @@ A magmodulok megvannak, tesztelve. Ezeket HASZNÁLD, ne írd újra. A fejléc-do
 | `atvett/calling_agent_toolkit/` | telefonszolgáltató-illesztők kimenő hívással, hangfolyam (Apache-2.0, változatlan, 5 ezer sor) | importálható; élesben nem próbálva |
 | `ugy.py` | az Ügyvivő magja: ügy, létra, `kovetkezo` (mi a teendő most), a szabályok kódban, ügytár | tesztelve |
 | `probak/helyi_hivas.py` | a telefonos ügynök helyi próbája (mikrofon + hangszóró); a mérése a `11`-ben | kipróbálva a Kommandanttal |
+| `probak/elo_hivas_realtime.py` | az (a) út: beszédből beszéd élő modellel (OpenAI Realtime), mérés és összevetés a (b) lánccal | hamis szerverrel tesztelve; élő mérés a Kommandanttal (kulcs) |
 | `atvett/openjarvis/` | az OpenJarvis `channels/` és `connectors/` VÁLTOZATLANUL (15 ezer sor) + vékony pótlások | mind az 56 modul importálható |
 | `utmutatok/` | a Nod 25 feladat-útmutatója (SKILL.md, angol) | a betöltő olvassa |
 | `bizalom.py` (02) | bizalmi kapu: műveletosztály, `itel`, `kapu`, pontosan egyszer futó jóváhagyás (`action_drafts` kind='kapu'), szabályok PG-ben, `adatblokk`, „Mit tettem” | bekötve a Feldwebelbe, a feladat-ügynökbe, a Nachtschichtbe; **`BIZALOM_MOD=arnyek`** (ítél, nem állít meg). Minden ÚJ kifelé ható képesség (03/05/06/07) csak `bizalom.elesitve()` mellett futhat, és a `bizalom.kapu`-n át |

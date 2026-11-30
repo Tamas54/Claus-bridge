@@ -24,12 +24,15 @@ Ez a modul NEM beszél és NEM tárcsáz: azt adja, ami a hívás KÖRÉ kell, �
    (`nyito_mondat`). Egy számot megbízásonként egyszer hív (a visszamondást kivéve), és csak hívható időben.
 5. A TANÚ — minden ajánlat a szó szerinti idézetével és idejével jön (`Ajanlat.idezet`): ebből lesz bizonyítható
    emlékezet (hash-lánc, az Opus-prompt 11 köti be).
+6. A JELENTÉS (`jelentes`, 11-30) — a megbízó azonosítói (`Megbizas.azonositok`) a megbízásból kerülnek a jelentésbe,
+   szó szerint; a modell szövegében a torzult alakjukat a kód kijavítja. A hívásban kapott új azonosító hallás szerinti.
 
 A hívást végző függvényt a hívó adja (`hiv`): ez teszi a magot tesztelhetővé telefon nélkül.
 """
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -73,6 +76,9 @@ class Megbizas:
     ervenyes_ig: float = 0.0                    # unix mp; utána hívás nem indul
     max_hivas: int = MAX_HIVAS
     engedely: str = ""                          # honnan a felhatalmazás (a bizalmi kapu forrása); üresen nincs hívás
+    #: A megbízó saját azonosítói (címke → érték, pl. {"Számlaszám": "RA-2026-1187"}). A jelentésbe INNEN kerülnek,
+    #: szó szerint, nem az átiratból: 11-29-én a betűzött „er, á” a jelentésben „ER”-ként jelent meg.
+    azonositok: dict[str, str] = field(default_factory=dict)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def ellenoriz(self, most: float | None = None) -> None:
@@ -174,6 +180,46 @@ def hivas_utasitas(m: Megbizas, szakasz: str) -> str:
         sorok.append("Köszönd meg a tartást, és mondd meg, hogy a megbízód máshol talált megoldást. Rövid és udvarias legyél.")
     sorok.append("Előleget, bankkártya-adatot, jelszót soha ne adj és ne ígérj. Ha ilyet kérnek, mondd, hogy a megbízód jelentkezik.")
     return "\n".join(sorok)
+
+
+# ══ JELENTÉS: az azonosítók a megbízásból ═══════════════════════════════════════════════════════════════════════
+
+#: A hívásban kapott új azonosító (panaszszám, ügyszám) csak hallás szerint ismert: ezt a jelentés kimondja.
+HALLAS_SZERINT = ("A hívásban kapott azonosító (például panaszszám) hallás szerint, idézetben szerepel: "
+                  "az írásos visszaigazolásból ellenőrizd.")
+
+
+def jelentes_fejlec(m: Megbizas) -> str:
+    """A jelentés eleje a KÓDBÓL: a megbízó és az azonosítói szó szerint a megbízásból, nem az átiratból."""
+    sorok = [f"**Megbízó:** {m.megbizo}"]
+    sorok += [f"**{cimke}:** {ertek} (a megbízásból)" for cimke, ertek in m.azonositok.items()]
+    sorok.append(HALLAS_SZERINT)
+    return "\n".join(sorok)
+
+
+_BETU = "A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű"
+_NAGY = "A-ZÁÉÍÓÖŐÚÜŰ"
+#: Betűzött előtag: kötőjellel vagy vesszővel tagolt betűk („er, á,”, „ER-”), vagy szóközzel tagolt NAGYbetűk („R A ”).
+#: A szóközös kisbetű nem előtag: a „ez a 2026 1187”-ben az „a” névelő, nem betű.
+_ELOTAG = rf"(?:(?:[{_BETU}]{{1,3}}\s*[,\-–]\s*){{1,3}}|(?:[{_NAGY}]{{1,3}}\s+){{1,3}})?"
+
+
+def azonositok_javitva(szoveg: str, m: Megbizas) -> str:
+    """A megbízás azonosítóinak torzult alakját (más betűk, más tagolás, ugyanazok a számjegycsoportok) a megbízás
+    szerinti alakra cseréli: „ER-2026-1187”, „er, á, 2026 1187” → „RA-2026-1187”. Számjegy nélküli azonosítóhoz nem nyúl."""
+    for ertek in m.azonositok.values():
+        csoportok = re.findall(r"\d+", ertek)
+        if not csoportok:
+            continue
+        elotag = _ELOTAG if re.match(rf"[{_BETU}]", ertek) else ""
+        minta = rf"(?<![\w-]){elotag}" + r"[\s,\-–/]*".join(csoportok) + r"(?!\d)"
+        szoveg = re.sub(minta, ertek, szoveg)
+    return szoveg
+
+
+def jelentes(m: Megbizas, torzs: str) -> str:
+    """A hívás jelentése: a kód fejléce (azonosítók a megbízásból) + a modell törzse, az azonosítók javítva."""
+    return f"{jelentes_fejlec(m)}\n\n{azonositok_javitva(torzs.strip(), m)}\n"
 
 
 # ══ BILOKÁCIÓ ═══════════════════════════════════════════════════════════════════════════════════════════════════

@@ -13,10 +13,21 @@ Kulcs nélkül a hang a gépen marad; kulccsal a megszólalások hangja az átí
 MÉRVE (11-29): Opus 5.5, alacsony erőfeszítéssel 1,5–2,9 mp az első mondatig; a Haiku 5.5 gyorsabb (0,8–1,2 mp), de
 megismételte a köszönést, amit az utasítás tiltott; a gyors mód az első mondatig nem volt gyorsabb.
 
-Előfeltétel (a próbához a scratch-mappában van, lásd `HANGLIB`, `HANGMODELL`, `WHISPER_PYTHON` környezeti változók):
+Előfeltétel (a gépen a `~/.local/share/claus-hang/` mappában van; máshol: `HANGLIB`, `HANGMODELL`, `WHISPER_PYTHON`,
+`WHISPER_CUDA_LIB` környezeti változók):
   pip install --target <HANGLIB> piper-tts;  a hang: rhasspy/piper-voices hu/hu_HU/imre/medium (onnx + json);
-  a fül egy olyan Python, amelyben van faster-whisper (a gépen: ~/videoforge2/.venv).
+  a fül egy olyan Python, amelyben van faster-whisper (a gépen: ~/videoforge2/.venv);
+  GPU-hoz a CUDA 12 cuBLAS és cuDNN 9 könyvtára (`cuda12/cublas`, `cuda12/cudnn`: a gépen meglévő nvidia-csomagok
+  kemény linkjei, 0 bájt többlet).
 Félduplex: amíg az ügynök beszél, a mikrofon nem figyel (a hangszóró visszahallatszana) — közbevágni nem lehet.
+
+JAVÍTVA (11-30), a 11-29-i próba négy hibája:
+  (1) Az átíró nem kap szószedetet (sem az OpenAI, sem a helyi Whisper): zajra a szószedetet adta vissza.
+  (2) Az azonosítók (számlaszám) a jelentésbe a megbízásból kerülnek (`megbizas.jelentes`), nem az átiratból.
+  (3) A helyi Whisper GPU-n fut: a fül folyamata megkapja a CUDA 12-könyvtárakat (`whisper_kornyezet`). Mérve 11-30:
+      large-v3, int8_float16, 3,6 mp-es mondat 0,9 mp alatt (CPU-n a medium modell kell, az lassabb és gyengébb).
+  (4) A zajos szoba beszédvég-küszöbe (11-29: 3100): ezen a láncon marad az energia-alapú érzékelés; a kiváltója az
+      élő modell szerveroldali érzékelése (`probak/elo_hivas_realtime.py`), ott saját küszöb nincs.
 
 A KERET a kódból jön, nem a modellből: a nyitómondat (`megbizas.nyito_mondat`), a kimondható adatok és a hívás
 utasítása (`megbizas.hivas_utasitas`). A szerepjáték ügyadatai KITALÁLTAK (lásd `UGY`).
@@ -46,10 +57,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import megbizas as mb  # noqa: E402
 
 MODELL = "claude-opus-5-5"
-_SCRATCH = Path("/tmp/claude-1000/-home-tamas1/1c4ad11c-f036-4061-bb75-161f1f71edb9/scratchpad")
-HANGLIB = Path(os.environ.get("HANGLIB") or _SCRATCH / "hanglib")
-HANGMODELL = Path(os.environ.get("HANGMODELL") or _SCRATCH / "hangmodell" / "hu_HU-imre-medium.onnx")
+#: A próba tartós környezete a gépen (a 11-29-i scratch-mappa elveszne egy újraindításkor).
+HANG_MAPPA = Path(os.environ.get("CLAUS_HANG") or Path.home() / ".local" / "share" / "claus-hang")
+HANGLIB = Path(os.environ.get("HANGLIB") or HANG_MAPPA / "hanglib")
+HANGMODELL = Path(os.environ.get("HANGMODELL") or HANG_MAPPA / "hangmodell" / "hu_HU-imre-medium.onnx")
 WHISPER_PYTHON = os.environ.get("WHISPER_PYTHON") or str(Path.home() / "videoforge2" / ".venv" / "bin" / "python")
+#: A CUDA 12 könyvtárai a Whisperhez (cuBLAS 12, cuDNN 9): a videoforge2 környezetéből hiányoznak (11-29, (3)).
+CUDA12 = Path(os.environ.get("WHISPER_CUDA_LIB") or HANG_MAPPA / "cuda12")
 WHISPER_MODELL = os.environ.get("WHISPER_MODELL") or "large-v3"
 BE_HZ, KERET_MS = 16000, 30
 KI_HZ = 22050       # a Piper-hang mintavétele; betöltéskor a modellből frissül
@@ -58,8 +72,9 @@ CSEND_VEG_MS, MAX_SZOLAS_S, VARAKOZAS_S, MAX_HIVAS_S = 900, 40, 14, 480
 VEGE_JEL = "[VÉGE]"
 
 #: A SZEREPJÁTÉK ügye — kitalált adatok, hogy legyen miről beszélni.
-UGY = """A megbízó egy repülőgépmotor-alkatrészt vásárolt Önöktől: 1 darab dugattyút.
-- Számlaszám: RA-2026-1187. A vásárlás napja: 2026. október 14. A vételár: 186 000 forint.
+SZAMLASZAM = "RA-2026-1187"
+UGY = f"""A megbízó egy repülőgépmotor-alkatrészt vásárolt Önöktől: 1 darab dugattyút.
+- Számlaszám: {SZAMLASZAM}. A vásárlás napja: 2026. október 14. A vételár: 186 000 forint.
 - A hiba: a szakszerű beépítés után, körülbelül hat üzemóra múlva a dugattyú szoknyája megrepedt. A hibát a
   karbantartó szerelő állapította meg és jegyzőkönyvbe vette; fénykép is készült róla.
 - A megbízó a hibás alkatrészt megőrizte, vissza tudja küldeni.
@@ -75,7 +90,8 @@ megbízó a hibás alkatrészt és a jegyzőkönyvet."""
 def megbizas() -> mb.Megbizas:
     m = mb.Megbizas(cel="hibás repülőgépmotor-dugattyú miatti panasz intézése: díjmentes csere vagy a vételár visszatérítése",
                     fajta="ugyintezes", megbizo="Kende Tamás", kiadhato=("nev", "ugyfelszam"), lekothet=True,
-                    engedely="kommandant, 2026-11-29: »ő intézi a nevemben az ügyet« (szerepjáték, helyi próba)")
+                    engedely="kommandant, 2026-11-29: »ő intézi a nevemben az ügyet« (szerepjáték, helyi próba)",
+                    azonositok={"Számlaszám": SZAMLASZAM})
     m.ellenoriz()
     return m
 
@@ -117,10 +133,24 @@ def _kulcs_fajlbol(ut: Path, minta: str) -> str:
     return m.group(0) if m else ""
 
 
+def railway_valtozo(nev: str) -> str:
+    """Egy Railway-változó értéke a Bridge `web` szolgáltatásából (a `railway` parancssorral); "" ha nincs vagy nem megy.
+    Az érték soha nem íródik ki."""
+    try:
+        ki = subprocess.run(["railway", "variables", "--service", "web", "--kv"], capture_output=True, text=True,
+                            timeout=30, cwd=str(Path(__file__).resolve().parent.parent))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for sor in ki.stdout.splitlines() if ki.returncode == 0 else ():
+        if sor.startswith(f"{nev}="):
+            return sor.split("=", 1)[1].strip()
+    return ""
+
+
 def kulcs() -> str:
-    """Az Anthropic-kulcs: környezeti változóból, különben a Bridge kulcsa a Kommandant titoktárából."""
-    a = os.environ.get("ANTHROPIC_API_KEY") or _kulcs_fajlbol(Path.home() / "Documents" / "anthropic_bridge_api.md",
-                                                              r"sk-ant-[A-Za-z0-9_\-]{20,}")
+    """Az Anthropic-kulcs: környezeti változóból, a Railway-ből, különben a Bridge kulcsa a Kommandant titoktárából."""
+    a = (os.environ.get("ANTHROPIC_API_KEY") or railway_valtozo("ANTHROPIC_API_KEY")
+         or _kulcs_fajlbol(Path.home() / "Documents" / "anthropic_bridge_api.md", r"sk-ant-[A-Za-z0-9_\-]{20,}"))
     if not a:
         raise SystemExit("hiányzó Anthropic-kulcs (ANTHROPIC_API_KEY)")
     return a
@@ -131,10 +161,15 @@ HANG_UTASITAS = ("Beszélj magyarul, természetes, nyugodt, udvarias telefonos h
                  "Határozott, de nem rideg: felkészült ügyintéző, aki a megbízója érdekét képviseli.")
 
 
+def openai_kulcs() -> str:
+    """Az OpenAI-kulcs: környezeti változóból, a Railway-ből, különben a Kommandant titoktárából; "" ha nincs."""
+    return (os.environ.get("OPENAI_API_KEY") or railway_valtozo("OPENAI_API_KEY")
+            or _kulcs_fajlbol(Path.home() / "Documents" / "api_kulcsok.md", r"sk-(?:proj-)?[A-Za-z0-9_\-]{40,}"))
+
+
 def openai_kliens():
-    """OpenAI-kliens a felolvasáshoz, ha van érvényes kulcs (környezet, különben a Kommandant titoktára); None, ha nincs."""
-    k = os.environ.get("OPENAI_API_KEY") or _kulcs_fajlbol(Path.home() / "Documents" / "api_kulcsok.md",
-                                                           r"sk-(?:proj-)?[A-Za-z0-9_\-]{40,}")
+    """OpenAI-kliens a felolvasáshoz, ha van érvényes kulcs; None, ha nincs."""
+    k = openai_kulcs()
     if not k:
         return None
     try:
@@ -308,8 +343,19 @@ def wav(pcm: bytes, hz: int) -> io.BytesIO:
     return b
 
 
+def whisper_kornyezet(alap: dict | None = None) -> dict:
+    """A fül folyamatának környezete: a CUDA 12-könyvtárak (ha megvannak) az `LD_LIBRARY_PATH` elejére — a betöltő
+    ezt a folyamat indulásakor olvassa, ezért nem lehet a munkáson belül beállítani."""
+    env = dict(os.environ if alap is None else alap)
+    mappak = [str(CUDA12 / al) for al in ("cublas", "cudnn") if (CUDA12 / al).is_dir()]
+    if mappak:
+        env["LD_LIBRARY_PATH"] = ":".join(mappak + ([env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else []))
+    return env
+
+
 class Atiro:
-    """A fül átírója: a helyi Whisper külön folyamatban (más Python-környezet), soronkénti JSON-nal."""
+    """A fül átírója: OpenAI, ha van kulcs, különben a helyi Whisper külön folyamatban (más Python-környezet).
+    Szószedetet egyik sem kap (11-29, (1)): zajra azt adták vissza."""
 
     def __init__(self, naplo, oa=None):
         import json
@@ -319,17 +365,17 @@ class Atiro:
             self.hol = "OpenAI gpt-4o-transcribe"
             return
         self.p = subprocess.Popen([WHISPER_PYTHON, str(Path(__file__).with_name("_whisper_munkas.py")), WHISPER_MODELL],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                  bufsize=1, env=whisper_kornyezet())
         kesz = self.json.loads(self.p.stdout.readline() or "{}")
         if not kesz.get("kesz"):
             raise RuntimeError("a Whisper-munkás nem indult el")
-        self.hol = f"helyi Whisper, {kesz['hol']}"
+        self.hol = f"helyi Whisper, {kesz['hol']}" + (f" (GPU nem: {kesz['ok']})" if kesz.get("ok") else "")
 
     def __call__(self, pcm: bytes, hz: int = BE_HZ) -> str:
         if self.oa is not None:
-            return (self.oa.audio.transcriptions.create(
-                model="gpt-4o-transcribe", file=wav(pcm, hz), language="hu",
-                ).text or "").strip()
+            return (self.oa.audio.transcriptions.create(           # prompt (szószedet) szándékosan nincs: (1)
+                model="gpt-4o-transcribe", file=wav(pcm, hz), language="hu").text or "").strip()
         self.n += 1
         ut = self.mappa / f"szolas_{self.n}.wav"
         ut.write_bytes(wav(pcm, hz).read())
@@ -374,16 +420,23 @@ def valaszol(an, rendszer: str, uzenetek: list[dict], mond, naplo) -> tuple[str,
     return teljes.strip(), elso or (time.time() - kezdet)
 
 
+JELENTES_UTASITAS = (
+    "Egy telefonhívás átiratából írj rövid, tárgyszerű jelentést a megbízónak, magyarul, kijelentő módban. "
+    "Pontok: Mit vállalt a túloldal (szó szerinti idézettel az átiratból). Határidő. Ügyazonosító. "
+    "A megbízó teendője. Ami nyitva maradt. Ha valami nem hangzott el, írd: nem hangzott el. Ne találj ki semmit. "
+    "A megbízó és a megbízás azonosítói (például a számlaszám) a jelentés elején állnak, a kód teszi oda: ezeket ne "
+    "írd ki újra. A hívásban kapott új azonosítót (például panaszszám) idézetben add, és írd mellé: hallás szerint.")
+
+
 def osszefoglalo(an, atirat: list[tuple[str, str]], m: mb.Megbizas) -> str:
+    """A jelentés: Claude törzse, előtte a kód fejléce; az azonosítók a megbízásból (`megbizas.jelentes`, (2))."""
     szoveg = "\n".join(f"{ki}: {mit}" for ki, mit in atirat)
     v = an.beta.messages.create(
         model=MODELL, max_tokens=1500, output_config={"effort": "low"},
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-        system=("Egy telefonhívás átiratából írj rövid, tárgyszerű jelentést a megbízónak, magyarul, kijelentő módban. "
-                "Pontok: Mit vállalt a túloldal (szó szerinti idézettel az átiratból). Határidő. Ügyazonosító. "
-                "A megbízó teendője. Ami nyitva maradt. Ha valami nem hangzott el, írd: nem hangzott el. Ne találj ki semmit."),
+        system=JELENTES_UTASITAS,
         messages=[{"role": "user", "content": f"Megbízás: {m.cel}\n\nÁtirat:\n{szoveg}"}])
-    return "".join(b.text for b in v.content if b.type == "text").strip()
+    return mb.jelentes(m, "".join(b.text for b in v.content if b.type == "text"))
 
 
 # ══ a hívás ═════════════════════════════════════════════════════════════════════════════════════════════════════

@@ -60,6 +60,16 @@ Az ítélete: „nagyon lassú … egyébként ügyes.”
   (`libcublas.so.12` hiányzik a videoforge2 környezetből), CPU-n lassú; (4) zajos szobában a beszédvég-érzékelés
   küszöbe 3100 volt — az élő modell szerveroldali érzékelése ezt kiváltja.
 
+### 11-30: a négy hiba javítva, az (a) út próbája kész — a mérés a Kommandanttal fut
+
+- (1) szószedet egyik átírónál sincs; a helyi Whisper a zajt beszédszűrővel dobja el (zajra üres, mérve).
+  (2) `Megbizas.azonositok` + `megbizas.jelentes`: a jelentés azonosítója a megbízásból jön, a torzult alakot a kód
+  javítja. (3) a helyi Whisper GPU-n fut (CUDA 12-könyvtárak `~/.local/share/claus-hang/cuda12`-ből): large-v3,
+  átlag 0,86 mp mondatonként, 24 kHz-en és 8 kHz-en is. (4) az (a) úton saját küszöb nincs, a szerver érzékel.
+- `probak/elo_hivas_realtime.py`: `gpt-realtime-2.1`, mikrofon (`--telefon`: 8 kHz G.711), automatikus mérés
+  szintetikus mondatokkal (`--fajl`, mindkét sáv), hamis szerver (`--szaraz`); fordulónként késés, közbevágás, ár;
+  a végén összevetés a (b) lánccal. OpenAI-kulcs a környezetben és a Railway-en nincs: az élő mérés a Kommandanttal.
+
 ## Feladatok (a mérés igenje után)
 
 1. **`hivo.py`**: a `Bilokacio.hiv` megvalósítása a toolkit hívásvezérlésével és a kiválasztott beszédúttal.
