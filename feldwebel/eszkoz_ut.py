@@ -84,6 +84,17 @@ vitához → hozzaszol, a szavai szó szerint. Ha jóváhagy ÉS utasít („jó
 meg…”) → parancs, szó szerint: abból lesz a feladatlista, és AZONNAL fut. Kétség esetén hozzaszol. „Folytassátok” → \
 tovabb; „állítsd le” → leallit."""
 
+#: FELADAT-FŐKÖNYV (11-30, 08/B, feladat_fokonyv.py): az önálló, több lépéses munka — a `feladat_ugynokok` kategóriában
+#: (a betöltő leírása nem nőhet: „feladat, ügynök, …”; az útmutató csak betöltéskor jön).
+U_FELADAT = """
+FELADAT-FŐKÖNYV (`feladat`): önálló, több lépéses munka, ami a beszélgetésen kívül fut (dolgozik / rád vár / kész / \
+leállítva), és ide jelentkezik: kérdez, költésnél bejelentkezik, eredményt ad. INDÍTSD (indit: cim, cel, feltetel = mikor \
+kész, terv), ha a kérés több forrásból kutatás, összevetés vagy jelentés, külső eseményre kell várni (oldal változik, fájl \
+érkezik, időpont), vagy a Kommandant követést kér — módot ne kérdezz, döntsd el te. Rövid kérés, egy-két eszköz: itt \
+marad. Futó feladat kiegészítése, javítása → valasz (id: a Kommandant mostani üzenete megy át, szó szerint); „hogy áll \
+a …?” → allapot; „állítsd le” → leallit (mind=true: mindet); „jelentkezz be 10 dollárnál” → kuszob. Ismétlődő figyelés \
+ütemezve: az `ugynok` (feladat-ügynök), nem ez."""
+
 U_RECEPT = """RECIPE-K (workflow template-ek) — FONTOS:
 - A Bridge-en vannak előre definiált workflow-k ("recipe-k"). Egy recipe = egy előre megírt prompt, amit EGY agent hajt végre.
 - MINDIG az execute_recipe tool-t használd recipe futtatásra! SOHA NE használj ai_task-ot recipe-hez!
@@ -288,15 +299,20 @@ KATEGORIAK: dict[str, dict] = {
         # a leírás hossza NEM NŐHET (a betöltő leírása minden kör stabil előtagjában ott van — a karcsúsítás plafonja);
         # 11-29: a bizalmi szabály (bizalom.py — mikor kérdezzen a Bridge, mit tehet magától) is itt: önállóság-ügy,
         # mint az ügynököké; külön kategória a stabil előtagot, a levelezésben pedig minden levél-kört drágítana
-        "leiras": "feladat-ügynökök, Pyramid-vita, bizalmi szabály",
-        "eszkozok": ("ugynok", "vita", "bizalmi_szabaly"),
+        "leiras": "feladat, ügynök, Pyramid-vita, bizalmi szabály",
+        "eszkozok": ("ugynok", "vita", "bizalmi_szabaly", "feladat"),
         "minta": r"ugynok|figyelo\b|figyeld|szolj,?\s+ha|"
+                 # 11-30 (08/B): a feladat-főkönyv — kifejezett jel (#F12), a több lépéses munka kimondott formái
+                 r"#\s?f-?\d|feladat(ot|ok|okat|om|aim)?\s+(allitsd|all\b|hol\s+tart|allapota)|"
+                 r"allitsd\s+le\s+(a|az\s+osszes)\s+feladat|osszes\s+feladat|hogy\s+all\s+a\s+feladat|"
+                 r"jarj\s+utana|kutasd\s+ki|gyujtsd\s+ossze|hasonlitsd\s+ossze|vesd\s+ossze|kovesd\s+nyomon|"
+                 r"intezd\s+el|bejelentkez|"
                  r"vitas|megvitat|vitaz|\bvita(?!min)|\bparancs|folytassatok|allaspont|ordogugyved|pyramid|"
                  # a bizalmi szabály kimondott formái (a puszta „bizalmi” / „szabály” szó nem: „bizalmi index”)
                  r"kerdes\s+nelkul|mindig\s+kerdez|kerdezz\s+(meg\s+)?mindig|ne\s+kerdezz|bizalmi\s+szabaly|"
                  r"milyen\s+szabalya|szabalyt\s+(rogzits|vegy\s+fel|hozz\s+letre|torold|vond\s+vissza)|"
                  r"allando\s+utasitas|vond\s+vissza\s+a\s+\S+\s+szabaly",
-        "utmutato": U_UGYNOK + U_VITA + "\n\n" + U_BIZALOM,
+        "utmutato": U_UGYNOK + U_VITA + "\n\n" + U_BIZALOM + U_FELADAT,
     },
     "receptek": {
         "leiras": "recipe: lista, futtatás, létrehozás, ütemezés (brief, hírszemle)",

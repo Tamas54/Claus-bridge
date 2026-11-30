@@ -26,7 +26,8 @@ A MENET (`kor`; a cron percenként hívja a `cron_lepes`-t, egyszerre egy kör f
    elutasít minden mást (két öv). Ami cselekvést kíván (levél küldése, naptárbejegyzés), az az ügy `teendo`-ja: a kód a
    bizalmi kapuval ítélteti meg (háttérkör, a kiváltó levél FEJLÉCÉVEL — az állandó utasítások ezt nézik). Élesített
    kapuval (`BIZALOM_MOD=el`) javaslat lesz a munkapadon (`bizalom.javaslat`), árnyékban csak az ítélet kerül az ügyre.
-   Magától SEMMI nem fut le: a végrehajtás a feladat-főkönyv (08/B) dolga lesz (`FELADAT_INDITO`).
+   Magától SEMMI nem fut le: a `fut` ítéletű teendőt a feladat-főkönyv (08/B, `feladat_fokonyv.elokeszites_indito`,
+   a `FELADAT_INDITO`) viszi tovább — egy kifelé ható lépés a kapun, csak `FELADAT_KIFELE` mellett magától.
 5. ÜGY (Postgres `elokeszites_ugy` a `pgtar`-on; teszt alatt és DSN nélkül memória): ügyenként egy rekord, stabil
    kulccsal a forrásrekordból (`level:<szál>`, `naptar:<esemény>`, `adat:<dok>`, `feladat:<id>`): a kész tervezet, a
    bizonyíték hivatkozásai, határidő, állapot (nyitott / halasztva / lezarva / elvetve). Ugyanaz a jel nem nyit második
@@ -1876,7 +1877,9 @@ def ugy_kifele(u: Ugy, most: datetime | None = None) -> dict:
                   "miert": t.get("miert") or "", "cimzett": ", ".join(bizalom.cimzettek(str(t.get("muvelet") or ""),
                                                                                        t.get("args") or {})[:3]),
                   "dontes": it.get("dontes"), "indok": it.get("indok") or "", "arnyek": bool(it.get("arnyek")),
-                  "draft_id": t.get("draft_id"), "hiba": t.get("hiba") or ""}
+                  "draft_id": t.get("draft_id"), "hiba": t.get("hiba") or "",
+                  # 11-30 (08/B): a `fut` ítéletű teendő a feladat-főkönyvben (a kártya oda visz)
+                  "feladat": t.get("feladat") if isinstance(t.get("feladat"), dict) and t["feladat"].get("id") else None}
     return {"id": u.id, "kulcs": u.kulcs, "cim": u.cim, "megallapitas": u.megallapitas, "tervezet": u.tervezet,
             "forras": u.forras, "forras_nev": FORRAS_NEV.get(u.forras, u.forras), "fajta": u.fajta,
             "fajta_nev": FAJTA_NEV.get(u.fajta, u.fajta), "allapot": u.allapot,

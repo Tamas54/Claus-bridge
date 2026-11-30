@@ -880,3 +880,53 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
   .faber-futas { grid-template-columns: 40px auto 1fr; }
   .faber-sor small { display: none; }
 }
+
+/* ── FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B). Színt csak tokenből: ami a Kommandantra vár (a feladat kérdése,
+   a bejelentkezés költésnél, a jóváhagyásra váró kifelé ható lépés), bíbor (--needs); az elsődleges gomb — „Válasz” —
+   arany (.gomb-fo, --accent); ami dolgozik, a „dolgozik” színe (--working); a kész a „kész” színe (--done). ── */
+.fk-blokk .szakasz-cim { gap: 6px; }
+.szamlalo.fut { background: var(--working-soft); color: var(--working); }
+.fk-sor.rad_var { box-shadow: inset 3px 0 0 var(--needs); }
+.fk-sor.rad_var .jel { color: var(--needs); font-weight: 700; }
+.fk-sor.dolgozik .jel { color: var(--working); }
+.fk-sor.kesz .jel { color: var(--done); }
+.fk-sor.leallitva .cim, .fk-sor.kesz .cim { color: var(--ink-2); }
+.fk-sor .megnyit { display: block; font-size: 11px; color: var(--link); margin-top: 2px; }
+.fk-csoport { display: grid; gap: 4px; margin-bottom: 6px; }
+.fk-kartya { display: grid; gap: 8px; background: var(--card); border-radius: var(--radius-sm); box-shadow: var(--shadow);
+  padding: 10px 12px; font-size: 13px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.fk-kartya.var { box-shadow: inset 3px 0 0 var(--needs), var(--shadow); }
+.fk-kerdes { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--card-2); border-left: 3px solid var(--hair); }
+.fk-kerdes.var { background: var(--needs-soft); border-left-color: var(--needs); }
+.fk-kerdes.var b { color: var(--needs); }
+.fk-kerdes span { white-space: pre-wrap; }
+.fk-cel { color: var(--ink); }
+.fk-feltetel { color: var(--ink-2); }
+.fk-terv { margin: 0; padding-left: 20px; color: var(--ink-2); }
+.fk-terv li.kesz { color: var(--done); }
+.fk-terv li.kesz::marker { color: var(--done); }
+.fk-kifele { display: grid; gap: 4px; }
+.fk-kifele-sor { padding: 6px 8px; border-radius: var(--radius-sm); background: var(--card-2); }
+.fk-kifele-sor.javaslat, .fk-kifele-sor.bizonytalan { background: var(--needs-soft); }
+.fk-kifele-sor.javaslat b, .fk-kifele-sor.bizonytalan b { color: var(--needs); }
+.fk-kifele-sor.kesz b { color: var(--done); }
+.fk-kifele-sor.hiba b, .fk-kifele-sor.elutasitva b { color: var(--problem); }
+.fk-kifele-sor small { display: block; color: var(--ink-3); }
+.fk-eredmeny { white-space: pre-wrap; background: var(--bg-2); color: var(--ink); border-radius: var(--radius-sm);
+  padding: 10px 12px; font-size: 13px; line-height: 1.55; max-height: 420px; overflow: auto; }
+.fk-eredmeny .cim { font-weight: 650; }
+.fk-lepesek > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
+.fk-lepesek ul { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.fk-lepesek li.kerdes, .fk-lepesek li.koltes { color: var(--needs); }
+.fk-lepesek li.hiba { color: var(--problem); }
+.fk-lepesek small { color: var(--ink-3); }
+.fk-koltes { font-size: 12px; }
+.fk-urlap { display: grid; gap: 6px; }
+.fk-valasz { width: 100%; min-height: 52px; resize: vertical; padding: 8px 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--hair); background: var(--bg-2); color: var(--ink); font: inherit; font-size: 13px; }
+.fk-valasz:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent-line); }
+.fk-urlap .kartya-gombok { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.fk-lezart > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; padding: 4px 2px; }
+.fk-tar { font-size: 11.5px; margin-top: 6px; }
+.sor.fk-uzenet .buborek { box-shadow: inset 3px 0 0 var(--hair); padding-left: 10px; }
+.fk-uzenet-valasz { margin: 4px 0 0; max-width: 520px; }

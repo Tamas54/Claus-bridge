@@ -59,6 +59,12 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      mérés. Gombok: „Megnyitom” (arany), „Halaszd”, „Nem kell”, „Kevesebb ilyet”, „Kész”. A döntésre váró (nyitott,
      még meg nem nyitott) ügy bíbor számláló. Az értesítés linkje ide visz (`/app/?nezet=elokeszites&ugy=<id>`).
 
+  13. FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B, feladat_fokonyv.py): a munkapad „Feladatok” blokkja a főkönyvből
+     olvas (a Postgres `feladat` tábla): állapot (dolgozik / rád vár — bíbor / kész / leállítva), a lépések, a
+     teljesülési feltétel, a kérdés, az eredmény; „Válasz” (arany) és „Leállít”. A feladat üzenetei (`feladat:<id>`
+     küldő) a beszélgetés ablakában, ahonnan a feladat indult, a saját „Válasz” gombjukkal. A feladat linkje:
+     `/app/?nezet=feladatok&feladat=<id>`.
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -587,6 +593,14 @@ def _osztalyoz(r, relay: dict) -> list[tuple[str, dict]]:
         if emlitett:
             return [(u, {**tetel, "szoveg": _SZOVEG_EMLITES.sub("", msg).strip() or msg}) for u in emlitett]
         return [("feldwebel", {**tetel, "szoveg": msg})]
+    if rc == "kommandant" and s.startswith("feladat:"):
+        # a feladat-főkönyv üzenete (kérdés, bejelentkezés, eredmény, nyugta) abban az ablakban, ahonnan indult (11-30)
+        m = re.search(r"ablak=(\w+)", subj)
+        ablak = m.group(1) if m and m.group(1) in UGYNOKOK else "feldwebel"
+        fid = s.split(":", 1)[1]
+        return [(ablak, {**alap, "ki": "feladat", "tipus": "uzenet", "szoveg": msg,
+                         "feladat": int(fid) if fid.isdigit() else None,
+                         "feladat_fajta": (re.search(r"· (\w+) ·", subj) or [None, None])[1]})]
     if rc == "kommandant" and s.startswith("feldwebel-"):
         modell, eszk = _subject_nyom(subj)
         return [("feldwebel", {**alap, "ki": "feldwebel", "tipus": "uzenet", "szoveg": msg, "modell": modell,
@@ -1458,6 +1472,8 @@ async def api_allapot(request: Request):
         "szolgaltatasok": await _gyorstar("mcp_jelzes", _mcp_jelzes_fv, {"db": 0, "hibas": 0}),
         # 11-29 (Opus-prompt 08/A): a döntésre váró előkészített ügyek (bíbor számláló a bal sávban)
         "elokeszites": await _gyorstar("elokeszites_jelzes", _elokeszites_jelzes_fv, {"var": 0, "nyitott": 0}),
+        # 11-30 (Opus-prompt 08/B): a feladat-főkönyv — a munkapad „Feladatok” blokkja (rád vár: bíbor)
+        "fokonyv": await _gyorstar("fokonyv", _fokonyv_fv, {"feladatok": [], "var": 0, "dolgozik": 0}),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
         "utolso_id": utolso_id,
     })
@@ -1916,6 +1932,50 @@ async def api_elokeszites_dont(request: Request):
     return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
 
 
+# ── FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B, feladat_fokonyv.py) ────────────────────────────────────────
+# A munkapad „Feladatok” blokkja ebből olvas; a „Válasz” a feladathoz megy (mint a Telegram-válasz), a „Leállít” egy
+# feladatot (vagy mindet) állít le — a már elindult kifelé ható lépés befejeződhet, új nem indul.
+
+def _fokonyv_fv():
+    import feladat_fokonyv
+    return feladat_fokonyv.kabin_lista()
+
+
+@_vedett
+async def api_fokonyv(request: Request):
+    import feladat_fokonyv
+    return JSONResponse(await asyncio.to_thread(feladat_fokonyv.kabin_lista))
+
+
+@_vedett
+async def api_fokonyv_valasz(request: Request):
+    """{id, szoveg} → a Kommandant üzenete a feladatnak."""
+    import feladat_fokonyv
+    b = await _torzs(request)
+    fid = feladat_fokonyv._fid(b.get("id"))
+    if fid is None:
+        return JSONResponse({"error": "melyik feladat?"}, status_code=400)
+    out = await feladat_fokonyv.kabin_valasz(fid, str(b.get("szoveg") or ""))
+    _GYORS.pop("fokonyv", None)
+    return JSONResponse(out, status_code=400 if out.get("error") else 200)
+
+
+@_vedett
+async def api_fokonyv_leallit(request: Request):
+    """{id} vagy {mind: true} → leállítás."""
+    import feladat_fokonyv
+    b = await _torzs(request)
+    if b.get("mind"):
+        out = await feladat_fokonyv.leallit(mind=True, ki="kommandant", ok="kabin")
+    else:
+        fid = feladat_fokonyv._fid(b.get("id"))
+        if fid is None:
+            return JSONResponse({"error": "melyik feladat?"}, status_code=400)
+        out = await feladat_fokonyv.leallit(fid, ki="kommandant", ok="kabin")
+    _GYORS.pop("fokonyv", None)
+    return JSONResponse(out, status_code=400 if out.get("error") else 200)
+
+
 # ── A GÉP (2026-11-29, Opus-prompt 07/B, homokozo_bekotes.py) ─────────────────────────────────────────────────
 # A Bridge saját homokozójának parancsnaplója feladatonként (kör szerint): parancs, kilépési kód, kimenet, be/ki fájl.
 # A kimeneti fájl a meglévő /api/uploads/<id>/download úton jön le (belépve).
@@ -2053,6 +2113,9 @@ async def api_adat_visszahivas(request: Request):
 
 
 API_UTAK = [
+    ("/api/ui/fokonyv", ["GET"], api_fokonyv),
+    ("/api/ui/fokonyv/valasz", ["POST"], api_fokonyv_valasz),
+    ("/api/ui/fokonyv/leallit", ["POST"], api_fokonyv_leallit),
     ("/api/ui/elokeszites", ["GET"], api_elokeszites),
     ("/api/ui/elokeszites/dont", ["POST"], api_elokeszites_dont),
     ("/api/ui/mcp", ["GET"], api_mcp),

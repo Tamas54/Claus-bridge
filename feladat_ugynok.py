@@ -1191,7 +1191,7 @@ async def eszkoz_definiciok(forras, *, sf: bool = False, ugynok: dict | None = N
     return [t for t in defs if engedett(t["function"]["name"], {"eszkoz": "x"}, sf=sf) is None]
 
 
-def naptar_javaslat(get_db, rid: int, nev: str, args: dict) -> dict:
+def naptar_javaslat(get_db, rid: int, nev: str, args: dict, *, azon: str = "") -> dict:
     """A modell `calendar_create`-je → függő javaslat az `action_drafts`-ba (`source_message_id = ugynok:<id>`, így a
     Feldwebel egyszavas „igen”-je nem hagyhatja jóvá véletlenül — csak a kabin gombja vagy az action_draft_decide)."""
     from feldwebel import jovahagyas
@@ -1201,13 +1201,14 @@ def naptar_javaslat(get_db, rid: int, nev: str, args: dict) -> dict:
     adat = {"summary": summary[:200], "start": start, "end": str(args.get("end_time") or args.get("end") or ""),
             "description": str(args.get("description") or "")[:2000],
             "reminder_minutes": jovahagyas.emlekezteto_percek(args.get("reminder_minutes"))}
-    payload = {**adat, "details": adat["description"], "forras": f"ügynök: {nev}", "ugynok": azonosito(rid)}
+    forras_id = azon or azonosito(rid)     # 11-30 (08/B): a főkönyv feladata a SAJÁT azonosítójával (feladat:<id>)
+    payload = {**adat, "details": adat["description"], "forras": f"ügynök: {nev}", "ugynok": forras_id}
     conn = get_db()
     try:
         cur = conn.execute(
             "INSERT INTO action_drafts (source_message_id, kind, title, due_at, payload_json, status, created_at, "
             "decided_at) VALUES (?, 'calendar', ?, ?, ?, 'pending', ?, '')",
-            (azonosito(rid), adat["summary"], start, json.dumps(payload, ensure_ascii=False), _iso()))
+            (forras_id, adat["summary"], start, json.dumps(payload, ensure_ascii=False), _iso()))
         conn.commit()
         did = int(cur.lastrowid)
     finally:
@@ -1216,12 +1217,12 @@ def naptar_javaslat(get_db, rid: int, nev: str, args: dict) -> dict:
             "teendo": "MÉG NINCS a naptárban: a Kommandant a kabin munkapadján hagyja jóvá. Írd az eredménybe."}
 
 
-def tweet_javaslat(get_db, rid: int, nev: str, args: dict) -> dict:
+def tweet_javaslat(get_db, rid: int, nev: str, args: dict, *, azon: str = "") -> dict:
     """A modell `tweet_tervezet`-je → függő tweet-TERVEZET az `action_drafts`-ba (`source_message_id = ugynok:<id>`).
     Nem posztol: a Kommandant a kabin munkapadján hagyja jóvá (twitter_poszt.py)."""
     import twitter_poszt
     r = twitter_poszt.tervezet(get_db, str(args.get("szoveg") or args.get("text") or ""), str(args.get("link") or ""),
-                               forras=f"ügynök: {nev}", source_message_id=azonosito(rid))
+                               forras=f"ügynök: {nev}", source_message_id=azon or azonosito(rid))
     if "error" not in r:
         r["teendo"] = ("MÉG NEM ment ki: a Kommandant a kabin munkapadján hagyja jóvá (a teljes szöveget látja). "
                        "Írd az eredménybe, hogy tervezet készült.")
@@ -1628,6 +1629,10 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
     import futar_kliens
     import llm_kapu
     rid, nev, sajat_sf = u["rid"], u["nev"], sf_modell(u["modell"])
+    # 11-30 (08/B): a feladat-főkönyv lépése is ezt a végrehajtót használja, a SAJÁT azonosítójával (`feladat:<id>`) és
+    # célelőtagjával (`feladat/<id>`) — a javaslat, a tervezet, a vita és a bizalmi kör ahhoz köt, nem egy ügynökhöz
+    sajat_azon = u.get("azon") or azonosito(rid)
+    cel_alap = u.get("cel_alap") or f"ugynok/{rid}"
     t = nyom.termes
     ns_v = ns.vegrehajto(forras, t)
     vp = {p["id"]: p["nev"] for p in u.get("vitapartnerek") or []}
@@ -1638,7 +1643,7 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
 
     async def _megvitat(args: dict) -> str:
         pid, kerdes = str(args.get("partner") or ""), str(args.get("kerdes") or "").strip()[:VITA_KERDES_MAX]
-        if pid == azonosito(rid):
+        if pid == sajat_azon:
             return ns._hiba("önmagadat nem kérdezheted — válassz másik partnert (pl. az Opust)")
         if pid not in vp:
             return ns._hiba(f"nincs jogod vitatni vele: „{pid}” (a Kommandant ezt engedte: "
@@ -1652,7 +1657,7 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
             # 11-24: a legerősebb második vélemény — Claude, ezért tudásbázis-tartalmú futásból is mehet
             payload = {"messages": [{"role": "system", "content": OPUS_VITA}, {"role": "user", "content": kerdes}],
                        "max_tokens": VITA_KIMENET_TOK}
-            data = await szamla.hiv(chat_modellel("opus", chat=chat), payload, f"ugynok/{rid}/opus-vita",
+            data = await szamla.hiv(chat_modellel("opus", chat=chat), payload, f"{cel_alap}/opus-vita",
                                     ar=modell_ar("opus"))
             valasz, modell = llm_kapu.valasz_szoveg(data), str(data.get("model") or "")
         elif pid in SF_PARTNEREK:
@@ -1738,7 +1743,7 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
         trid = rid_azonositobol(cid)
         if trid == rid:
             return ns._hiba("önmagadat nem utasíthatod")
-        sajat = azonosito(rid)
+        sajat = sajat_azon
         if cid in lanc or cid == sajat:
             return ns._hiba(f"LÁNCOLÁS-ŐR: körbe nem utasíthatsz (lánc: {' → '.join(lanc + (sajat,))} → {cid})")
         if len(lanc) + 1 >= MAX_LANC:
@@ -1799,20 +1804,20 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
     def _bizalmi_kor():
         """A futás a bizalmi kapunak HÁTTÉRKÖR (nincs kérdezés menet közben); a Kommandant beállítása — az `utasithat`
         lista — előre engedi a megnevezett utasítást (önállóságot csak a megbízó kimondott beállítása ad)."""
-        return bizalom.hatter_kor(azonosito(rid), engedelyek=[
-            {"eszkoz": "utasit", "cel": cid, "forras": f"beallitas:{azonosito(rid)}",
+        return bizalom.hatter_kor(sajat_azon, engedelyek=[
+            {"eszkoz": "utasit", "cel": cid, "forras": f"beallitas:{sajat_azon}",
              "szoveg": f"a Kommandant beállítása: „{nev}” utasíthatja: {cnev}"} for cid, cnev in ut.items()])
 
     async def _sajat(eszkoz: str, args: dict, modell: str) -> str:
         """A futás saját eszközei (javaslat, tervezet, vita, utasítás, a Feldwebel olvasó eszközei) — a kapu MÖGÖTT."""
         try:
             if eszkoz == "calendar_create":
-                r = naptar_javaslat(get_db, rid, nev, args)
+                r = naptar_javaslat(get_db, rid, nev, args, azon=sajat_azon)
                 if "error" not in r:
                     nyom.javaslatok.append({"draft_id": r["draft_id"], "javaslat": r["javaslat"]})
                 e = json.dumps(r, ensure_ascii=False)
             elif eszkoz == "tweet_tervezet":
-                r = tweet_javaslat(get_db, rid, nev, args)
+                r = tweet_javaslat(get_db, rid, nev, args, azon=sajat_azon)
                 if "error" not in r:
                     nyom.javaslatok.append({"draft_id": r["draft_id"], "javaslat": r["szoveg"], "fajta": "tweet",
                                             "karakter": r["karakter"]})
@@ -2196,6 +2201,11 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
     keret = round(min(u["keret_usd"], maradt_havi), 4)
     alap_ar = modell_ar(mk, sf_modellek)
     szamla = UgynokSzamla(keret=keret, ar=alap_ar)
+    # FELADAT-FŐKÖNYV (11-30, 08/B): a futás egy sora a főkönyvben (az ütemezés marad a receptben); sosem dob
+    import feladat_fokonyv
+    fokonyv_kulcs = f"ugynok:{rid}:{int(time.time() * 1000)}"
+    await asyncio.to_thread(feladat_fokonyv.ugynok_futas, rid, nev, fokonyv_kulcs, allapot="dolgozik",
+                            feladat=u["feladat"], trigger=str(trigger or ""), modell=modell_azonosito(mk, sf_modellek))
     # NYOM (11-29, nyom.py): egy futás = egy kör (`ugynok:<id>`). A kapu hívásai, a `hopsz.Kor` eszközei (egyszer: a
     # Nachtschicht-végrehajtó itt nem jelent külön) és a hurok körplafonja ebbe jelentenek. Csak Claude: Claude-modellű
     # ügynök (levelet, naptárt, tudásbázist láthat), védett bemenet vagy érintett ügynök; a végén a futás
@@ -2356,6 +2366,10 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
             conn.close()
         logger.info("feladat-ügynök #%d %s: %s, %s, $%.4f / $%.2f, %d hívás, jelzés=%s", rid, nev, allapot, modell or kert,
                     szamla.usd, keret, szamla.hivasok, e["jelzes"])
+        await asyncio.to_thread(feladat_fokonyv.ugynok_futas, rid, nev, fokonyv_kulcs,
+                                allapot="leallitva" if allapot == "megszakitva" else "kesz", feladat=u["feladat"],
+                                eredmeny=osszegzes if allapot == "kesz" else "", koltes_usd=szamla.usd,
+                                modell=modell or kert, hiba=hiba)
         if allapot == "megszakitva":
             raise asyncio.CancelledError()
         # HOPSZ: ha a futásban képesség-hiány volt (eszköz-kivétel, túl széles tiltás, „nincs eszközöm”), EGY kérelem a
