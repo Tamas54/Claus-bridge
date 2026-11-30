@@ -593,15 +593,18 @@ def test_agora_kozlemeny_szovege_destatis():
                       forras_url="https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/11/PD26_417_611.html")
     t = kf.agora_szovegek(s, e)
     assert t["hu"]["cim"] == "Destatis infláció (előzetes), 2026. november: 2,6%"      # zászló nélkül: az OG-kártya
-    assert "Destatis: Destatis infláció (előzetes), 2026. november: 2,6% (előző, 2026. október: 2,8%)." in t["hu"]["torzs"]
+    assert t["hu"]["torzs"].startswith("A Destatis 14:00-kor (CET) közölte, mi 14:00:08-kor láttuk (+8 mp). "
+                                       "Előző (2026. október): 2,8%.")      # nem ismétli a címet (OG-kivonat)
     assert "A mi előrejelzésünk (HICP): 2,8%, 80%-os sáv 2,6–3,1." in t["hu"]["torzs"]
     assert "a kettő nem ugyanaz, ezért eltérést nem számolunk" in t["hu"]["torzs"]
-    assert "Megjelent 14:00 (CET), mi 14:00:08-kor láttuk (+8 mp)." in t["hu"]["torzs"]
     assert t["hu"]["torzs"].endswith("Forrás: Destatis — https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/11/"
                                      "PD26_417_611.html")
     assert t["en"]["cim"] == "Germany flash CPI, Nov 2026: 2.6%"
     assert "Our forecast (HICP): 2.8%, 80% band 2.6–3.1." in t["en"]["torzs"]
-    assert "Released 14:00 CET, seen by us at 14:00:08 (+8 s)." in t["en"]["torzs"]
+    assert t["en"]["torzs"].startswith("Destatis released it at 14:00 CET; we saw it at 14:00:08 (+8 s). "
+                                       "Previous (Oct 2026): 2.8%.")
+    assert "The published figure is national CPI (Destatis VPI), our forecast is for HICP" in t["en"]["torzs"]
+    assert "nemzeti" not in t["en"]["torzs"]                              # 11-30: magyar mértéknév az angolban
     assert "LLM nélkül" in t["hu"]["jegyzet"] and "no LLM" in t["en"]["jegyzet"]
 
 

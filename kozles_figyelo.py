@@ -1014,11 +1014,12 @@ def x_szovegek(s: dict, e: dict) -> dict[str, str]:
         hu += f" Várakozás: {ertek_hu(s, e['konszenzus'])}."
     if f:
         mert = "" if o["osszevetheto"] else f" ({f.get('mertek')})"
+        mert_en = "" if o["osszevetheto"] else f" ({mertek_en(f.get('mertek'))})"
         sav_en = (f", 80% band {szam_en(f['also'], t)}–{szam_en(f['felso'], t)}"
                   if f.get("also") is not None and f.get("felso") is not None else "")
         sav_hu = (f", 80%-os sáv {szam_hu(f['also'], t)}–{szam_hu(f['felso'], t)}"
                   if f.get("also") is not None and f.get("felso") is not None else "")
-        en += f" Our forecast{mert}: {ertek_en(s, f['pont'])}{sav_en}."
+        en += f" Our forecast{mert_en}: {ertek_en(s, f['pont'])}{sav_en}."
         hu += f" A mi előrejelzésünk{mert}: {ertek_hu(s, f['pont'])}{sav_hu}."
     return {"en": f"{en} Source: {forras}", "hu": f"{hu} Forrás: {forras}"}
 
@@ -1035,6 +1036,28 @@ AGORA_SZERZO = "kozles"                  # az `agora_activity` naplóban
 AGORA_CIMKE = "Echolot Release Watch"
 AGORA_KULCS_ENV = "AGORA_OP_KEY_KOZLES"
 AGORA_ORIGIN = "https://echolotnews.com"
+
+
+#: A mértékek angol neve (a konfig magyarul nevezi meg őket) — az angol közleménybe és tweetbe (11-30: az első angol
+#: közleményben „nemzeti CPI (Destatis VPI)” állt).
+MERTEK_EN = {
+    "nemzeti CPI (Destatis VPI)": "national CPI (Destatis VPI)",
+    "nemzeti CPI (KSH)": "national CPI (KSH)",
+    "Fed funds célsáv felső széle": "upper bound of the Fed funds target range",
+    "GDP-változás (a Makronóm forrása szerint)": "GDP change (per Makronóm's source)",
+    "ipari termelés volumene y/y, nyers (KSH)": "industrial production volume y/y, unadjusted (KSH)",
+    "jegybanki alapkamat": "central bank base rate",
+    "kiskereskedelmi forgalom volumene y/y, naptárhatással kiigazított (KSH)":
+        "retail sales volume y/y, calendar-adjusted (KSH)",
+    "munkanélküliségi ráta (Eurostat, szezonálisan kiigazított)": "unemployment rate (Eurostat, seasonally adjusted)",
+    "munkanélküliségi ráta (KSH, 15–74 év)": "unemployment rate (KSH, age 15–74)",
+    "nem mezőgazdasági foglalkoztatás havi változása (ezer fő, BLS CES, szezonálisan kiigazított)":
+        "nonfarm payrolls, monthly change (thousands, BLS CES, seasonally adjusted)",
+}
+
+
+def mertek_en(m: str | None) -> str:
+    return MERTEK_EN.get(m or "", m or "—")
 
 
 def agora_link(url: str, nyelv: str) -> str:
@@ -1059,21 +1082,25 @@ def agora_szovegek(s: dict, e: dict) -> dict[str, dict]:
     if kamat:
         # a cím zászló nélkül: az Agora OG-kártyájának betűkészlete nem rajzolja ki (üres négyzet lenne)
         cim_hu, cim_en = f"{s['nev_hu']}: {ertek_hu(s, x)}", f"{s['nev_en']}: {ertek_en(s, x)}"
-        nyito_hu = f"{forras}: {s['nev_hu']} {ertek_hu(s, x)}"
-        nyito_en = f"{forras}: {s['nev_en']} {ertek_en(s, x)}"
     else:
         kiad_hu = f" ({e['kiadas']})" if e.get("kiadas") else ""
         cim_hu = f"{s['nev_hu']}, {idoszak_hu(e['idoszak'], True)}{kiad_hu}: {ertek_hu(s, x)}"
         cim_en = f"{s['nev_en']}, {idoszak_en(e['idoszak'])}: {ertek_en(s, x)}"
-        nyito_hu = f"{forras}: {s['nev_hu']}, {idoszak_hu(e['idoszak'], True)}{kiad_hu}: {ertek_hu(s, x)}"
-        nyito_en = f"{forras}: {s['nev_en']}, {idoszak_en(e['idoszak'])}: {ertek_en(s, x)}"
+    # a törzs NEM ismétli a címet (az OG-kártya kivonata a törzs eleje — 11-30: a cím kétszer állt rajta): az első
+    # bekezdés a közlés ideje, a mi észlelésünk és az előző érték
+    nevelo = "Az" if forras in ("Eurostat", "MNB", "EKB", "ECB") or forras[:1] in "AEIOUÁÉÍÓÖŐÚÜŰ" else "A"
+    nyito_hu = f"{nevelo} {forras} {hiv:%H:%M}-kor ({hiv:%Z}) közölte" + (
+        f", mi {esz:%H:%M:%S}-kor láttuk ({keses_szoveg(e.get('keses_mp'))})" if esz else "")
+    nyito_en = f"{forras} released it at {hiv:%H:%M} {hiv:%Z}" + (
+        f"; we saw it at {esz:%H:%M:%S} ({keses_szoveg(e.get('keses_mp'))})".replace(" mp)", " s)").replace(" p ", " min ")
+        if esz else "")
     if _szam(el.get("ertek")) is not None and el.get("idoszak") and el.get("idoszak") != e.get("idoszak"):
-        nyito_hu += f" (előző, {idoszak_hu(el['idoszak'], True)}: {ertek_hu(s, el['ertek'])})"
-        nyito_en += f" (previous, {idoszak_en(el['idoszak'])}: {ertek_en(s, el['ertek'])})"
+        nyito_hu += f". Előző ({idoszak_hu(el['idoszak'], True)}): {ertek_hu(s, el['ertek'])}"
+        nyito_en += f". Previous ({idoszak_en(el['idoszak'])}): {ertek_en(s, el['ertek'])}"
     elif kamat and "valtozas" in o:
         bp_ = round(o["valtozas"] * 100)
-        nyito_hu += " (változatlan)" if bp_ == 0 else f" ({bp_:+d} bázispont)".replace("-", "−")
-        nyito_en += " (unchanged)" if bp_ == 0 else f" ({bp_:+d} bp)".replace("-", "−")
+        nyito_hu += ". Változatlan" if bp_ == 0 else f". Változás: {bp_:+d} bázispont".replace("-", "−")
+        nyito_en += ". Unchanged" if bp_ == 0 else f". Change: {bp_:+d} bp".replace("-", "−")
     hu, en = [nyito_hu + "."], [nyito_en + "."]
     if _szam(e.get("konszenzus")) is not None:
         hu.append(f"Várakozás: {ertek_hu(s, e['konszenzus'])}.")
@@ -1083,14 +1110,15 @@ def agora_szovegek(s: dict, e: dict) -> dict[str, dict]:
                   if f.get("also") is not None and f.get("felso") is not None else "")
         sav_en = (f", 80% band {szam_en(f['also'], t)}–{szam_en(f['felso'], t)}"
                   if f.get("also") is not None and f.get("felso") is not None else "")
-        mert = "" if o["osszevetheto"] else f" ({f.get('mertek')})"
-        hu.append(f"A mi előrejelzésünk{mert}: {ertek_hu(s, f['pont'])}{sav_hu}.")
-        en.append(f"Our forecast{mert}: {ertek_en(s, f['pont'])}{sav_en}.")
+        mert_hu = "" if o["osszevetheto"] else f" ({f.get('mertek')})"
+        mert_en = "" if o["osszevetheto"] else f" ({mertek_en(f.get('mertek'))})"
+        hu.append(f"A mi előrejelzésünk{mert_hu}: {ertek_hu(s, f['pont'])}{sav_hu}.")
+        en.append(f"Our forecast{mert_en}: {ertek_en(s, f['pont'])}{sav_en}.")
         if not o["osszevetheto"]:
             hu.append(f"A közölt szám mértéke {e.get('mertek') or '—'}, az előrejelzésünké {f.get('mertek') or '—'}: "
                       f"a kettő nem ugyanaz, ezért eltérést nem számolunk.")
-            en.append(f"The published figure is {e.get('mertek') or '—'}, our forecast is for {f.get('mertek') or '—'}: "
-                      f"not the same measure, so we do not compute a miss.")
+            en.append(f"The published figure is {mertek_en(e.get('mertek'))}, our forecast is for "
+                      f"{mertek_en(f.get('mertek'))}: not the same measure, so we do not compute a miss.")
     m = o.get("meglepetes")
     if m:
         vs_hu = "a várakozáshoz" if m["vs"] == "várakozás" else "a mi előrejelzésünkhöz"
@@ -1102,12 +1130,6 @@ def agora_szovegek(s: dict, e: dict) -> dict[str, dict]:
         hu.append(f"Eltérés {vs_hu} képest: {elteres_hu(s, m['elteres'])}{hely_hu}.")
         en.append(f"Miss vs {vs_en}: {szam_en(m['elteres'], t, True)}"
                   f"{' pp' if s.get('egyseg', '%') == '%' else ' ' + str(s.get('egyseg_en') or s.get('egyseg'))}{hely_en}.")
-    ido_hu = f"Megjelent {hiv:%H:%M} ({hiv:%Z})" + (f", mi {esz:%H:%M:%S}-kor láttuk ({keses_szoveg(e.get('keses_mp'))})"
-                                                     if esz else "") + "."
-    ido_en = f"Released {hiv:%H:%M} {hiv:%Z}" + (f", seen by us at {esz:%H:%M:%S} ({keses_szoveg(e.get('keses_mp'))})"
-                                                  .replace(" mp)", " s)").replace(" p ", " min ") if esz else "") + "."
-    hu.append(ido_hu)
-    en.append(ido_en)
     if f:
         hu.append("Az előrejelzés a Makronóm saját pályája, 80%-os sávval, a közlés ELŐTT rögzítve.")
         en.append("The forecast is Makronóm's own path with an 80% band, fixed BEFORE the release.")
