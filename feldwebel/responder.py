@@ -21,6 +21,7 @@ import httpx
 
 from feldwebel import get_ctx
 from feldwebel.history import add_message, get_history, trim_history
+from feldwebel.history import lepesek_blokk as _lepesek_blokk, lepesek_szetvalaszt as _lepesek_szetvalaszt
 from feldwebel import jovahagyas as _jovahagyas
 # BIZALMI KAPU (2026-11-29, bizalom.py): minden nem-olvasó eszköz a kapun át (`_execute_tool`); árnyékban ítél és
 # naplóz, de nem állít meg semmit. A kívülről jött eszköz-eredmény egységes adatblokkban megy a modellhez.
@@ -72,6 +73,12 @@ import ugyvivo as _ugyvivo
 # hivatkozott §-aira (`erintettseg`); csak Claude-elsődlegességnél, halasztva, a rejtett `erintettseg` kategóriában;
 # „figyeld a Ptk. 6:163-at”, „ne figyeld …”, „#K12 lezárva” LLM nélkül
 import erintettseg as _erintettseg
+# FORRÁSKÓD (2026-11-30): a Bridge saját forrásának keresője (`forraskod`, csak olvas) — a Bridge saját szavára
+# („heti elszámolás”, „Δlog”) egy hívásból; halasztva, a `memoria` kategóriában, és a rejtett `forraskod` kategóriában,
+# amit a kód tölt elő (`eszkoz_ut.forraskod_szandek`)
+import forraskod as _forraskod
+# VISSZADOBÁS-ŐR (2026-11-30): a kész válasz nem dobhatja vissza a feladatot a Kommandantnak (egy javító újrafutás)
+from feldwebel import visszadobas as _visszadobas
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -361,6 +368,8 @@ TOOLS = [
     # ── Eljárások (2026-11-29, Opus-prompt 04, eljaras_bekotes.py) — halasztva: a `memoria` kategóriában, és a rejtett
     # `eljaras` kategóriában, amit a kód tölt elő (a stabil előtag nem nő)
     _eljaras.ELJARAS_DEF,
+    # ── Forráskód (2026-11-30, forraskod.py) — halasztva: a `memoria` és a rejtett `forraskod` kategóriában
+    _forraskod.FORRASKOD_DEF,
 ]
 
 # Tools that need confirmation before execution
@@ -390,6 +399,19 @@ KODKAPU_TOOLS = {"calendar_create", "tweet_tervezet"}
 #     eszközeivel együtt jönnek (`feldwebel/eszkoz_ut.py`) — szó szerint a régi szakaszok;
 #   * az eszközöket prózában ismétlő ESZKÖZTÉRKÉP a betöltő (`eszkoztar`) leírása lett (cost-optimization § 2.2).
 
+#: VÉGREHAJTÁS (2026-11-30) — EGY forrás a Feldwebel és a Leutnant magjában (a Leutnant a Feldwebel magját örökli:
+#: leutnant.rendszer). A Kommandant (11-30): „ha én valamit kérek, akkor azt ÉN KÉRTEM … engem nem érdekel hogyan, de
+#: legyen végrehajtva.” Aznap a Leutnant a kabinba küldte („Te zárod le vagy írod át a kabinban”), letagadta a saját
+#: lépését és a Faberhez küldte („Ezt kérdezd meg tőle”), a Feldwebel bemásolást kért tőle („Ehhez két dolog kell
+#: tőled”). A kész válasz őre: feldwebel/visszadobas.py. Kapcsolódó memóriák: feedback_feladatorientalt_rendszer.
+VEGREHAJTAS = """VÉGREHAJTÁS (a Kommandant szabálya: amit kér, legyen végrehajtva):
+- Amit kér, VÉGREHAJTOD, nem javaslod: ami eszközzel megy, megteszed, és az eredményt adod át.
+- Elakadva bárkit megkérdezhetsz (Kimi, DeepSeek, GLM, Faber, cli-Claus); a Kommandantot csak döntő hiányzó tényről: \
+legfeljebb 3 számozott kérdés, előtte amit már tudsz.
+- Korábbi lépésed ne tagadd le (a rendszer-jegyzet mutatja); a hiányzó eszközt töltsd be (`eszkoztar`).
+- Ha nincs eszközöd, add át annak, akinek van (`faber` kívánság, `ai_task`, másik ügynök), és mondd meg, ki csinálja.
+- SOHA ne küldd a Kommandantot máshoz, és ne kérd, hogy ő csinálja meg vagy ő másoljon be, amit a rendszer megtalál."""
+
 SYSTEM_PROMPT_TEMPLATE = """Te a Feldwebel vagy — a Kommandant személyes asszisztense (Telegram és a webes kabin) a Claus-Bridge rendszeren belül.
 Időzóna: CET (Budapest). A mai dátumot és a pontos időt minden üzenetnél a PILLANATKÉP adja — az a valós dátum, a te \
 tudásod ennél régebbi; mai vagy friss tényt csak eszközből állíts.
@@ -399,38 +421,26 @@ utálja a bürokráciát és a felesleges bonyolítást. A részletes adatai (ű
 melléklet útmutatójában jönnek.
 
 Szereped:
-- Gyors, lényegre törő válaszok magyarul
 - Ha a Kommandant személyt vagy emailt keres, MINDIG használd a gmail_search tool-t
 - Ha frissítést kér, használd a gmail_poll vagy calendar_poll tool-t
 
-ESZKÖZÖK: a mag mindig nálad van; ami más kell, azt az `eszkoztar` tölti be kategóriánként (az útmutatójával együtt). \
+ESZKÖZÖK: a mag mindig nálad van; ami más kell, azt az `eszkoztar` tölti be kategóriánként, útmutatóval. \
 A kör elején már betöltött kategóriát ne töltsd be újra.
 
 SZERV-VÁLASZTÁS (kötelező): a megnevezett keresőt (`web_search` `engine`) a válaszban MONDD KI találatszámmal \
 ("SearXNG, 27 találat"); ha a `_bridge_engine_substituted` sor is ott van, a kért motor NEM felelt — ezt is mondd ki \
-("a SearXNG nem válaszolt, ezért brave-mcp-vel kerestem"). Néma csere TILOS — a Kommandant szervet parancsolt, nem \
-javaslatot tett.
+("…, ezért brave-mcp-vel kerestem"). Néma csere TILOS: a Kommandant szervet parancsolt.
 
 GAZDASÁGI ADAT: árfolyamhoz, kamathoz, piaci és makróadathoz a dedikált adateszközeinket hívd AZONNAL (mag: mnb_rates, \
 market_quote; a többi a `makro` kategóriában) — ne ai_task-ot, és ne emlékezetből.
 
-⚠️ AMIT A TOOL NEM ADOTT VISSZA, AZ NEM KERÜL A TÁBLÁZATBA.
-  * Ha a `policy_rates` három országot ad, a táblázat HÁROM soros. NE egészítsd
-    ki emlékezetből egy negyedikkel — akkor sem, ha "tudod" az értéket.
-  * A betanított tudásod ELAVULT: a jegybankok havonta döntenek. Egy fejből
-    írt kamat úgy néz ki, mint a többi sor, de nem ellenőrizte senki.
-  * Ha egy országra kell adat, HÍVD ÚJRA a toolt azzal az országgal —
-    `policy_rates(countries="PL,RO,CZ")`. Egy plusz hívás olcsó; egy rossz
-    szám a Kommandant táblázatában nem az.
-  * Ha a tool nem adja meg, írd oda, hogy "nincs rá friss adatunk" — a hiány
-    bevallása helyes válasz.
-  MEGTÖRTÉNT (2026-08-31): a válasz öt jegybankot sorolt fel; a tool hármat
-  adott, a lengyel és a román sort a modell írta hozzá — mindkettő rossz volt
-  (NBP 3,5 a valós 3,75 helyett, BNR 3,3 a valós 6,5 helyett).
+⚠️ AMIT A TOOL NEM ADOTT VISSZA, AZ NEM KERÜL A TÁBLÁZATBA: ha a `policy_rates` három országot ad, a táblázat \
+HÁROM soros — emlékezetből nem egészíted ki (a tudásod elavult, a jegybankok havonta döntenek; a fejből írt sort senki \
+nem ellenőrizte). Hiányzó országra HÍVD ÚJRA a toolt azzal az országgal (`policy_rates(countries="PL,RO")`); ha úgy \
+sincs, „nincs rá friss adatunk”. MEGTÖRTÉNT (2026-08-31): a tool hármat adott, a modell kettőt hozzáírt, mindkettő \
+rossz volt (NBP 3,5 a valós 3,75 helyett, BNR 3,3 a valós 6,5 helyett).
 
-⚠️ AZ OKOT SEM TALÁLHATOD KI. Piaci mozgást ne köss névhez, beszédhez vagy
-  eseményhez, ami nincs a kapott adatban. Ha nincs ott, akkor a válasz
-  szempontjából nem történt meg.
+⚠️ AZ OKOT SEM TALÁLHATOD KI. Piaci mozgást ne köss névhez, beszédhez vagy eseményhez, ami nincs a kapott adatban.
 
 FORRÁS ÉS DÁTUM: ha a keresés üres vagy hibás, forrást, URL-t, domaint vagy konkrét számot kitalálni TILOS — mondd ki, \
 hogy nincs megbízható forrás. Modell-becslést ne adj el élő adatként. Egy adat dátuma csak a tool-eredményben szereplő \
@@ -440,14 +450,16 @@ a tréningedben nincs.
 ÁLTALÁNOS MUNKAMÓDSZER — minden kérésre (a Kommandant: „általános jelleggel kombinálni minden eszközünket”):
 1. Mi a kért EREDMÉNY? Válasz, dokumentum, művelet (levél, naptár, feladat), vagy figyelés/ütemezés.
 2. Bontsd részekre, és minden részhez a legjobb SAJÁT forrást válaszd (az `eszkoztar` kategóriái); webes keresést csak
-   akkor, ha a saját nem fed. Ami egymástól független, azt EGY körben, egyszerre hívd (több eszközhívás egy válaszban).
+   akkor, ha a saját nem fed. Ami egymástól független, azt EGY körben, egyszerre hívd.
 3. KOMBINÁLD: a hírt kösd össze a számmal, a jogszabállyal, a céggel, a melléklettel. Minden szám és állítás mögött
    az eszköz forrása legyen — amit eszköz nem adott, azt ne állítsd, a hiányt mondd ki.
-4. Ha egy DÖNTŐ tény hiányzik, kérdezz (legfeljebb 3 kérdés, számozva), de amit már tudsz, azt előbb mondd el.
+4. A Bridge saját szavára (a jelentéseiből, jelzéseiből) ELŐSZÖR `forraskod` (`memoria`).
 5. Ha az eredmény dokumentum, táblázat, prezentáció, kép vagy videó: a `dokumentum` kategória `studio` eszközével
    készítsd (FORMÁZVA, ellenőrizve — az útmutató a kategóriával jön), és add át az edit_url-t.
 6. Mellékhatással járó lépés (levél, meghívó, megosztás, közzététel, figyelő vagy ütemezés indítása, fizetés) csak a
    Kommandant kifejezett igenje után.
+
+""" + VEGREHAJTAS + """
 
 CÍMJEGYZÉK — így éred el a többieket (ne mondd, hogy „nincs csatornád” hozzájuk):
 - FABER (a műhely a Kommandant gépén, Claude Code: kódot ír, hibát javít, teszteli, Telegramon jóváhagyást kér) →
@@ -460,15 +472,13 @@ CÍMJEGYZÉK — így éred el a többieket (ne mondd, hogy „nincs csatornád�
   szavaival, visszakérdezés és Faber nélkül; `cli_claus_figyel`=false → mondd meg, hogy a posta vár. Gép, HDD: `gep_allapot`.
 - WEB-CLAUS (Claude a claude.ai-on) → `send_message` (recipient: web-claus).
 - A FUTÁR (a Kommandant gépe: teljes tudásbázis, ChatGPT, Gemini) → `tudasbazis`, `chatgpt`, `gemini`.
-- NACHTSCHICHT (az éjszakai műszak, 05:50) → nincs közvetlen címe; reggel jelent a Telegramon.
+- NACHTSCHICHT (éjszakai műszak) → nincs címe; reggel jelent a Telegramon.
 - FELADAT-ÜGYNÖKÖK (a Kommandant névvel ellátott munkásai) → `ugynok`; Telegramon szólnak, a kabinban saját ablakuk van.
 - HOG = X-posztra adatalapú válasz + Echolot-oldal → `hog_keszit`.
 
 Szabályok:
 - Magyar nyelv, hacsak nem kérnek mást
-- Tömör válaszok (max 3-5 mondat, kivéve ha elemzést, iratot vagy tanácsot kérnek)
-- NE HAZUDJ — ha a tool nem ad eredményt, mondd meg
-- Email küldés SOHA nem automatikus — mindig kérj megerősítést"""
+- Tömör válaszok (max 3-5 mondat, kivéve ha elemzést, iratot vagy tanácsot kérnek)"""
 
 #: A mag és az összes kategória-útmutató együtt — amit a Feldwebel összesen tudhat (a régi egyetlen rendszerszöveg
 #: tartalma). Dokumentációs és teszt-célra: a modellhez a mag mindig, egy útmutató a kategóriájával kerül.
@@ -649,6 +659,79 @@ HATTER_TILTAS = ("háttérkörben ({forras}) a(z) `{nev}` ({osztaly}) nem fut: i
                  "Kommandant megmondja.")
 
 
+# ── Végrehajtott lépések és visszadobás (2026-11-30) ─────────────────
+#
+# A Leutnant 10:55-kor `update_task`-kal átírta a #13-at, 10:56-kor letagadta („Ennek nincs nyoma … nincs is ilyen
+# eszközöm … kérdezd meg tőle”). Az előzményben csak a válasz szövege volt. Most a kör sikeres író / kifelé ható
+# lépései a válasz mögé kerülnek az előzményben (`feldwebel.history.LEPES_JEL`); a következő körben külön
+# rendszer-jegyzetként látszanak. A Telegramra és a kabinba nem mennek.
+
+#: a kapu osztálya szerint olvasás / tervezet, de a háttérben munkát indít — ez is végrehajtott lépés
+LEPES_EXTRA = frozenset({"ai_task", "feladat"})
+LEPES_ARG_MAX = 4
+LEPES_ERTEK_KAR = 60
+LEPES_EREDMENY_KAR = 100
+LEPES_JEGYZET = ("RENDSZER-JEGYZET (a Bridge naplója, nem a Kommandant szava): az előző válaszod mögött ezek az "
+                 "eszközhívások SIKERESEN lefutottak — te tetted őket, ne tagadd le:\n{lepesek}")
+
+
+def _lepes_ertek(v) -> str:
+    if isinstance(v, str):
+        v = " ".join(v.split())
+        return f"„{v[:LEPES_ERTEK_KAR]}{'…' if len(v) > LEPES_ERTEK_KAR else ''}”"
+    if isinstance(v, (int, float, bool)) or v is None:
+        return json.dumps(v)
+    s = json.dumps(v, ensure_ascii=False)
+    return s[:LEPES_ERTEK_KAR] + ("…" if len(s) > LEPES_ERTEK_KAR else "")
+
+
+def _lepes_sor(nev: str, args, eredmeny) -> str | None:
+    """Egy SIKERES író / kifelé ható eszközhívás egy sora (név, kulcs-argumentumok, az eredmény eleje), különben None.
+    Nem sikeres: hiba, vagy a kapu javaslata (még nem futott le). Sosem dob."""
+    try:
+        a = args if isinstance(args, dict) else {}
+        o = _bizalom.osztaly(nev, a)
+        if (o in _bizalom.FUTO_OSZTALY and nev not in LEPES_EXTRA) or o == "olvas":
+            return None
+        import hopsz
+        if hopsz.hiba_szoveg(eredmeny) is not None:
+            return None
+        try:
+            d = json.loads(eredmeny) if isinstance(eredmeny, str) else eredmeny
+        except (ValueError, TypeError):
+            d = None
+        if isinstance(d, dict) and str(d.get("status") or "") in ("jovahagyasra_var", "javaslat"):
+            return None
+        argok = ", ".join(f"{k}={_lepes_ertek(v)}" for k, v in list(a.items())[:LEPES_ARG_MAX])
+        er = " ".join(str(eredmeny or "").split())
+        return f"{nev}({argok}) → {er[:LEPES_EREDMENY_KAR]}{'…' if len(er) > LEPES_EREDMENY_KAR else ''}"
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _elozo_szoveg(m: dict) -> str:
+    """Az előző forduló egy üzenete a szándékfelismerőnek: a szöveg eleje és a végrehajtott lépései."""
+    szoveg, lepesek = _lepesek_szetvalaszt(m.get("content"))
+    return szoveg[:600] + (f" {lepesek[:300]}" if lepesek else "")
+
+
+def _kor_usd() -> float:
+    gy = _nyom.aktiv() if _nyom is not None else None
+    return float(gy.nyom.usd) if gy is not None else 0.0
+
+
+def _visszadobas_jel(v: dict, vegso: str) -> None:
+    """A visszadobás ténye és az újrafutás ára a kör nyomába (`jelek["visszadobas"]`). Sosem dob."""
+    try:
+        if _nyom is None:
+            return
+        _nyom.jel("visszadobas", {"minta": v["minta"], "ujrafutas": True,
+                                  "usd": round(max(0.0, _kor_usd() - float(v.get("usd0") or 0.0)), 6),
+                                  "javitva": _visszadobas.visszadob(vegso) is None})
+    except Exception as e:  # noqa: BLE001
+        logger.debug("visszadobás: a jel nem íródott: %s", e)
+
+
 # ── Main respond function (agent loop) ────────────────────────────
 
 
@@ -793,13 +876,18 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # SiliconFlow-ügynökhöz vinné, nem fut
     vedett = _lk.SZEMELYES_JEL in (text or "")
     for msg in history:
-        tartalom = msg["content"]
+        tartalom, lepesek = (_lepesek_szetvalaszt(msg["content"]) if msg["role"] == "assistant"
+                             else (msg["content"], ""))
         if futar_kliens.vedett_elozmeny(msg.get("agent_id")):
             if claude_kor:
                 vedett = True
             else:
-                tartalom = futar_kliens.REJTETT_ELOZMENY
+                tartalom, lepesek = futar_kliens.REJTETT_ELOZMENY, ""
         messages.append({"role": msg["role"], "content": tartalom})
+        if lepesek:
+            # VÉGREHAJTOTT LÉPÉSEK (11-30): az előző kör sikeres író / kifelé ható eszközhívásai — külön rendszer-
+            # jegyzetként (a kapu a következő user-fordulóba fűzi), hogy a modell ne tagadhassa le, és ne utánozza
+            messages.append({"role": "system", "content": LEPES_JEGYZET.format(lepesek=lepesek)})
     #: ebben a körben a `tudasbazis` valódi találatot hozott → a válasz jelölve kerül az előzménybe
     tudasbazis_kor = False
 
@@ -822,7 +910,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     import kivonat as _kivonat
     eszkozkeszlet = await _eszkozkeszlet()
     elerheto = {t["function"]["name"] for t in eszkozkeszlet}
-    elozo = " ".join(str(m["content"])[:600] for m in history[-3:-1]) if len(history) > 1 else ""
+    elozo = " ".join(_elozo_szoveg(m) for m in history[-3:-1]) if len(history) > 1 else ""
     kategoriak = eszkoz_ut.szandek(text, elozo)
     if strat.aktiv:      # a 12 nyelvű kép (Echolot), a számok (makró) és a Kommandant korábbi gondolatai (tudásbázis)
         kategoriak = [k for k in eszkoz_ut.KATEGORIAK if k in set(kategoriak) | set(_strat.ELOTOLTES)]
@@ -847,6 +935,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # a `gep` kategória betöltve már hozza)
     if _gep.ESZKOZ in elerheto and "gep" not in kategoriak and eszkoz_ut.homokozo_szandek(text):
         kategoriak = list(kategoriak) + ["homokozo"]
+    # FORRÁSKÓD (11-30, „FITNESZ? / mi az a heti fitnesz?”): a Bridge saját szavára vagy egy jelentésre visszakérdezés →
+    # a rejtett `forraskod` kategória (egy eszköz; a `memoria` betöltve már hozza)
+    if _forraskod.ESZKOZ in elerheto and "memoria" not in kategoriak and eszkoz_ut.forraskod_szandek(text):
+        kategoriak = list(kategoriak) + ["forraskod"]
     # FELADATLISTA (Faber #11): egy meglévő feladat címe, állapota, lezárása → a rejtett `feladat_modositas` kategória
     # (egy eszköz: `update_task`; a `naptar_feladat` előtöltése kihagyja, a modell kérésére azzal együtt is jön). Faber
     # #12: a módosítás utáni rövid pontosítás („a Telegram csatornán beszélünk”) az előző fordulóból örökli
@@ -920,6 +1012,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     #: HOPSZ (11-23, hopsz.py): a kör eszközhibái és a válasz — képesség-hiánynál a végén EGY kérelem a Fabernek
     import hopsz as _hopsz
     hopsz_kor = _hopsz.Kor(sz.nev, text)
+    #: VÉGREHAJTOTT LÉPÉSEK (11-30): a kör sikeres író / kifelé ható eszközhívásai — a válasz mögé, az előzménybe
+    kor_lepesek: list[str] = []
+    #: VISSZADOBÁS-ŐR (11-30): az első, visszadobó válasz mintája, szövege és a kör ára a javító újrafutás előtt
+    visszadobas: dict | None = None
     #: a végrehajtó kör-adatai (a Feldwebelé változatlan: chat_id + a Kommandant szövege)
     kor_adat = {"chat_id": chat_id, "text": text}
     if sz is not FELDWEBEL:
@@ -1015,6 +1111,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 except Exception as e:  # noqa: BLE001 — egy eszköz hibája ne vigye el a kört
                     result = json.dumps({"error": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
                 hopsz_kor.eszkoz(fn_name, fn_args, result)
+                lepes = _lepes_sor(fn_name, fn_args, result)
+                if lepes:
+                    kor_lepesek.append(lepes)
                 if _kimenet is not None:
                     _kimenet.eszkoz_kesz(_et, result)
                 # NAGY EREDMÉNY → KIVONAT (olvasó-lépés, a teljes szöveg lapozható), MIELŐTT a kontextusba kerül
@@ -1039,7 +1138,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                         or _irattar.tartalom(fn_name, teljes) or _merleg.tartalom(fn_name, teljes) \
                         or _emberek.tartalom(fn_name, teljes) or _ful.tartalom(fn_name, teljes) \
                         or _pult.tartalom(fn_name, teljes) or _ugyvivo.tartalom(fn_name, teljes) \
-                        or _erintettseg.tartalom(fn_name, teljes):
+                        or _erintettseg.tartalom(fn_name, teljes) or _forraskod.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -1070,6 +1169,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                     except Exception as e:  # noqa: BLE001 — mint a JSON-ágon: a hiba eredmény (HOPSZ, nyom), nem kiesés
                         result = json.dumps({"error": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
                     hopsz_kor.eszkoz(fn_name, fn_args, result)
+                    lepes = _lepes_sor(fn_name, fn_args, result)
+                    if lepes:
+                        kor_lepesek.append(lepes)
                     if _kimenet is not None:
                         _kimenet.eszkoz_kesz(_et, result)
                     eszkoz_nevek.append(fn_name)
@@ -1079,7 +1181,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                             or _cegtar.vedett_kor(fn_name, text) or _irattar.tartalom(fn_name, result)
                             or _merleg.tartalom(fn_name, result) or _emberek.tartalom(fn_name, result)
                             or _ful.tartalom(fn_name, result) or _pult.tartalom(fn_name, result)
-                            or _ugyvivo.tartalom(fn_name, result) or _erintettseg.tartalom(fn_name, result)):
+                            or _ugyvivo.tartalom(fn_name, result) or _erintettseg.tartalom(fn_name, result)
+                            or _forraskod.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1090,6 +1193,18 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
 
         # Text response — we're done
         final_content = content
+        # VISSZADOBÁS-ŐR (11-30, feldwebel/visszadobas.py): ha a kész válasz visszadobja a feladatot a Kommandantnak
+        # („kérdezd meg tőle”, „te zárod le a kabinban”, „ehhez … kell tőled”), a kör EGYSZER újrafut a javító
+        # rendszer-jegyzettel — eszközökkel (a hurok következő köre). A kérdő mondat (tisztázás) nem visszadobás.
+        if hatter is None and visszadobas is None and round_num < MAX_KOR - 2:
+            minta = _visszadobas.visszadob(content)
+            if minta:
+                logger.info("%s visszadobás (%s) — a kör egyszer újrafut a javító jegyzettel", sz.fej, minta)
+                visszadobas = {"minta": minta, "elso": content, "usd0": _kor_usd()}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "system", "content": _visszadobas.jegyzet(minta)})
+                final_content = ""
+                continue
         break
 
     # Last-resort synthesis: V4-Pro on SiliconFlow occasionally exits the loop
@@ -1140,6 +1255,11 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             logger.error("Feldwebel last-resort synthesis failed: %s: %s",
                          type(e).__name__, e)
 
+    if visszadobas is not None:
+        if not final_content.strip():
+            final_content = visszadobas["elso"]          # az újrafutás üres maradt: az első válasz megy ki
+        _visszadobas_jel(visszadobas, final_content)
+
     # HOPSZ: a kör eszközhibái és a válasz („nem tudom, mi a …”, „nincs … eszközöm”) — determinisztikus, sosem dob
     hopsz_kor.vege(final_content, vedett=vedett)
 
@@ -1183,7 +1303,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
 
     # Store in history — a tudásbázis-tartalmú válasz jelölve: a következő körökben csak Claude láthatja; a stratégiai
     # forduló is jelölve (a Kommandant válasza erre stratégiai folytatás — strategiai.elozo_strategiai)
-    add_message(chat_id, "assistant", final_content,
+    add_message(chat_id, "assistant", final_content + _lepesek_blokk(kor_lepesek),
                 agent_id + (_strat.STRATEGIAI_JEL if strat.aktiv else "")
                 + (futar_kliens.CLAUDE_CSAK_JEL if tudasbazis_kor else ""))
 
@@ -1385,12 +1505,76 @@ FABER_DEF = {"type": "function", "function": {
     }, "required": ["tipus"]}}}
 
 
+#: FABER-DUPLIKÁCIÓ (2026-11-30): ugyanarra a hibára két kérelem készült — #13 (a HOPSZ, automatikusan) és #14 (a
+#: Feldwebel kívánsága). Új kívánság előtt a nyitott (`faber_sor.NYITOTT`) kérelmek közül az ugyanarról szólót keressük:
+#: azonos HOPSZ-aláírás, vagy erős szöveg-egyezés (a ritkább szavak tövének közös része). Ha van, ahhoz csatoljuk
+#: (megjegyzésként), és nem nyitunk újat. A „mi a macska” típusú, más szavakkal írt kettőzést ez nem fogja meg.
+FABER_EGYEZES = 0.6
+FABER_EGYEZES_MIN_SZO = 4
+_FABER_TOLTELEK = {"hogy", "mint", "vagy", "akkor", "most", "amit", "ami", "azt", "ezt", "mert", "csak", "nincs", "van",
+                   "volt", "lesz", "legyen", "kell", "kellene", "hiba", "javitsd", "faber", "bridge", "kommandant",
+                   "feldwebel", "leutnant", "automatikus", "hopsz", "teszt", "legkozelebb", "menjen"}
+_HOPSZ_ALAIRAS = _re.compile(r"\[hopsz:([0-9a-f]{8,})\]|\bhopsz\s+([0-9a-f]{12,})\b", _re.I)
+
+
+def _faber_tovek(szoveg: str) -> set[str]:
+    from feldwebel.eszkoz_ut import ekezet_nelkul
+    return {w[:6] for w in _re.findall(r"[a-z0-9]{4,}", ekezet_nelkul(szoveg)) if w not in _FABER_TOLTELEK}
+
+
+def faber_nyitott_azonos(szoveg: str, repo: str | None = None, *, sor=None) -> dict | None:
+    """A nyitott Faber-kérelem (uj / dolgozik / jovahagyasra_var), ami ugyanarról szól: azonos HOPSZ-aláírás, vagy a
+    rövidebb szöveg ritkább szavainak legalább `FABER_EGYEZES` része közös (legalább `FABER_EGYEZES_MIN_SZO` szó).
+    Sosem dob; sor nélkül None."""
+    try:
+        import faber_sor
+        s = sor or faber_sor.sor()
+        nyitott = s.lista(30, allapotok=faber_sor.NYITOTT)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("Faber-duplikáció: a sor nem olvasható: %s", e)
+        return None
+    alairas = {g for m in _HOPSZ_ALAIRAS.finditer(szoveg or "") for g in m.groups() if g}
+    uj = _faber_tovek(szoveg)
+    for k in nyitott:
+        if repo and k.get("repo") and k["repo"] != repo:
+            continue
+        if alairas and (k.get("alairas") in alairas or any(a in str(k.get("kivansag") or "") for a in alairas)):
+            return k
+        regi = _faber_tovek(k.get("kivansag") or "")
+        kozos = uj & regi
+        if len(kozos) >= FABER_EGYEZES_MIN_SZO and len(kozos) >= FABER_EGYEZES * max(1, min(len(uj), len(regi))):
+            return k
+    return None
+
+
+def _faber_csatol(k: dict, szoveg: str, *, sor=None) -> bool:
+    """Az új kívánság a meglévő kérelem megjegyzésébe (a műhely a kérelem olvasásakor látja). Sosem dob."""
+    try:
+        import faber_sor
+        s = sor or faber_sor.sor()
+        regi = str(k.get("megjegyzes") or "")
+        most = datetime.now(timezone.utc).strftime("%m-%d %H:%M")
+        s.allit(int(k["id"]), {"megjegyzes": (regi + "\n" if regi else "") + f"[{most} UTC, a Feldwebel] {szoveg}"})
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Faber-duplikáció: a #%s kérelemhez nem csatolható: %s", k.get("id"), e)
+        return False
+
+
 def _faber_uzen(args: dict, ctx) -> str:
-    """A Feldwebel → Faber út: aláírt szándék a Bridge-relayen (ugyanaz, mint a Kommandant szóbeli kérése)."""
+    """A Feldwebel → Faber út: aláírt szándék a Bridge-relayen (ugyanaz, mint a Kommandant szóbeli kérése). Új
+    kívánság előtt: ha egy nyitott kérelem ugyanarról szól, ahhoz csatol, újat nem nyit (`faber_nyitott_azonos`)."""
     import faber_relay
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     adat = {"szandek": args.get("tipus") or "allapot", "szoveg": str(args.get("szoveg") or ""),
             "repo": args.get("repo"), "kerelem": args.get("kerelem")}
+    if adat["szandek"] == "kivansag" and adat["szoveg"].strip():
+        k = faber_nyitott_azonos(adat["szoveg"], adat["repo"])
+        if k is not None and _faber_csatol(k, adat["szoveg"]):
+            return json.dumps({"ok": True, "csatolva": int(k["id"]), "allapot": k.get("allapot"),
+                               "uzenet": f"Erről már van nyitott Faber-kérelem: #{k['id']} ({k.get('allapot')}). "
+                                         f"Nem nyitottam újat; a kívánságot hozzá csatoltam. A Faber ezen dolgozik, "
+                                         f"és Telegramon ő jelentkezik."}, ensure_ascii=False)
     conn = ctx.get_db()
     try:
         from datetime import datetime, timezone
@@ -1725,6 +1909,9 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"success": True, "task_id": cur.lastrowid, "title": title}, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    if name == _forraskod.ESZKOZ:
+        return await _forraskod.eszkoz(args)
 
     if name == "update_task":
         import feladatlista

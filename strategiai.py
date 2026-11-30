@@ -141,6 +141,8 @@ def elozo_strategiai(history: list, most: datetime | None = None) -> bool:
     for m in reversed(history[:-1] if history and history[-1].get("role") == "user" else history):
         if m.get("role") != "assistant":
             continue
+        if str(m.get("agent_id") or "").startswith("proaktiv/"):
+            continue        # 11-30: a Bridge közbejött proaktív üzenete (jelentés, jelzés) nem szakítja meg a fordulót
         if STRATEGIAI_JEL not in str(m.get("agent_id") or ""):
             return False
         t = _ido(m.get("timestamp"))

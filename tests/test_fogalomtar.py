@@ -9,6 +9,10 @@ előzményében, és a Bridge saját szavát sehol nem találta meg.
      előzménybe kerül, és a kérdésben szereplő Bridge-szó magyarázata a pillanatképbe.
   3. Őrök: a tipikus üzenet pillanatképe nem nő, a szótár minden sora él (a modul létezik, a név illik a mintára), a
      heti jelentés szakszavai a szótárban vannak, és a jelentés maga is megmondja, mi ez.
+
+11-30 délután (fix/vegrehajtas): a jelentés neve „heti elszámolás” lett (Faber #14) — a szótár mindkét nevet ismeri;
+a piac-eltérés üzenete a KÖZPONTI úton kerül az előzménybe (`server._proaktiv_elozmenybe`, minden proaktív üzenet),
+ezért a hamis Telegram a nyers küldő (`server._telegram_kuld`) helyére kerül.
 """
 from __future__ import annotations
 
@@ -57,12 +61,14 @@ def test_a_regi_valasz_ugyanazt_a_hopszot_adja_mint_elesben():
 
 @pytest.fixture
 def kuldott(monkeypatch):
-    """A szerver piac-eltérés-küldője hamis Telegrammal; az előzmény a `kor` fixture adatbázisába megy."""
+    """A szerver piac-eltérés-küldője hamis Telegrammal (a nyers küldő; a központi előzmény-írás a valódi
+    `_telegram_push`-ban fut); az előzmény a `kor` fixture adatbázisába megy."""
     ki = []
 
     async def push(t):
         ki.append(t)
-    monkeypatch.setattr(server, "_telegram_push", push)
+        return True
+    monkeypatch.setattr(server, "_telegram_kuld", push)
     monkeypatch.setattr(server, "FELDWEBEL_ENABLED", True)
     monkeypatch.setattr(server, "TELEGRAM_CHAT_ID", "42")
     return ki
@@ -86,22 +92,23 @@ def test_a_feldwebel_latja_a_jelentest_es_a_szo_magyarazatat(kor, kuldott):
     assert becsles(kw)["teljes"] <= ELOTOLTOTT_PLAFON, becsles(kw)
 
 
-def test_a_piac_elteres_uzenete_jel_nelkul_kerul_az_elozmenybe(monkeypatch, kuldott):
-    import feldwebel.history as fh
-    sorok = []
-    monkeypatch.setattr(fh, "add_message", lambda *a: sorok.append(a))
+def test_a_piac_elteres_uzenete_jel_nelkul_kerul_az_elozmenybe(kor, kuldott):
     _run(server._piac_elteres_kuld("<b>Árnyék-jelzés — piac-eltérés</b> (csak napló &amp; pontozás)"))
-    assert sorok == [("42", "assistant", "Árnyék-jelzés — piac-eltérés (csak napló & pontozás)", "piac-elteres")]
+    from feldwebel import get_ctx
+    c = get_ctx().get_db()
+    sor = c.execute("SELECT role, agent_id, content FROM telegram_history WHERE chat_id = '42' ORDER BY id DESC "
+                    "LIMIT 1").fetchone()
+    assert tuple(sor) == ("assistant", "proaktiv/piac-elteres", "Árnyék-jelzés — piac-eltérés (csak napló & pontozás)")
     import futar_kliens
-    assert not futar_kliens.vedett_elozmeny(sorok[0][3])         # nyilvános piaci adat: SiliconFlow is láthatja
+    assert not futar_kliens.vedett_elozmeny(sor["agent_id"])     # nyilvános piaci adat: SiliconFlow is láthatja
 
 
 def test_az_elozmeny_hibaja_nem_allitja_meg_a_kuldest(monkeypatch, kuldott):
     import feldwebel.history as fh
 
-    def hibas(*_):
+    def hibas(*_, **__):
         raise RuntimeError("nincs adatbázis")
-    monkeypatch.setattr(fh, "add_message", hibas)
+    monkeypatch.setattr(fh, "proaktiv_hozzaad", hibas)
     _run(server._piac_elteres_kuld("jelzés"))
     assert kuldott == ["jelzés"]
 

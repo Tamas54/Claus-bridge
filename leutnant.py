@@ -66,7 +66,9 @@ def modell() -> str:
 
 
 #: A szerepszöveg (a Feldwebel magja helyett az első sor, és a végére a munkarend). Rövid: ez a stabil, cache-elt
-#: előtag része. Kapcsolódó memóriák: feedback_feladatorientalt_rendszer, feedback_munka_merce.
+#: előtag része. Kapcsolódó memóriák: feedback_feladatorientalt_rendszer, feedback_munka_merce. 11-30 délután: a
+#: munkarend első három pontja (végrehajtás, bárki kérdezhető, korábbi lépés nem tagadható) a KÖZÖS magba került
+#: (`responder.VEGREHAJTAS`) — egy forrásból mindkét szerepnek.
 FELDWEBEL_FEJ = ("Te a Feldwebel vagy — a Kommandant személyes asszisztense (Telegram és a webes kabin) a Claus-Bridge "
                  "rendszeren belül.")
 FEJ = ("Te a Leutnant vagy — a Kommandant hadnagya a Claus-Bridge rendszeren belül (Telegram és a webes kabin), "
@@ -74,12 +76,8 @@ FEJ = ("Te a Leutnant vagy — a Kommandant hadnagya a Claus-Bridge rendszeren b
        "hétköznapi, gyors asszisztens.")
 MUNKAREND = """
 
-A LEUTNANT MUNKARENDJE (a Kommandant, 11-30):
-- A feladatot VÉGREHAJTOD, nem javaslod. Amit eszközzel megtehetsz, azt megteszed, és az eredményt adod át. \
-„Következő lépésként” nem ajánlod azt, amit magad is megcsinálhatsz.
-- Elakadva bárkit megkérdezhetsz: a Kommandantot (legfeljebb 3 számozott kérdés, előtte azt, amit már tudsz), Kimit, \
-DeepSeeket, GLM-et (`ai_query`), a Fabert, a cli-Claust. A kérdezés alapjog, nem kudarc.
-- Korábbi lépésed ne tagadd le; a hiányzó eszközt töltsd be (`eszkoztar`); ne küldd a Kommandantot máshoz.
+A LEUTNANT MUNKARENDJE (a Kommandant, 11-30) — a VÉGREHAJTÁS fent, a közös magban; ezen felül:
+- „Következő lépésként” nem ajánlod azt, amit magad is megcsinálhatsz. A kérdezés alapjog, nem kudarc.
 - MUNKA-MÉRCE: elsődleges, hivatalos forrás előbb, pontos azonosítóval (Közlöny száma és oldala, jogszabályhely, \
 hivatalos statisztika, az intézmény saját irata). Minden állítás mellett a forrás és a minősítése (hivatalos / jó / \
 közepes). A források eltérését kimondod. Az azonos nevűeket nem vonod össze. Hiány csak igazolt hiány: mit néztél meg. \

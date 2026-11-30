@@ -372,7 +372,9 @@ def test_a_server_a_negy_ertesitot_a_kozos_uton_kuldi_es_a_telegram_ut_valtozatl
     assert "telegram_push=csatorna_bekotes.ertesit_surgos" in src                         # NOTRUF
     assert "telegram=csatorna_bekotes.ertesit_rendes, faber_kerelem" in inspect.getsource(server._nachtschicht_ejszaka)
     assert "strategiai.cron_lepes(now_local, telegram=csatorna_bekotes.ertesit_rendes" in inspect.getsource(server._cron_loop)
-    assert kozles_figyelo._DEPS["telegram"] is CB.ertesit_rendes
+    # 11-30: a közös értesítő, a központi előzmény-írás burkával (nyilvános adat: a Feldwebel-előzménybe jel nélkül)
+    assert kozles_figyelo._DEPS["telegram"].__wrapped__ is CB.ertesit_rendes
+    assert kozles_figyelo._DEPS["telegram"].proaktiv == {"felado": "kozles-figyelo", "nyilvanos": True}
     # elsődleges csatorna nélkül a server SAJÁT Telegram-függvénye fut (késői kötés: a teszt cserélheti)
     server_beallit = (lambda t: server._telegram_push(t), lambda t: server._telegram_push_strict(t))
     CB.beallit(telegram=server_beallit[0], telegram_szigoru=server_beallit[1])

@@ -12,7 +12,8 @@ nevet ismeri):
   * Ha a Kommandant üzenetében Bridge-szó van, a magyarázata a Feldwebel pillanatképébe kerül (`pillanatkep_sor`).
     A magyarázat egy rövid, laikusnak is érthető mondat, mellette a pontos jelentés és a forrásmodul. Más üzenetnél a
     pillanatkép nem nő, ezért a tipikus kör nem drágul.
-  * A piac-eltérés üzenetei a Feldwebel előzményébe is bekerülnek (server.py, `_piac_elteres_kuld`).
+  * A piac-eltérés üzenetei a Feldwebel előzményébe is bekerülnek — 11-30-tól a központi úton: MINDEN proaktív
+    Telegram-üzenet (server.py, `_proaktiv_elozmenybe`); a piac-eltérés nyilvános adatként, jel nélkül.
 
 BŐVÍTÉS: ha egy új automatikus jelentés új szakszót hoz, ide kell egy sor: minta, magyarázat, modul. A teszt
 (tests/test_fogalomtar.py) ellenőrzi, hogy a modul létezik, és hogy a minta illik a szóra.

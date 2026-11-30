@@ -530,12 +530,14 @@ def regisztral(app) -> None:
 
 # ══ 7. A KÖZÖS ÉRTESÍTŐ ═══════════════════════════════════════════════════════════════════════════════════════════
 
-_TG: dict[str, Callable[[str], Awaitable] | None] = {"rendes": None, "szigoru": None}
+_TG: dict[str, Callable | None] = {"rendes": None, "szigoru": None, "elozmeny": None}
 
 
-def beallit(*, telegram: Callable[[str], Awaitable], telegram_szigoru: Callable[[str], Awaitable]) -> None:
-    """A Bridge Telegram-útja (a server késői kötésű burkai: a tesztek a server függvényeit cserélhetik)."""
-    _TG.update(rendes=telegram, szigoru=telegram_szigoru)
+def beallit(*, telegram: Callable[[str], Awaitable], telegram_szigoru: Callable[[str], Awaitable],
+            elozmeny: Callable[[str], object] | None = None) -> None:
+    """A Bridge Telegram-útja (a server késői kötésű burkai: a tesztek a server függvényeit cserélhetik). `elozmeny`
+    (11-30): a más csatornán kiment értesítés a Feldwebel-előzménybe (a Telegram-út maga írja: `server._telegram_push`)."""
+    _TG.update(rendes=telegram, szigoru=telegram_szigoru, elozmeny=elozmeny)
 
 
 async def ertesit(szoveg: str, *, surgos: bool = False) -> str:
@@ -547,6 +549,11 @@ async def ertesit(szoveg: str, *, surgos: bool = False) -> str:
         if cel:
             try:
                 if await _KOZPONT.kuld(cs, cel, sima_szoveg([{"html": szoveg}])):
+                    if _TG.get("elozmeny") is not None:
+                        try:
+                            _TG["elozmeny"](szoveg)
+                        except Exception as e:  # noqa: BLE001 — az előzmény hibája a küldést nem állítja meg
+                            logger.warning("csatorna_bekotes: az értesítés nem került az előzménybe: %s", e)
                     return f"csatorna:{cs}"
             except Exception as e:  # noqa: BLE001 — a visszaesés visz
                 logger.warning("csatorna_bekotes: az értesítés a %s csatornán bukott: %s", cs, e)

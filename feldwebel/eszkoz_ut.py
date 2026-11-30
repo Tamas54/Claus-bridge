@@ -411,7 +411,10 @@ KATEGORIAK: dict[str, dict] = {
         "leiras": "Bridge-memória, eljárások, viták, tudásbázis, ChatGPT, Gemini",
         # 11-29 (05): a `sajat_adat` (Drive, Notion, Obsidian, Outlook, RSS) is itt — a leírás nem nőhet; a saját forrás
         # kimondott nevére a kód a rejtett `sajat_adat` kategóriát tölti elő (egy eszköz, nem az egész memória)
-        "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat"),
+        # 11-30: a `forraskod` (a Bridge saját forrásának keresője) is itt — a leírás nem nőhet; a Bridge saját szavára
+        # a kód a rejtett `forraskod` kategóriát tölti elő (egy eszköz)
+        "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat",
+                     "forraskod"),
         "minta": r"emlekszel|korabban|multkor|dontott|dontottunk|tudasbazis|elozmen|memori|\bregi\b|chat\s?gpt|"
                  r"gemini|masodik\s+velemeny|ellenorizd|mikor\s+(dont|beszel|volt)",
         "utmutato": U_MEMORIA,
@@ -507,7 +510,11 @@ U_ERINTETTSEG = """ÉRINTETTSÉG (`erintettseg`): mi változott (jogszabály, §
 U_FELADAT_MODOSITAS = """MEGLÉVŐ FELADAT (`update_task`): a számot a list_tasks adja („#13” → task_id=13). „Írd át a \
 címét” → title; „zárd le”, „kész” → status="completed"; „törölhető”, „elavult”, „nem kell” → status="cancelled" (törlés \
 nincs, a sor megmarad); jegyzet → note (a leírás végére kerül). A válaszban az előtte–utána cím és állapot."""
+#: 11-30: a Bridge saját forrásának keresője (`forraskod`, forraskod.py) — a Bridge saját szavára a kód tölti elő
+U_FORRASKOD = """FORRÁSKÓD (`forraskod`): a Bridge saját szavát (jelentés, jelzés, ügynök szava) a Bridge kódjában keresd: a \
+`fájl:sor` és a környezete megmondja, mi ez és mit mér. Röviden, egyszerűen magyarázd el; ne mondd, hogy nem ismered."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
+    "forraskod": {"leiras": "a Bridge saját forráskódja", "eszkozok": ("forraskod",), "utmutato": U_FORRASKOD},
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     # 11-30 (Faber #11): a feladat címe, állapota, lezárása → a kód tölti elő (`feladat_modositas_szandek`); a modell a
     # látható `naptar_feladat` betöltésével maga is megkapja
@@ -594,6 +601,23 @@ def feladat_modositas_szandek(szoveg: str, elozo: str = "") -> bool:
         return False
     sajat = set(szandek(szoveg))
     return not sajat or (bool(_FELADAT_IGE_MINTA.search(s)) and sajat <= {"dokumentum"})
+
+
+#: 11-30 („FITNESZ? / mi az a heti fitnesz?”): a jelentés-szóra visszakérdezés — „mi az a/az …”, „mit jelent”, „az meg
+#: mi (a macska)?” —, vagy egy Bridge-szó (fogalomtar.py). A „mi a helyzet?” nem ilyen.
+_MI_AZ_A = re.compile(r"\bmi\s+az\s+az?\b|\bmit\s+jelent|\baz\s+meg\s+mi\b|\bmi\s+a\s+macska|\bmi\s+(is\s+)?ez\s+a\b|"
+                      r"\bmi\s+ez\s+az?\b")
+
+
+def forraskod_szandek(szoveg: str) -> bool:
+    """A Bridge saját szavára vagy egy jelentésre visszakérdez-e — LLM nélkül (a `forraskod` előtöltéséhez)."""
+    if _MI_AZ_A.search(ekezet_nelkul(szoveg)):
+        return True
+    try:
+        import fogalomtar
+        return bool(fogalomtar.illok(szoveg))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def homokozo_szandek(szoveg: str) -> bool:

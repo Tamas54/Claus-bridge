@@ -11101,18 +11101,88 @@ async def _telegram_push_strict(text: str):
                   "parse_mode": "HTML", "disable_web_page_preview": True})
         if r.status_code != 200:
             raise RuntimeError(f"Telegram HTTP {r.status_code}: {r.text[:200]}")
+    _proaktiv_elozmenybe(text)
 
 
 async def _telegram_push(text: str):
     """Send push notification to Telegram.
 
     Bridge UI v2 (2026-11-22): ha egy webes beszélgetési kör fut (`kimenet.AKTUALIS`), a szöveg annak a körnek
-    szól — a felület mutatja, Telegramra nem megy. Minden más (Telegram-kör, ütemező, lezárt kör) változatlan."""
+    szól — a felület mutatja, Telegramra nem megy. Minden más (Telegram-kör, ütemező, lezárt kör) változatlan.
+    11-30: ami a Kommandant körén KÍVÜL megy ki (ütemezett jelentés, jelzés, figyelő), az a Feldwebel-előzménybe is
+    bekerül (`_proaktiv_elozmenybe`) — a Kommandant válasza erre a Feldwebelnél folytatódik."""
     _kor_kimondta(text)
     if kimenet.elkap(text):
         return
+    if await _telegram_kuld(text):
+        _proaktiv_elozmenybe(text)
+
+
+# ══ PROAKTÍV ÜZENET → FELDWEBEL-ELŐZMÉNY (2026-11-30, Faber #13 általánosítva) ═══════════════════════════════════
+# A Kommandant a hétfői „Piac-eltérés — heti fitnesz” jelentésre: „FITNESZ? / mi az a heti fitnesz?” A Feldwebel nem
+# látta, mire kérdez: az ütemezett üzenet csak Telegramra ment. A Faber szerint más proaktív üzenet (a közlés-figyelőé
+# és a többi) ugyanígy előzmény nélkül ment ki. EGY központi hely: a Telegram-küldés (`_telegram_push`, a NOTRUF
+# szigorú útja, és a közös értesítő más csatornája) — ami a Kommandant körén KÍVÜL megy ki, az a Feldwebel-előzménybe is
+# bekerül (`feldwebel.history.proaktiv_hozzaad`). Alapból CSAK-CLAUDE jellel (személyes adat lehet benne: levél, naptár,
+# saját adat — SiliconFlow-modell nem látja); a nyilvános adatot a küldője jelöli (`proaktiv_kuldo(nyilvanos=True)`:
+# piac-eltérés, közlés-figyelő, piaci brief). A `SZEMELYES_JEL`-es szöveg mindig csak-Claude. A meglévő saját
+# előzmény-írókkal (Nachtschicht, tanuló, reggeli nyitó, feladat-ügynök, feladat-főkönyv) egy sor marad.
+_PROAKTIV: contextvars.ContextVar[dict | None] = contextvars.ContextVar("proaktiv_kuldo", default=None)
+#: a Kommandant üzenetének LLM nélküli feldolgozása (hang, melléklet, fül — a nyugta nem proaktív): `{"lezart": bool}`
+_KOMMANDANT_UZENET: contextvars.ContextVar[dict | None] = contextvars.ContextVar("kommandant_uzenet", default=None)
+
+
+@contextlib.contextmanager
+def _kommandant_uzenete():
+    """A blokkban kiküldött szöveg a Kommandant üzenetére adott válasz (nyugta, átirat), nem proaktív. A blokkból indult
+    háttérmunka a blokk vége után már proaktívan szól (a jelző a kontextus-másolatban is lezárul)."""
+    allapot = {"lezart": False}
+    tok = _KOMMANDANT_UZENET.set(allapot)
+    try:
+        yield
+    finally:
+        allapot["lezart"] = True
+        _KOMMANDANT_UZENET.reset(tok)
+
+
+def proaktiv_kuldo(kuld, *, felado: str = "bridge", nyilvanos: bool = False):
+    """Egy ütemezett küldő burka: a küldés alatt a központi előzmény-írás tudja, ki küld és nyilvános-e az adat."""
+    async def _kuld(szoveg, *a, **kw):
+        tok = _PROAKTIV.set({"felado": felado, "nyilvanos": nyilvanos})
+        try:
+            return await kuld(szoveg, *a, **kw)
+        finally:
+            _PROAKTIV.reset(tok)
+    _kuld.__wrapped__ = kuld            # a burkolt küldő (a huzalozás-tesztek ezt nézik)
+    _kuld.proaktiv = {"felado": felado, "nyilvanos": nyilvanos}
+    return _kuld
+
+
+def _proaktiv_elozmenybe(szoveg) -> bool:
+    """A Kommandant körén kívül kiküldött üzenet a Feldwebel-előzménybe. A Kommandant körében (a válasz, a nyugta, a
+    hibaüzenet — a kör maga ír előzményt) nem; a kör vége után (a körből indult háttérmunka eredménye) igen. Sosem dob.
+    → beírta-e."""
+    try:
+        if not FELDWEBEL_ENABLED or not str(szoveg or "").strip():
+            return False
+        for a in (_KOR_ALLAPOT.get(), _KOMMANDANT_UZENET.get()):
+            if a is not None and not a.get("lezart"):
+                return False
+        p = _PROAKTIV.get() or {}
+        from feldwebel.history import proaktiv_hozzaad
+        csak_claude = not p.get("nyilvanos") or llm_kapu.SZEMELYES_JEL in str(szoveg)
+        return proaktiv_hozzaad(TELEGRAM_CHAT_ID or "web", str(szoveg), p.get("felado") or "bridge",
+                                csak_claude=csak_claude)
+    except Exception as e:  # noqa: BLE001 — az előzmény hibája a küldést nem állíthatja meg
+        logger.warning("proaktív üzenet: nem került a Feldwebel-előzménybe: %s", e)
+        return False
+
+
+async def _telegram_kuld(text: str) -> bool:
+    """A nyers Telegram-küldés (darabolva, HTML-hibánál sima szövegként). → True, ha a Telegram-út be van állítva, és a
+    küldés kivétel nélkül lefutott."""
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        return
+        return False
     try:
         import httpx
         async with httpx.AsyncClient(timeout=15) as client:
@@ -11129,8 +11199,10 @@ async def _telegram_push(text: str):
                         json={"chat_id": TELEGRAM_CHAT_ID, "text": _re_module.sub(r"<[^>]+>", "", darab),
                               "disable_web_page_preview": True},
                     )
+        return True
     except Exception as e:
         logger.error("Telegram push failed: %s", e)
+        return False
 
 
 async def _telegram_szoveg(text: str):
@@ -11152,7 +11224,8 @@ TELEGRAM_DARAB = 3900
 
 # A KÖZÖS ÉRTESÍTŐ (2026-11-29, Opus-prompt 05, csatorna_bekotes.ertesit): elsődleges csatorna nélkül PONTOSAN a mai
 # Telegram-út (ugyanezek a függvények, késői kötéssel — a tesztek a server függvényeit cserélhetik).
-csatorna_bekotes.beallit(telegram=lambda t: _telegram_push(t), telegram_szigoru=lambda t: _telegram_push_strict(t))
+csatorna_bekotes.beallit(telegram=lambda t: _telegram_push(t), telegram_szigoru=lambda t: _telegram_push_strict(t),
+                         elozmeny=lambda t: _proaktiv_elozmenybe(t))
 
 
 def telegram_darabol(text: str, hatar: int = TELEGRAM_DARAB) -> list[str]:
@@ -12020,11 +12093,14 @@ def _feldwebel_kerdezett(chat_id: str, percen_belul: int = 30) -> bool:
     try:
         conn = get_db()
         try:
+            # 11-30: a Bridge proaktív üzenete (jelentés, jelzés) nem a Feldwebel kérdése — azt átugorja
             row = conn.execute("SELECT role, content, timestamp FROM telegram_history WHERE chat_id = ? "
+                               "AND COALESCE(agent_id, '') NOT LIKE 'proaktiv/%' "
                                "ORDER BY timestamp DESC LIMIT 1", (str(chat_id),)).fetchone()
         finally:
             conn.close()
-        if not row or row["role"] != "assistant" or "?" not in (row["content"] or ""):
+        from feldwebel.history import lepesek_szetvalaszt
+        if not row or row["role"] != "assistant" or "?" not in lepesek_szetvalaszt(row["content"])[0]:
             return False
         mikor = datetime.fromisoformat(row["timestamp"])
         if mikor.tzinfo is None:
@@ -12200,6 +12276,8 @@ def _kommandant_kor(fv):
                 finally:
                     _kor_zar(gy, allapot)
         finally:
+            # a körből indult háttérmunka (a kontextus másolatával) a kör vége után már proaktívan szól
+            allapot["lezart"] = True
             _KOR_ALLAPOT.reset(tok)
     return burok
 
@@ -12458,6 +12536,77 @@ async def _asszisztens_kor(text: str, k: "kimenet.Kimenet", csatorna: str = "web
     return k
 
 
+# ══ GOMBNYOMÁS (Faber [Mehet] / [Mégse]) — 2026-11-30 ═══════════════════════════════════════════════════════════
+# A Kommandant 11-30-án 15 mp alatt ötször nyomta meg a #11 [Mehet] gombját (`faber:gomb` sorok 09:51:49–09:52:04):
+# a gomb nem adott azonnali visszajelzést (a válasz-buborék csak a továbbítás — felhős kérelemnél a beolvasztás — UTÁN
+# ment), a billentyűzet ott maradt, és mind az öt nyomás a Faberhez ment (4 db „nincs mit eldönteni”). Most: az első
+# nyomásra AZONNAL „✓ Megkaptam” buborék és a billentyűzet lekerül (`editMessageReplyMarkup`); ugyanaz a gomb-adat
+# `GOMB_ISMETLES_S`-en belül még egyszer → csendben eldobva (a buborék megáll, a Faber nem kapja meg).
+GOMB_ISMETLES_S = 300.0
+GOMB_NYUGTA = "✓ Megkaptam"
+#: gomb-adat → az első nyomás ideje (memóriában: rövid ablak, újraindulás után a lekerült billentyűzet véd)
+_GOMB_LATTA: dict[str, float] = {}
+
+
+async def _telegram_api(metodus: str, adat: dict) -> bool:
+    """Egy Bot API-hívás (gombnyugta, billentyűzet). → sikerült-e. Sosem dob."""
+    if not TELEGRAM_BOT_TOKEN:
+        return False
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{metodus}", json=adat)
+            return r.status_code == 200
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Telegram %s failed: %s", metodus, e)
+        return False
+
+
+def _gomb_ismetles(adat: str, most: float | None = None) -> bool:
+    """Ugyanez a gomb-adat az ablakon belül már jött-e; ha nem, most jegyzi. A lejárt bejegyzések törlődnek."""
+    most = time.time() if most is None else most
+    for k in [k for k, t in _GOMB_LATTA.items() if most - t > GOMB_ISMETLES_S]:
+        _GOMB_LATTA.pop(k, None)
+    if adat in _GOMB_LATTA:
+        return True
+    _GOMB_LATTA[adat] = most
+    return False
+
+
+async def _gomb_kezel(cq: dict) -> str:
+    """Egy gombnyomás (callback_query) a Kommandanttól. → mi lett: „idegen” | „ismetles” | „felho” | „relay” |
+    „ismeretlen”. Az első nyomásra azonnal nyugta és a billentyűzet le; az ismétlés csendben eldobva."""
+    if str((cq.get("from") or {}).get("id", "")) != TELEGRAM_CHAT_ID:
+        return "idegen"
+    adat = str(cq.get("data") or "")
+    if _gomb_ismetles(adat):
+        await _telegram_api("answerCallbackQuery", {"callback_query_id": cq.get("id")})   # a buborék megáll, csendben
+        logger.info("Telegram-gomb: ismételt nyomás (%s) — eldobva", adat.split(":")[0])
+        return "ismetles"
+    gomb = faber_relay.gomb_e(adat)
+    await _telegram_api("answerCallbackQuery", {"callback_query_id": cq.get("id"),
+                                                "text": GOMB_NYUGTA if gomb else "Ismeretlen gomb"})
+    if not gomb:
+        return "ismeretlen"
+    uz = cq.get("message") or {}
+    if uz.get("message_id") and (uz.get("chat") or {}).get("id") is not None:
+        await _telegram_api("editMessageReplyMarkup", {"chat_id": uz["chat"]["id"], "message_id": uz["message_id"],
+                                                       "reply_markup": {"inline_keyboard": []}})
+    # 11-30 (09): a FELHŐS kérelem gombját a merge-komponens viszi; a gépié a relayen megy
+    felho_valasz = await faber_api.gomb_kezel_async(adat) if "faber_api" in globals() else None
+    if felho_valasz is not None:
+        await _telegram_push(felho_valasz)
+        return "felho"
+    conn = get_db()
+    try:
+        ok = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "gomb", adat, now())
+    finally:
+        conn.close()
+    if not ok:
+        await _telegram_push("A gombnyomást nem tudtam továbbítani a Fabernek: nincs Telegram-token a Bridge-en.")
+    return "relay"
+
+
 async def _telegram_poll_loop():
     """Poll Telegram Bot API for incoming messages from Kommandant."""
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -12498,29 +12647,7 @@ async def _telegram_poll_loop():
                     _telegram_state["last_update_id"] = update["update_id"]
                     cq = update.get("callback_query")
                     if cq:   # gombnyomás: a Faber jóváhagyó gombja (mehet/megse:<szám>:<kód>) aláírva továbbítva
-                        if str(cq.get("from", {}).get("id", "")) == TELEGRAM_CHAT_ID:
-                            adat = cq.get("data", "")
-                            valasz = "Ismeretlen gomb"
-                            # 11-30 (09): a FELHŐS kérelem gombját a merge-komponens viszi; a gépié a relayen megy
-                            felho_valasz = (await faber_api.gomb_kezel_async(adat)
-                                            if faber_relay.gomb_e(adat) and "faber_api" in globals() else None)
-                            if felho_valasz is not None:
-                                valasz = felho_valasz[:190]
-                                await _telegram_push(felho_valasz)
-                            elif faber_relay.gomb_e(adat):
-                                conn = get_db()
-                                try:
-                                    ok = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "gomb", adat, now())
-                                finally:
-                                    conn.close()
-                                valasz = "Továbbítva a Fabernek" if ok else "A Faber-továbbítás nem megy"
-                            try:
-                                async with httpx.AsyncClient(timeout=10) as cq_client:
-                                    await cq_client.post(
-                                        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/answerCallbackQuery",
-                                        json={"callback_query_id": cq["id"], "text": valasz})
-                            except Exception as e:
-                                logger.warning("answerCallbackQuery failed: %s", e)
+                        await _gomb_kezel(cq)
                         continue
                     msg = update.get("message", {})
                     text = msg.get("text", "")
@@ -12535,17 +12662,20 @@ async def _telegram_poll_loop():
                     # FÜL (2026-11-30, 12/7): a felvett megbeszélés („fül”, „megbeszélés”, „hívás” felirat; öt percnél
                     # hosszabb hang; hangfájl dokumentumként) → átirat → teendő-javaslat (ful.py). A rövid diktálás marad.
                     if ful.telegram_ful(msg):
-                        await _ful_fogad(msg, chat_id)
+                        with _kommandant_uzenete():
+                            await _ful_fogad(msg, chat_id)
                         continue
                     if msg.get("voice") or msg.get("audio") or msg.get("video_note"):
-                        await _hang_fogad(msg, chat_id)
+                        with _kommandant_uzenete():
+                            await _hang_fogad(msg, chat_id)
                         continue
 
                     # MELLÉKLET (2026-11-22): fénykép, dokumentum, album → Studio + átirat → a Feldwebel (melleklet.py).
                     # A régi út (Kimi-képleírás, a Feldwebel nélkül) nem emlékezett a képre és nem kérdezett vissza;
                     # a dokumentumot (PDF, Word) pedig némán eldobta.
                     if msg.get("photo") or msg.get("document"):
-                        await _melleklet_fogad(msg, chat_id)
+                        with _kommandant_uzenete():
+                            await _melleklet_fogad(msg, chat_id)
                         continue
 
                     if text:
@@ -13131,7 +13261,9 @@ try:
     _market_brief.set_ai_query(ai_query)
     # Telegram delivery: every successful brief also goes to the Kommandant's
     # Telegram in human-readable form (besides the NOFX push / local file).
-    _market_brief.set_telegram_push(_telegram_push)
+    # 11-30: nyilvános piaci adat — a Feldwebel-előzménybe jel nélkül (a központi úton)
+    _market_brief.set_telegram_push(proaktiv_kuldo(lambda t: _telegram_push(t), felado="piaci-brief",
+                                                   nyilvanos=True))
     # A briefek TARTOS tarolasa: a fajl-archivum a /app alatt EFEMER, minden
     # deploy elmossa. DB nelkul a brief sehol nem marad meg — nem lehet
     # visszanezni, es nem lehet MASHOL (pl. az Echoloton) megjelentetni.
@@ -13514,24 +13646,14 @@ async def _tanulo_jelentes_kuld(szoveg: str) -> None:
             logger.warning("tanuló: a heti jelentés nem került a Feldwebel-előzménybe: %s", e)
 
 
-#: a piac-eltérés üzenetének felcímkéje a Feldwebel-előzményben (Faber #13)
+#: a piac-eltérés üzenetének feladója a Feldwebel-előzményben (Faber #13)
 PIAC_ELTERES_FELADO = "piac-elteres"
 
-
-async def _piac_elteres_kuld(szoveg: str) -> None:
-    """A piac-eltérés üzenete (árnyék-jelzés, hétfőn a heti fitnesz) a Telegramra, ÉS a Feldwebel-előzménybe (Faber #13,
-    11-30). A Kommandant visszakérdezett a jelentésre („FITNESZ? Az meg mi a macska?”), de a Feldwebel nem látta, mire
-    kérdez, mert az ütemezett üzenet csak Telegramra ment. Most a válasz a Feldwebelnél folytatódik. Nyilvános piaci
-    adat, személyes adat nincs benne, ezért nem kap csak-Claude jelet. Az előzmény hibája a küldést nem állítja meg."""
-    await _telegram_push(szoveg)
-    if FELDWEBEL_ENABLED:
-        try:
-            import html as _html
-            from feldwebel.history import add_message
-            add_message(TELEGRAM_CHAT_ID or "web", "assistant",
-                        _html.unescape(_re_module.sub(r"<[^>]+>", "", str(szoveg or ""))), PIAC_ELTERES_FELADO)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("piac_elteres: az üzenet nem került a Feldwebel-előzménybe: %s", e)
+#: A piac-eltérés üzenete (árnyék-jelzés, hétfőn a heti elszámolás) a Telegramra, ÉS a Feldwebel-előzménybe (Faber #13,
+#: 11-30): a Kommandant visszakérdezett a jelentésre („FITNESZ? Az meg mi a macska?”), de a Feldwebel nem látta, mire
+#: kérdez. 11-30-tól a központi úton (`_proaktiv_elozmenybe`); nyilvános piaci adat, személyes adat nincs benne, ezért
+#: nem kap csak-Claude jelet. Az előzmény hibája a küldést nem állítja meg.
+_piac_elteres_kuld = proaktiv_kuldo(lambda t: _telegram_push(t), felado=PIAC_ELTERES_FELADO, nyilvanos=True)
 
 
 async def _tanulo_heti() -> None:
@@ -13987,7 +14109,8 @@ hopsz.beallit(get_db=get_db, memoria_ir=memoria_ir, bot_token=lambda: TELEGRAM_B
 
 # KÖZLÉS-FIGYELŐ (11-23, kozles_figyelo.py): a jelzés a Kommandantnak (_telegram_push), az X csak tervezet (action_drafts);
 # a tár az elso_kozles Postgrese (ELSO_KOZLES_PG_DSN). KOZLES_FIGYELO=0: semmi.
-kozles_figyelo.beallit(get_db=get_db, telegram=csatorna_bekotes.ertesit_rendes)     # 11-29 (05): a közös értesítőn
+kozles_figyelo.beallit(get_db=get_db, telegram=proaktiv_kuldo(csatorna_bekotes.ertesit_rendes, felado="kozles-figyelo",
+                                                              nyilvanos=True))     # 11-29 (05): a közös értesítőn
 
 
 def _automatizmus_tarol(nev: str, d: dict) -> int:
