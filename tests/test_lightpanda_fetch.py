@@ -380,3 +380,114 @@ def test_host_port_comes_from_the_url(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", HeaderSpy)
     _run(server._lightpanda_markdown("https://x.example/"))
     assert captured.get("Host") == "localhost:9999", "a Host portja nem a URL-ből jön"
+
+
+# ── 8. A session-zárás is localhost-Host-tal megy (11-30, élesben mérve) ──
+
+def test_delete_carries_the_localhost_host_header(monkeypatch):
+    """Élesben, a bekötés estéjén: a POST átment, de minden DELETE-et a
+    rebinding-őr elutasított ("rejected request host"), mert a lezárásból
+    hiányzott a Host. Így MINDEN hívás ~35 MB-os sessiont hagyott bent."""
+    import httpx
+    monkeypatch.setattr(server, "LIGHTPANDA_ENABLED", True)
+    monkeypatch.setattr(server, "LIGHTPANDA_URL", "http://lp.railway.internal:8080/mcp")
+    deletes = []
+
+    class DeleteSpy(FakeClient):
+        async def post(self, url, json=None, headers=None):
+            return _ok(ARTICLE)
+
+        async def request(self, method, url, headers=None):
+            deletes.append((method, dict(headers or {})))
+            return FakeResponse(202)
+
+    monkeypatch.setattr(httpx, "AsyncClient", DeleteSpy)
+    _run(server._lightpanda_markdown("https://x.example/"))
+    assert deletes and deletes[0][0] == "DELETE"
+    assert deletes[0][1].get("Host") == "localhost:8080", (
+        f"a DELETE Host-ja {deletes[0][1].get('Host')!r} — a Lightpanda 403-mal dobja, a session bent marad")
+    assert deletes[0][1].get("Mcp-Session-Id")
+
+
+# ── 9. Az önvizsgálat ÉLŐ próbája: render + zárás, nem a cikk-kapu ───────
+
+class _R:
+    def __init__(self, status_code, payload=None, text=""):
+        self.status_code, self._p, self.text = status_code, payload, text
+
+    def json(self):
+        return self._p
+
+
+def _proba_kornyezet(monkeypatch, post, delete):
+    monkeypatch.setattr(server, "LIGHTPANDA_ENABLED", True)
+    monkeypatch.setattr(server, "LIGHTPANDA_URL", "http://lp.railway.internal:8080/mcp")
+    hivasok = []
+
+    def fake(method, url, **kw):
+        hivasok.append((method, kw.get("headers") or {}))
+        return (post if method == "POST" else delete), []
+
+    monkeypatch.setattr(server, "_proba_keres", fake)
+    return hivasok
+
+
+_EXAMPLE = ("# Example Domain\n\nThis domain is for use in documentation examples "
+            "without needing permission. Avoid use in operations.\n\nLearn more")
+
+
+def test_probe_green_on_short_known_page(monkeypatch):
+    """Az example.com 156 karakter — a cikk-kapun elbukik, de a FOK él.
+    A régi próba ezért mérte az élő Lightpandát halottnak."""
+    h = _proba_kornyezet(monkeypatch,
+                         _R(200, {"result": {"content": [{"text": _EXAMPLE}], "isError": False}}),
+                         _R(202))
+    ok, detail, chars = server._lightpanda_proba()
+    assert ok is True, detail
+    assert chars == len(_EXAMPLE)
+    assert [m for m, _ in h] == ["POST", "DELETE"]
+    assert all(hd.get("Host") == "localhost:8080" for _, hd in h)
+    assert h[0][1]["Mcp-Session-Id"] == h[1][1]["Mcp-Session-Id"]
+
+
+def test_probe_red_when_session_close_is_rejected(monkeypatch):
+    _proba_kornyezet(monkeypatch,
+                     _R(200, {"result": {"content": [{"text": _EXAMPLE}], "isError": False}}),
+                     _R(403, text="Forbidden"))
+    ok, detail, _ = server._lightpanda_proba()
+    assert ok is False
+    assert "lezárása bukott" in detail and "403" in detail
+
+
+@pytest.mark.parametrize("post,jel", [
+    (_R(403, text="Forbidden"), "HTTP 403"),
+    (_R(200, {"error": {"code": -32601}}), "RPC-hiba"),
+    (_R(200, {"result": {"content": [{"text": "CouldntConnect"}], "isError": True}}), "hibát adott"),
+    (_R(200, {"result": {"content": [{"text": ""}], "isError": False}}), "nem a várt oldal"),
+])
+def test_probe_red_on_render_failures(monkeypatch, post, jel):
+    _proba_kornyezet(monkeypatch, post, _R(202))
+    ok, detail, _ = server._lightpanda_proba()
+    assert ok is False and jel in detail, detail
+
+
+def test_probe_transport_failure(monkeypatch):
+    monkeypatch.setattr(server, "LIGHTPANDA_ENABLED", True)
+    monkeypatch.setattr(server, "LIGHTPANDA_URL", "http://lp.railway.internal:8080/mcp")
+    monkeypatch.setattr(server, "_proba_keres", lambda m, u, **kw: (None, ["ConnectError: refused"]))
+    ok, detail, _ = server._lightpanda_proba()
+    assert ok is False and "transport" in detail and "refused" in detail
+
+
+def test_probe_unknown_when_not_configured(monkeypatch):
+    monkeypatch.setattr(server, "LIGHTPANDA_ENABLED", False)
+    ok, detail, _ = server._lightpanda_proba()
+    assert ok is None and "LIGHTPANDA_URL" in detail
+    assert server._probe_lightpanda().ok is None
+
+
+def test_probe_releases_the_render_queue(monkeypatch):
+    _proba_kornyezet(monkeypatch, _R(500, text="x"), _R(202))
+    server._lightpanda_proba()
+    assert server._LIGHTPANDA_SEMAPHORE.acquire(timeout=0), "a próba bent hagyta a render-sor zárát"
+    server._LIGHTPANDA_SEMAPHORE.release()

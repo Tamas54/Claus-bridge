@@ -6813,9 +6813,16 @@ async def _lightpanda_markdown(url: str, max_bytes: int = 20000,
             finally:
                 # Best effort, and deliberately outside the success path: a
                 # leaked session costs 35 MB whether the call worked or not.
+                # ⚠️ The DELETE needs the SAME localhost Host header: without it
+                # the rebinding guard 403s the close, every session stays open
+                # and the service creeps towards OOM at 35 MB a call. Measured
+                # live on 11-30 ("rejected request host" on each DELETE).
                 try:
-                    await client.request("DELETE", LIGHTPANDA_URL,
-                                         headers={"Mcp-Session-Id": session_id})
+                    zar = await client.request("DELETE", LIGHTPANDA_URL, headers={
+                        "Mcp-Session-Id": session_id, "Host": headers["Host"]})
+                    if not 200 <= zar.status_code < 300:
+                        logger.warning("lightpanda session close status=%d — leaking ~35 MB",
+                                       zar.status_code)
                 except Exception:
                     pass
         if resp.status_code != 200:
@@ -7638,20 +7645,20 @@ async def debug_web_search(query: str, caller: str = "") -> str:
         out["lightpanda"] = {"attempted": False, "status_msg": "LIGHTPANDA_URL not set"}
     else:
         t_lp = time.time()
-        probe_url = "https://example.com/"
         try:
-            md = await _lightpanda_markdown(probe_url, max_bytes=4000)
+            # NOT through `_lightpanda_markdown`: its article gate (≥500 chars,
+            # 3 long sentences) rejects example.com by design, so the old probe
+            # reported a live tier as dead on every call (11-30: 156 chars,
+            # "too short"). The probe measures render + session close instead.
+            ok, detail, chars = await asyncio.to_thread(_lightpanda_proba)
             out["lightpanda"] = {
                 "attempted": True,
                 "url": LIGHTPANDA_URL,
-                "probe_url": probe_url,
+                "probe_url": _LP_PROBA_URL,
                 "elapsed_ms": int((time.time() - t_lp) * 1000),
-                # None here means "did not pass the gate" — which covers a dead
-                # service, a blocked page AND the cold-start race that returns
-                # an empty body with isError:false. Deliberately one field: from
-                # the caller's side all three mean the tier did not deliver.
-                "usable": md is not None,
-                "chars": len(md or ""),
+                "usable": ok,
+                "chars": chars,
+                "detail": detail,
             }
         except Exception as e:
             out["lightpanda"] = {"attempted": True, "url": LIGHTPANDA_URL,
@@ -10872,6 +10879,67 @@ def _probe_brave_mcp() -> selfdiag.ProbeResult:
                                 + _botlas_utoirat(botlasok))
 
 
+_LP_PROBA_URL = "https://example.com/"
+_LP_PROBA_JEL = "Example Domain"
+
+
+def _lightpanda_proba() -> tuple[bool | None, str, int]:
+    """Él-e a render-fok: egy ISMERT statikus oldal letöltése + a session lezárása. → (ok, részlet, karakter).
+
+    Nem a `_lightpanda_markdown`-on át: annak cikk-kapuja (≥500 karakter, 3 hosszú mondat) az example.com-ot
+    szándékosan eldobja, így a régi próba az élő fokot is halottnak mérte (11-30: 156 karakter, „too short”).
+    A lezárást is méri: ha a DELETE nem megy át (11-30: a Host-fejléc hiányzott → 403), minden hívás ~35 MB-ot
+    hagy bent, és a szolgáltatás csendben megtelik — ez ugyanúgy hiba, mint ha nem válaszolna.
+    """
+    if not LIGHTPANDA_ENABLED:
+        return None, "LIGHTPANDA_URL nincs beállítva ezen a service-en", 0
+    import uuid as _uuid
+    from urllib.parse import urlsplit as _urlsplit
+    sid = f"claus-proba-{_uuid.uuid4().hex[:10]}"
+    host = f"localhost:{_urlsplit(LIGHTPANDA_URL).port or 8080}"
+    # ugyanaz a sor, mint az éles hívásoké: a próba ne nyisson párhuzamos böngésző-sessiont
+    if not _LIGHTPANDA_SEMAPHORE.acquire(timeout=20):
+        return False, "foglalt: 20 s alatt sem szabadult fel a render-sor", 0
+    try:
+        r, botlasok = _proba_keres(
+            "POST", LIGHTPANDA_URL, timeout=20,
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                  "params": {"name": "markdown", "arguments": {"url": _LP_PROBA_URL, "maxBytes": 4000}}},
+            headers={"Content-Type": "application/json", "Mcp-Session-Id": sid, "Host": host})
+        zar, _ = _proba_keres("DELETE", LIGHTPANDA_URL, timeout=10,
+                              headers={"Mcp-Session-Id": sid, "Host": host})
+    finally:
+        _LIGHTPANDA_SEMAPHORE.release()
+    if r is None:
+        return False, (f"transport: {len(botlasok)}/{_PROBA_KISERLET} kísérlet bukott — "
+                       f"{botlasok[-1] if botlasok else '?'}"), 0
+    if r.status_code != 200:
+        return False, f"HTTP {r.status_code}: {r.text[:160]}", 0
+    try:
+        data = r.json()
+    except Exception:  # noqa: BLE001
+        return False, f"nem JSON a válasz: {r.text[:160]}", 0
+    if "error" in data:
+        return False, f"RPC-hiba: {str(data['error'])[:160]}", 0
+    result = data.get("result") or {}
+    text = ((result.get("content") or [{}])[0].get("text") or "").strip()
+    if result.get("isError"):
+        return False, f"a böngésző hibát adott: {text[:160]}", len(text)
+    if _LP_PROBA_JEL not in text:
+        return False, f"nem a várt oldal jött vissza ({len(text)} karakter): {text[:120]!r}", len(text)
+    if zar is None or not 200 <= zar.status_code < 300:
+        allapot = "nincs válasz" if zar is None else f"HTTP {zar.status_code}"
+        return False, (f"render rendben ({len(text)} karakter), de a session lezárása bukott ({allapot}) — "
+                       "minden hívás ~35 MB-ot hagy bent"), len(text)
+    return True, f"render + session-zárás rendben ({len(text)} karakter, {_LP_PROBA_URL})" \
+                 + _botlas_utoirat(botlasok), len(text)
+
+
+def _probe_lightpanda() -> selfdiag.ProbeResult:
+    ok, detail, _ = _lightpanda_proba()
+    return selfdiag.ProbeResult("mcp", ok, detail)
+
+
 def _probe_google(kind: str, svc_key: str, ok_key: str, err_key: str, msg_key: str):
     """A Gmail/Naptár próbája — a TÉNYLEGES hívások nyomából, nem a kliens puszta létezéséből.
 
@@ -10913,11 +10981,7 @@ for _a, _m in SILICONFLOW_MODELS.items():
 selfdiag.register_probe("searxng", "json_api", _probe_searxng)
 # KASSZA (11-30, 10): az egyenlegek szerve — piros, ha él egy 402, vagy valami 3 napon belül fogy el
 selfdiag.register_probe("kassza", "egyenlegek", kassza_bekotes.onvizsgalat)
-selfdiag.register_probe("lightpanda", "mcp",
-                        lambda: selfdiag.ProbeResult(
-                            "mcp", None, "LIGHTPANDA_URL nincs beállítva ezen a service-en")
-                        if not LIGHTPANDA_ENABLED else
-                        selfdiag.ProbeResult("mcp", True, "konfigurálva"))
+selfdiag.register_probe("lightpanda", "mcp", _probe_lightpanda)
 selfdiag.register_probe("database", "sqlite", _probe_db)
 selfdiag.register_probe("google", "gmail",
                         _probe_google("gmail", "gmail_service", "gmail_last_ok", "gmail_last_error",
