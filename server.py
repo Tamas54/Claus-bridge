@@ -5435,34 +5435,6 @@ SUBAGENT_TOOLS_DIRECTIVE = (
 )
 
 
-async def _fetch_url_text(url: str, max_chars: int = 30000) -> str:
-    """Fetch a URL and return the article text. Used by the sub-agent web_fetch tool.
-
-    Runs the shared extraction ladder (trafilatura -> readability -> regex)
-    rather than a bare tag-strip: the old regex path handed the model a page
-    whose majority was navigation and footer, and on some sites cut the
-    article's own lead out of the window entirely.
-
-    Caps at max_chars to keep the tool-result payload bounded.
-    """
-    import httpx  # nincs modul-szintű httpx import a server.py-ban — enélkül NameError volt
-    if not url or not (url.startswith("http://") or url.startswith("https://")):
-        return json.dumps({"error": "valid http(s) URL required"})
-    try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            resp = await client.get(
-                url,
-                headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"},
-            )
-        text, extractor = extract_article_text(resp.text, url)
-        return json.dumps({
-            "url": url, "content": text[:max_chars], "length": len(text),
-            "extractor": extractor,
-        }, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"error": f"fetch failed: {type(e).__name__}: {e}"})
-
-
 def _clean_result_fragment(fragment: str) -> str:
     """Egy keresési találat CÍMÉNEK vagy SNIPPETJÉNEK tisztítása.
 
@@ -5688,7 +5660,11 @@ async def _dispatch_subagent_tool(name: str, args: dict) -> str:
             max_chars = max(500, min(100000, int(args.get("max_chars", 30000))))
         except (TypeError, ValueError):
             max_chars = 30000
-        return await _fetch_url_text(url, max_chars=max_chars)
+        # 12-01: a rizsrakéták is a fetch-LÁNCON (lekeres.py, a Feldwebelével azonos): YouTube → leirat, PDF →
+        # első oldalak, SSL-hiba / üres JS-héj / fal → Lightpanda → brave-mcp → Engine. Eddig egyetlen sima GET volt,
+        # így a JS-oldalt, a PDF-et és a videót csak a Feldwebel olvasta. Adatvédelem: a fokok csak az URL-t kapják.
+        import lekeres
+        return json.dumps(await lekeres.oldal(url, max_kar=max_chars), ensure_ascii=False)
 
     if name == "web_scrape":
         if not BRAVE_MCP_ENABLED:
@@ -6990,7 +6966,7 @@ async def _brave_mcp_scrape(url: str, wait_time: int = 3000) -> dict | None:
     """brave-mcp-server `brave_scrape` — Puppeteer-rendered markdown extraction.
 
     Returns {url, title, markdown, text, metadata} or None.
-    Stronger than _fetch_url_text because it executes JavaScript (handles SPA
+    Stronger than a plain GET because it executes JavaScript (handles SPA
     pages like the Eurostat newsroom that return only an empty shell to plain HTTP).
     """
     if not BRAVE_MCP_ENABLED:

@@ -111,6 +111,9 @@ logger = logging.getLogger("feldwebel.responder")
 
 WEEKDAYS_HU = ["hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap"]
 
+#: Az `ai_task` külön-feladat módjának (agent_tasks) címzettjei: a három rizsrakéta.
+AI_TASK_AGENTEK = ("kimi", "deepseek", "glm5")
+
 # ── Tools definition for DeepSeek ──────────────────────────────────
 
 TOOLS = [
@@ -193,10 +196,11 @@ TOOLS = [
             "news_context": {"type": "string", "description": "Opcionális friss hírkontextus az Echolot-ról: 'general' / 'economy' / 'tech' / 'geopolitics' preset, vagy üres ha nem kell.", "default": "", "enum": ["", "general", "economy", "tech", "geopolitics"]},
         }, "required": ["model", "prompt"]}}},
     {"type": "function", "function": {
-        "name": "ai_task", "description": "Feladat MIND A 3 agentnek párhuzamosan, a háttérben (eredmény: read_task_results). Komplex kutatáshoz, elemzéshez; ugyanazokkal az eszközökkel, mint az ai_query.",
+        "name": "ai_task", "description": "Feladat a 3 agentnek párhuzamosan, a háttérben (eredmény: read_task_results). Komplex kutatáshoz, elemzéshez; ugyanazokkal az eszközökkel, mint az ai_query.",
         "parameters": {"type": "object", "properties": {
             "title": {"type": "string", "description": "Rövid cím"},
-            "description": {"type": "string", "description": "Részletes leírás"},
+            "description": {"type": "string", "description": "Részletes leírás (közös cél)"},
+            "agent_tasks": {"type": "object", "description": "{kimi|deepseek|glm5: saját feladat} — csak ők dolgoznak"},
             "news_context": {"type": "string", "description": "Opcionális friss hírkontextus az Echolot-ról: 'general' / 'economy' / 'tech' / 'geopolitics' preset, vagy üres ha nem kell.", "default": "", "enum": ["", "general", "economy", "tech", "geopolitics"]},
         }, "required": ["title", "description"]}}},
     {"type": "function", "function": {
@@ -2145,13 +2149,34 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"error": "Cím és leírás szükséges"})
         if not ctx.capture_state.get("_ai_task_func"):
             return json.dumps({"error": "AI task nem elérhető"})
+        # 12-01: KÜLÖN FELADAT AGENTENKÉNT (a szerver dispatch-módja). Eddig a Feldwebel csak broadcastolni tudott: a
+        # „Kimi ezt, a GLM azt” kérésből mindhárom ugyanazt kapta. Csak a három rizsrakéta: a Leutnant név szerint
+        # szólítható, és a dispatchból önmagát is hívhatná.
+        kulon = args.get("agent_tasks") or {}
+        if isinstance(kulon, str):
+            try:
+                kulon = json.loads(kulon)
+            except ValueError:
+                return json.dumps({"error": "agent_tasks: {\"kimi\": \"…\", \"deepseek\": \"…\", \"glm5\": \"…\"} alakú legyen"},
+                                  ensure_ascii=False)
+        if not isinstance(kulon, dict):
+            kulon = {}
+        ismeretlen = sorted(k for k in kulon if k not in AI_TASK_AGENTEK)
+        if ismeretlen:
+            return json.dumps({"error": f"ismeretlen agent: {', '.join(ismeretlen)} — csak {', '.join(AI_TASK_AGENTEK)}"},
+                              ensure_ascii=False)
+        kulon = {k: str(v).strip() for k, v in kulon.items() if str(v or "").strip()}
         try:
             now = datetime.now(timezone.utc)
             date_info = f"\n\n[Mai dátum: {now.strftime('%Y.%m.%d')} ({WEEKDAYS_HU[now.weekday()]}). Az adatoknak FRISSNEK kell lenniük!]"
-            result_json = await ctx.capture_state["_ai_task_func"](
-                title=title, description=description + date_info, assigned_by="feldwebel",
-                news_context=news_context,
-            )
+            hivas = {"title": title, "description": description + date_info, "assigned_by": "feldwebel",
+                     "news_context": news_context}
+            if kulon:
+                # a közös cél minden agent saját feladata elé kerül — a dispatch-módban csak a saját promptját látja
+                hivas["agent_tasks"] = json.dumps(
+                    {k: {"prompt": f"KÖZÖS CÉL: {description}\n\nA TE FELADATOD: {v}{date_info}"} for k, v in kulon.items()},
+                    ensure_ascii=False)
+            result_json = await ctx.capture_state["_ai_task_func"](**hivas)
             # Return immediately — user can ask for results later with read_task_results. 11-30: a Kommandant kéréséből
             # ügy lesz — az eredményt a Coordinator veti össze a kéréssel, és ő jelent (coordinator.py)
             return await _coordinator.atadas_utana(name, args, result_json, kor)

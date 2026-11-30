@@ -49,7 +49,7 @@ kifelé ható művelet (levél, közzététel, naptárírás) — ezt te intéze
 - **ai_query**: EGY agent, a válasz itt jön meg (legfeljebb 2 percet vár) — kérdés, vélemény, gyors utánanézés.
 - **ai_task**: mind a 3 agent párhuzamosan, a háttérben (az eredmény read_task_results-szal) — nagyobb kutatás, elemzés.
 - KÖZGAZDASÁGI ADATOKHOZ a dedikált adateszközök kellenek (mnb_rates, market_quote, és a `makro` kategória), NE ai_task!
-- "Adj ki feladatot Kiminek kutatásra" → ai_task(title="...", description="Kimi feladata: ...")
+- "Kimi kutasson, a GLM írjon táblázatot" → ai_task(..., agent_tasks={"kimi": "...", "glm5": "..."})
 - "Kérdezd meg a GLM-et mi a véleménye" → ai_query(model="glm5", prompt="...")
 - "Mind a hárman elemezzétek" → ai_task(title="...", description="...")
 - Tudásbázis-tartalom NEM mehet nekik (a gép is elutasítja).
