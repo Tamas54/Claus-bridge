@@ -1086,6 +1086,7 @@ TILTOTT = frozenset({
     "agora", "story_comments", "draft_reply",                                                  # publikálás
     "ai_query", "ai_task", "create_task", "execute_recipe", "create_recipe", "schedule_recipe",
     "read_task_results", "analyze_upload", "dontes_szimulator",                               # SF-ügynök közvetlenül
+    "update_task",                                     # a feladatlista írása a Feldwebelé/Leutnanté (Faber #11)
     "gmail_poll", "calendar_poll", "chatgpt", "gemini", "faber", "ugynok",                    # mellékhatás, jogbővítés
     "post_tweet", "tweet_posztol"})                                                           # X-re posztolás (11-23)
 SF_TUDASBAZIS_ESZKOZ = ("SiliconFlow-modellű ügynök a tudásbázist nem olvashatja — a Kommandant tudásbázisa csak "

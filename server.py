@@ -117,6 +117,8 @@ import pult
 import ugyvivo
 # KASSZA (2026-11-30, Opus-prompt 10, Fázis 0): az egyenleg-őr — napi mérés, 402 azonnal, a Kommandant csatornáján
 import kassza_bekotes
+# FELADATLISTA (2026-11-30, Faber #11): a Bridge-feladat módosításának EGY útja (MCP update_task + Feldwebel/Leutnant)
+import feladatlista
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -996,12 +998,13 @@ async def create_task(title: str, assigned_to: str, assigned_by: str,
 
 @mcp.tool()
 async def update_task(task_id: int, status: str = None, description: str = None,
-                      replace_description: bool = False, caller: str = "") -> str:
-    """Update a task's status or append notes to its description.
+                      replace_description: bool = False, caller: str = "", title: str = None) -> str:
+    """Update a task's title or status, or append notes to its description.
 
     Args:
         task_id: Task ID
-        status: pending / in_progress / completed / cancelled
+        status: pending / in_progress / completed / cancelled (anything else
+            is rejected — a typo would silently hide the task from the open list)
         description: Notes to APPEND to the existing description (a
             timestamped separator is inserted automatically). The old
             behaviour silently REPLACED the whole description — that wiped
@@ -1010,33 +1013,18 @@ async def update_task(task_id: int, status: str = None, description: str = None,
             `description` instead of appending. Use only deliberately
             (e.g. restoring a clobbered task).
         caller: Instance ID for permission check
+        title: New title (Faber #11, 2026-11-30). Omit to keep the current one.
+
+    There is no delete: close a task with status completed / cancelled.
+    Returns an error (and changes nothing) for an unknown task ID.
     """
     denied = _enforce(caller, "update_task")
     if denied:
         return denied
-    conn = get_db()
-    ts = now()
-    if status:
-        conn.execute("UPDATE tasks SET status=?, updated_at=? WHERE id=?", (status, ts, task_id))
-    if description:
-        if replace_description:
-            conn.execute("UPDATE tasks SET description=?, updated_at=? WHERE id=?",
-                         (description, ts, task_id))
-        else:
-            # SQL-oldali konkatenáció: atomi, így két instance egyidejű
-            # append-je sem tudja egymás jegyzetét (pláne a teljes listát)
-            # kiradírozni — a 2026-07-04-i write-race tanulsága.
-            suffix = f"\n\n--- [{ts} · {caller or 'unknown'}] ---\n{description}"
-            conn.execute(
-                "UPDATE tasks SET description = CASE "
-                "WHEN description IS NULL OR description = '' THEN ? "
-                "ELSE description || ? END, updated_at=? WHERE id=?",
-                (description, suffix, ts, task_id))
-    conn.commit()
-    conn.close()
-    return json.dumps({"status": "updated", "task_id": task_id,
-                       "description_mode": ("replaced" if (description and replace_description)
-                                            else "appended" if description else "unchanged")})
+    # EGY út (feladatlista.py, Faber #11): ugyanezt hívja a Feldwebel és a Leutnant `update_task`-ja
+    return json.dumps(feladatlista.modosit(get_db, task_id, title=title, status=status, description=description,
+                                           replace_description=replace_description, caller=caller),
+                      ensure_ascii=False)
 
 
 @mcp.tool()
@@ -5174,6 +5162,7 @@ SUBAGENT_TILTOTT = frozenset({
     "send_email", "send_message", "send_file_email", "capture_send_email", "export_task", "upload_file",
     "telegram_fajl",
     "agora", "story_comments", "post_comment", "create_task", "create_recipe", "execute_recipe", "schedule_recipe",
+    "update_task",          # 11-30 (Faber #11): a feladatlista írása a Feldwebelé és a Leutnanté, nem a rizsrakétáké
     "ai_query", "ai_task", "faber", "ugynok", "dontes_szimulator",
     # X/Twitter (2026-11-23): se tervezet, se poszt — a tervezet a Feldwebelé és a feladat-ügynöké, posztoló eszköz nincs
     "tweet_tervezet", "post_tweet", "tweet_posztol",
