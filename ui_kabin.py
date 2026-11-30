@@ -84,6 +84,14 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      előkészítő ügyei). Bíbor, ami döntésre vár: az egyezési kérdés („Ugyanaz” arany / „Külön személy”) és a nem biztos
      ígéret („Igen, ígéret” arany / „Nem ígéret”). A jelvény ezek száma. Üzenetet nem küld. Link: `/app/?nezet=emberek`.
 
+  17. ÜGYEK (2026-11-30, Opus-prompt 14, ugyvivo.py): a bal sáv „Ügyek” lapja — ügyenként az állapot-mondat, a létra
+     (hol tartunk, mi jön, mikor), a jogi tartalom forrással (vagy kimondva: „a jogi határidőt nem tudtam
+     megállapítani”), a lépések tervezetei (árnyékban: mi ment volna ki), az időrend a Tanú-hivatkozásokkal, a nyitott
+     kérdés gombokkal (Folytasd · Engedélyezem ezt a lépést · Elfogadom · Lezárom · Megtettem magam), az előre
+     megengedett lépésfajták kapcsolói (levél / telefon / űrlap; a külső fórum és a fizetés nem választható), a
+     dosszié helyben és Word-másolatban, a Tanú láncellenőrzése. A megnyitásra váró tervezet is itt áll („Megnyitom”
+     arany). Bíbor, ami a Kommandant döntésére vár. Minden döntés a bizalmi kapun át. Link: `/app/?nezet=ugyek&ugy=3`.
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1497,6 +1505,8 @@ async def api_allapot(request: Request):
         "lejaratok": await _gyorstar("lejaratok_jelzes", _lejaratok_jelzes_fv, {"var": 0, "db": 0}),
         # 11-30 (Opus-prompt 12/6): a döntésre váró egyezési kérdés és nem biztos ígéret (bíbor számláló)
         "emberek": await _gyorstar("emberek_jelzes", _emberek_jelzes_fv, {"var": 0, "db": 0}),
+        # 11-30 (Opus-prompt 14): az ügyek — a megnyitásra váró tervezet és a Kommandantra váró ügy (bíbor számláló)
+        "ugyek": await _gyorstar("ugyek_jelzes", _ugyek_jelzes_fv, {"var": 0, "db": 0}),
         # 11-30 (Opus-prompt 12/7): a Fül — a jóváhagyásra váró felvétel (bíbor) és ami most dolgozik
         "ful": await _gyorstar("ful_jelzes", _ful_jelzes_fv, {"var": 0, "dolgozik": 0, "db": 0}),
         # 11-30 (Opus-prompt 08/B): a feladat-főkönyv — a munkapad „Feladatok” blokkja (rád vár: bíbor)
@@ -1998,6 +2008,59 @@ async def api_lejaratok_dont(request: Request):
 # A személyek, az ígéretek és az egyezési kérdések a Postgresben (ember, ember_azonosito, ember_igeret, ember_kerdes).
 # A döntés csak a réteg saját rekordját írja: üzenetet nem küld, naptárba nem ír.
 
+# ── ÜGYEK (2026-11-30, Opus-prompt 14, ugyvivo.py) ────────────────────────────────────────────────────────────
+# Az ügy a kv-ban (ugy.Ugytar + az akta), a Tanú a Postgresben (tanu_naplo). Minden döntés a bizalmi kapun át
+# (kapu-javaslat + a kabin gombja mint forrás, `ugyvivo.kapun`); a levelet a lap nem küldi.
+
+def _ugyek_jelzes_fv():
+    import ugyvivo
+    return ugyvivo.kabin_jelzes()
+
+
+@_vedett
+async def api_ugyek(request: Request):
+    import ugyvivo
+    return JSONResponse(await asyncio.to_thread(ugyvivo.kabin_allapot))
+
+
+@_vedett
+async def api_ugyek_dont(request: Request):
+    """POST {n, muvelet: nyit | terv_elvet | dont, engedett?, dontes?, szoveg?, lepcso?, kimenet?, fajta?, be?,
+    level_id?, valasz?} — a megnyitás és a döntés a kapun át, a kabin gombjával mint forrással."""
+    import ugyvivo
+    b = await _torzs(request)
+    out = await ugyvivo.kabin_dont(b, get_db=_DEPS.get("get_db"))
+    _GYORS.pop("ugyek_jelzes", None)
+    return JSONResponse(out, status_code=400 if out.get("hiba") or out.get("error") else 200)
+
+
+@_vedett
+async def api_ugyek_dosszie(request: Request):
+    """GET ?n=3 → a dosszié Markdownja (helyben olvasható); POST {n} → Word-másolat a Studióban (szerkesztő-linkkel)."""
+    import ugyvivo
+    if request.method == "GET":
+        a = await asyncio.to_thread(ugyvivo.szam_szerint, request.query_params.get("n"))
+        if a is None:
+            return JSONResponse({"hiba": "nincs ilyen ügy"}, status_code=404)
+        md = await asyncio.to_thread(ugyvivo.dosszie_md, a["uid"])
+        return JSONResponse({"markdown": md, "nev": f"Ügy-dosszié — {a['terv']['cim']} ({a['sajat_azon']})"})
+    b = await _torzs(request)
+    a = await asyncio.to_thread(ugyvivo.szam_szerint, b.get("n"))
+    if a is None:
+        return JSONResponse({"hiba": "nincs ilyen ügy"}, status_code=404)
+    out = await ugyvivo.dosszie_dokumentum(a["uid"])
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
+@_vedett
+async def api_ugyek_lanc(request: Request):
+    """POST {n?} — a Tanú láncának ellenőrzése (az egész lánc; az ügy sorainak száma és utolsó hash-e)."""
+    import ugyvivo
+    b = await _torzs(request)
+    a = await asyncio.to_thread(ugyvivo.szam_szerint, b.get("n")) if b.get("n") is not None else None
+    return JSONResponse(await asyncio.to_thread(ugyvivo.lanc, a["uid"] if a else None))
+
+
 def _emberek_jelzes_fv():
     import emberek
     return emberek.kabin_jelzes()
@@ -2341,6 +2404,10 @@ API_UTAK = [
     ("/api/ui/lejaratok/dont", ["POST"], api_lejaratok_dont),
     ("/api/ui/emberek", ["GET"], api_emberek),
     ("/api/ui/emberek/dont", ["POST"], api_emberek_dont),
+    ("/api/ui/ugyek", ["GET"], api_ugyek),
+    ("/api/ui/ugyek/dont", ["POST"], api_ugyek_dont),
+    ("/api/ui/ugyek/dosszie", ["GET", "POST"], api_ugyek_dosszie),
+    ("/api/ui/ugyek/lanc", ["POST"], api_ugyek_lanc),
     ("/api/ui/ful", ["GET"], api_ful),
     ("/api/ui/ful/ajanlat", ["GET"], api_ful_ajanlat),
     ("/api/ui/ful/uj", ["POST"], api_ful_uj),

@@ -237,6 +237,9 @@ SZINT_TABLA = (
     # 11-30, FÜL (ful.py, 12/7): a felvett megbeszélés átiratából a teendők és a vállalások — hosszú, gépi, beszélő
     # nélküli szöveg, árnyalt nyelv (ki vállalt mit) — közép
     ("ful", "a Fül teendő-kinyerője (`ful/…`): teendők és vállalások egy felvett megbeszélés átiratából", "kozep"),
+    # 11-30, ÜGYVIVŐ (ugyvivo.py, 14): a másik fél válaszának értékelése (négy címke, szó szerinti idézettel) és a levél
+    # a megbízó hangján (a tények szó szerint) — a Kommandant saját ügye, árnyalt nyelv: közép
+    ("ugyvivo", "az ügyvivő (`ugyvivo/…`): a másik fél válaszának értékelése és a levél a megbízó hangján", "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
     # 11-30, FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): az egyszeri, több lépéses, a Kommandantra is váró feladat egy
@@ -349,8 +352,9 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: nyilvános állítás (`merleg/nyilvanos/`) NINCS itt: az a közös kapun mehet.
 #: 11-30 (12/6): a személyréteg (`emberek/`) a Kommandant leveleit olvassa (ki mit ígért kinek).
 #: 11-30 (12/7): a Fül (`ful/`) a Kommandant felvett megbeszéléseinek átiratát olvassa.
+#: 11-30 (14): az ügyvivő (`ugyvivo/`) a Kommandant saját ügyét viszi (a másik fél levelei, a bizonyítékok, a levél).
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
-                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/")
+                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/", "ugyvivo/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -461,6 +465,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "emberek"
     elif cel.startswith("ful/"):
         szabaly = "ful"
+    elif cel.startswith("ugyvivo/"):
+        szabaly = "ugyvivo"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
     elif cel.startswith("feladat/"):

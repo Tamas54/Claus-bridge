@@ -64,6 +64,10 @@ import ful as _ful
 # PULT (2026-11-30, Opus-prompt 12/8): a saját termékek (Lexonomics, Echolot, Studio, StatData) összesített
 # telemetriája (`pult`); csak Claude-elsődlegességnél, halasztva, a rejtett `pult` kategóriában; csak olvas
 import pult as _pult
+# ÜGYVIVŐ (2026-11-30, Opus-prompt 14): a Kommandant ügyét hetekig viszi a létra szerint (`ugyvivo`); csak
+# Claude-elsődlegességnél, halasztva, a rejtett `ugyvivo` kategóriában; „#V3 nyisd meg / elfogadom / lezárom”, „hol tart
+# a dugattyú?” LLM nélkül. A megnyitás és minden döntés a bizalmi kapun át, a Kommandant szavára
+import ugyvivo as _ugyvivo
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -694,6 +698,14 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _store_bridge_reply(ctx, text, _em, agent_id, eszkozok=["emberek"], szerep=sz)
             return _em
 
+        # ÜGYVIVŐ (2026-11-30, 14): „#V3 nyisd meg, levelet írhatsz”, „#V3 elfogadom / folytasd / lezárom”, a válasz
+        # (idézettel) az ügy üzenetére, „hol tart a dugattyú?” — LLM nélkül (ugyvivo.szobeli_kezel); a döntés a kapun át
+        _uv = await _ugyvivo.szobeli_kezel(ctx, text, chat_id)
+        if _uv is not None:
+            _nyom_eszkoz("ugyvivo", _uv)
+            _store_bridge_reply(ctx, text, _uv, agent_id, eszkozok=["ugyvivo"], szerep=sz)
+            return _uv
+
         # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
         # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
         _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))
@@ -841,6 +853,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # eszköz). Az átirat az eszköz eredményével jön: onnantól a kör védett
     if _ful.ESZKOZ in elerheto and _ful.szandek(text):
         kategoriak = list(kategoriak) + [_ful.KATEGORIA]
+    # ÜGYVIVŐ (14): „intézd el a…”, ügy, #V-jel, „hol tart a…”, „hívd fel őket”, reklamáció → a rejtett `ugyvivo`
+    # kategória (egy eszköz). Az ügy adata az eszköz eredményével jön: onnantól a kör védett
+    if _ugyvivo.ESZKOZ in elerheto and _ugyvivo.szandek(text):
+        kategoriak = [k for k in kategoriak if k not in _ugyvivo.HELYETTESIT] + [_ugyvivo.KATEGORIA]
     # PULT (12/8): hányan léptek be, mit kerestek, forgalom, hibák, regisztráció a saját termékeinkben, „pult” → a
     # rejtett `pult` kategória (egy eszköz). A termékek adata az eszköz eredményével jön: onnantól a kör védett
     if _pult.ESZKOZ in elerheto and _pult.szandek(text):
@@ -978,7 +994,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                         or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text) \
                         or _irattar.tartalom(fn_name, teljes) or _merleg.tartalom(fn_name, teljes) \
                         or _emberek.tartalom(fn_name, teljes) or _ful.tartalom(fn_name, teljes) \
-                        or _pult.tartalom(fn_name, teljes):
+                        or _pult.tartalom(fn_name, teljes) or _ugyvivo.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -1017,7 +1033,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                             or _mcp.tartalom(fn_name, result) or _kassza.tartalom(fn_name, result)
                             or _cegtar.vedett_kor(fn_name, text) or _irattar.tartalom(fn_name, result)
                             or _merleg.tartalom(fn_name, result) or _emberek.tartalom(fn_name, result)
-                            or _ful.tartalom(fn_name, result) or _pult.tartalom(fn_name, result)):
+                            or _ful.tartalom(fn_name, result) or _pult.tartalom(fn_name, result)
+                            or _ugyvivo.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1352,7 +1369,7 @@ async def _eszkozkeszlet() -> list:
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
               + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok()
               + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + _emberek.eszkoz_definiciok()
-              + _ful.eszkoz_definiciok() + _pult.eszkoz_definiciok()
+              + _ful.eszkoz_definiciok() + _pult.eszkoz_definiciok() + _ugyvivo.eszkoz_definiciok()
               + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
@@ -1573,6 +1590,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # FÜL (12/7): a felvételek átirata és teendő-javaslatai — csak Claude-modellnek; csak olvas
         import asyncio as _aio
         return await _aio.to_thread(_ful.eszkoz, args or {}, modell=modell, kor=kor)
+    if name == _ugyvivo.ESZKOZ:
+        # ÜGYVIVŐ (14): csak Claude-modellnek; a `nyit`, `dont`, `lep` csak a kapu engedélyével (a Kommandant szava) —
+        # engedély nélkül kapu-javaslat lesz. A levél maga `send_email`, az ügyvivő köréből, a kapun
+        return await _ugyvivo.hiv(args or {}, kor=kor, modell=modell, get_db=ctx.get_db)
     if name == _pult.ESZKOZ:
         # PULT (12/8): a saját termékek összesített telemetriája — csak Claude-modellnek; csak olvas. Termék nélkül a
         # Kommandant mostani üzenete (`kor["text"]`) dönt

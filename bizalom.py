@@ -324,6 +324,11 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     # a kimenet a Bridge saját feltöltése) → tervezet. A hálózatos futtatás KIFELÉ HAT (ami a zárkában van, kijuthat) →
     # kuld; a végrehajtó ezen felül csak éles kapuval és bekapcsolt GEP_HALOZAT mellett futtatja.
     "python_futtatas": lambda a: "kuld" if a.get("halozat") else "tervezet",
+    # 11-30 (Opus-prompt 14, ugyvivo.py): az ügy-tervezet belső munkatermék (a Kommandant elé kerül); a lista és az
+    # állapot olvas; a megnyitás és a megbízó döntése BEÁLLÍTÁS (az ügy előzetes engedélyei — csak a Kommandant szavára);
+    # a soron kívüli lépés kifelé hat. Az ügyvivő levele maga `send_email`, a kapun, az ügy engedélyével.
+    "ugyvivo": lambda a: {"terv": "tervezet", "lista": "olvas", "allapot": "olvas", "nyit": "beallit",
+                          "dont": "beallit", "lep": "kuld"}.get(str(a.get("muvelet") or ""), ISMERETLEN_OSZTALY),
 }
 
 
@@ -905,6 +910,15 @@ def allando_illik(sz: Szabaly, muvelet: str, o: str, cz: list[str], esemeny: dic
     return True
 
 
+def _engedely_cimzett(e: dict, cz: list[str]) -> bool:
+    """A beállítás (háttérkör `engedelyek`) címzett-kikötése: ha megnevezi a címzetteket, MINDEN címzett köztük van
+    (11-30, 14: az ügyre adott engedély csak az ügy másik felének szól). Kikötés nélkül a régi viselkedés."""
+    minta = [str(m) for m in (e.get("cimzettek") or []) if str(m or "").strip()]
+    if not e.get("cimzettek"):
+        return True
+    return bool(cz) and bool(minta) and all(any(_cim_illik(m, c) for m in minta) for c in cz)
+
+
 def _szabaly_sor(sz: Szabaly) -> str:
     if sz.fajta == "allando":
         return (f"[allando:{sz.kulcs}] állandó utasítás: „{sz.szoveg}” (ha {sz.felado or '?'} küld"
@@ -1070,7 +1084,8 @@ def itel_determinisztikus(muvelet: str, argumentumok: dict | None, kor: Kor, *, 
     # 3. háttérkör: nincs kérdezés menet közben — csak a beállítás, az állandó utasítás, az engedő szabály fedhet
     if kor.hatter:
         for e in kor.engedelyek:
-            if e.get("eszkoz") == muvelet and (not e.get("cel") or str(args.get("cel") or "") == e.get("cel")):
+            if e.get("eszkoz") == muvelet and (not e.get("cel") or str(args.get("cel") or "") == e.get("cel")) \
+                    and _engedely_cimzett(e, cz):
                 return _it("fut", muvelet, o, cz, args, forras=str(e.get("forras") or "beallitas"),
                            idezet=str(e.get("szoveg") or ""), ut="beallitas", indok="a Kommandant beállítása engedi")
         for sz in allandok:

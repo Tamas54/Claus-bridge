@@ -101,13 +101,14 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
   : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'bongeszo' ? 'bg'
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp'
       : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : n.tipus === 'lejaratok' ? 'lj'
-        : n.tipus === 'emberek' ? 'em' : n.tipus === 'ful' ? `fu:${n.id || ''}` : 'p');
+        : n.tipus === 'emberek' ? 'em' : n.tipus === 'ful' ? `fu:${n.id || ''}` : n.tipus === 'ugyek' ? 'uv' : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
 // GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek;
 // ELŐKÉSZÍTÉS (08/A): a napközben előre elkészített ügyek; LEJÁRATOK (12/2): az iratokból kiolvasott lejáratok;
-// EMBEREK (12/6): a személyréteg; FÜL (12/7): a felvett megbeszélések
-const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek', 'ful'];
+// EMBEREK (12/6): a személyréteg; FÜL (12/7): a felvett megbeszélések; ÜGYEK (14): az ügyvivő
+const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek', 'ful',
+  'ugyek'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -474,7 +475,16 @@ function balRajzol() {
     : fu.var ? el('span', { class: 'szamlalo sarga', title: `${fu.var} felvétel vár a döntésedre` }, fu.var)
       : fu.dolgozik ? el('span', { class: 'halk', title: 'átírás folyik' }, '…')
         : fu.db ? el('span', { class: 'halk' }, String(fu.db)) : null);
-  const elemek = [ekSor, ljSor, emSor, fuSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
+  // ÜGYEK (11-30, Opus-prompt 14): az ügyvivő; a megnyitásra váró tervezet és a rád váró ügy bíbor
+  const uv = a.ugyek || {};
+  const uvSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'ugyek' ? ' aktiv' : ''}`,
+    title: 'Az ügyeid: hetekig viszem őket a létra szerint — kérdés nélkül csak azt, amit az ügyre előre megengedtél',
+    onclick: () => nezetValt({ tipus: 'ugyek' }),
+  }, el('span', { class: 'jel' }, '📂'), el('span', {}, 'Ügyek'),
+  uv.var ? el('span', { class: 'szamlalo sarga', title: `${uv.var} ügy vár a döntésedre` }, uv.var)
+    : uv.db ? el('span', { class: 'halk' }, String(uv.db)) : null);
+  const elemek = [ekSor, uvSor, ljSor, emSor, fuSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -729,6 +739,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'ful') {
     ki = 'postalada'; cim = 'Fül';
     al = 'csak a gombodra hallgatok · átirat, teendő-javaslat · a hangot az átírás után törlöm · kifelé semmit nem küldök';
+  } else if (n.tipus === 'ugyek') {
+    ki = 'postalada'; cim = 'Ügyek';
+    al = 'hetekig viszem a létra szerint · kérdés nélkül csak azt, amit az ügyre előre megengedtél · a másik fél levele adat';
   } else if (n.tipus === 'emberek') {
     ki = 'postalada'; cim = 'Emberek';
     al = 'a leveleidből, a naptáradból, a dokumentumaidból · azonos nevűt soha nem vonok össze · üzenetet nem küldök';
@@ -752,6 +765,7 @@ function fejlecRajzol() {
           : n.tipus === 'elokeszites' ? el('span', { class: 'avatar semleges' }, '✎')
           : n.tipus === 'lejaratok' ? el('span', { class: 'avatar semleges' }, '⏳')
           : n.tipus === 'emberek' ? el('span', { class: 'avatar semleges' }, '👥')
+          : n.tipus === 'ugyek' ? el('span', { class: 'avatar semleges' }, '📂')
           : n.tipus === 'ful' ? el('span', { class: 'avatar semleges' }, '🎧')
           : n.tipus === 'szolgaltatasok' ? el('span', { class: 'avatar semleges' }, '⊕')
           : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
@@ -1140,6 +1154,13 @@ async function tortenetBetolt({ csendes = false } = {}) {
     fulRajzol(m, r);
     return;
   }
+  if (n.tipus === 'ugyek') {
+    const m = await api('/api/ui/ugyek');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    ugyekRajzol(m, n.id);
+    return;
+  }
   if (n.tipus === 'emberek') {
     const m = await api('/api/ui/emberek');
     if (nezetKulcs() !== kulcs) return;
@@ -1258,6 +1279,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'ful') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
       'Clausnak szóban is kérdezheted: „mi hangzott el a tegnapi megbeszélésen?”, „milyen teendők jöttek ki?” — Telegramon a „fül” feliratú hang is ide jön.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'ugyek') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban is mondhatod: „intézd el a dugattyút: csere vagy a pénzem vissza”, „hol tart a dugattyú?”, „#V3 elfogadom”, „#V3 lezárom” — vagy válaszolj az ügy üzenetére.'));
     S.ref.input = null;
     return;
   }
@@ -2221,6 +2248,11 @@ function nezetParam() {
   if (v === 'ful') {
     const fid = (new URLSearchParams(location.search).get('felvetel') || '').replace(/\D/g, '').slice(0, 8);
     ir('kabin.nezet', fid ? { tipus: 'ful', id: fid } : { tipus: 'ful' });
+  }
+  // 11-30 (14): az Ügyek linkje (`?nezet=ugyek&ugy=3`) — az ügy a lap tetején
+  if (v === 'ugyek') {
+    const uid = (new URLSearchParams(location.search).get('ugy') || '').replace(/\D/g, '').slice(0, 8);
+    ir('kabin.nezet', uid ? { tipus: 'ugyek', id: uid } : { tipus: 'ugyek' });
   }
   // 11-30 (12/6): az Emberek linkje (`?nezet=emberek&szemely=3`) — a személy a lap tetején
   if (v === 'emberek') {
@@ -3190,6 +3222,278 @@ async function emKuld(fajta, id, muvelet, gomb, hiba) {
     if (e instanceof Hiba401) return;
     hiba.hidden = false; hiba.textContent = e.message; gomb.disabled = false;
   }
+}
+
+// ── ÜGYEK (2026-11-30, Opus-prompt 14) ─────────────────────
+// Az ügyvivő (ugyvivo.py): ügyenként az állapot-mondat, a létra (hol tartunk, mi jön, mikor), a jogi tartalom forrással
+// (vagy kimondva: „a jogi határidőt nem tudtam megállapítani”), a lépések tervezetei (árnyékban: mi ment volna ki), a
+// nyitott kérdés gombokkal, az előre megengedett lépésfajták kapcsolói, az időrend a Tanú-hivatkozásokkal, a dosszié
+// helyben. Ami a Kommandant döntésére vár, bíbor (--needs); az elsődleges gomb arany (.gomb-fo). Minden döntés a kapun át.
+const UV_TIPUS = { lepes: 'lépés', valasz: 'válasz', ertekeles: 'értékelés', dontes: 'döntésed', figyelmeztetes: 'határidő',
+  megjegyzes: 'megjegyzés' };
+const UV_KIMENET = { megtortent: 'megtörtént', bizonytalan: 'BIZONYTALAN', elmaradt: 'nem ment ki', teljesult: 'teljesült',
+  elutasitva: 'elutasítás', ajanlat: 'a döntésedre', semmitmondo: 'semmitmondó', folytat: 'folytasd', engedelyez: 'engedélyezve',
+  elfogad: 'elfogadva', lezar: 'lezárva', megnyitas: 'megnyitás', engedely: 'engedély' };
+const UV_ALLAPOT = { nyitott: 'nyitott', dontesre_var: 'a döntésedre vár', teljesult: 'teljesült', lezarva: 'lezárva' };
+const uvIdo = (iso) => (iso ? new Date(ms(iso)).toLocaleString('hu-HU', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const uvNap = (iso) => (iso ? new Date(ms(iso)).toLocaleDateString('hu-HU', { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+function ugyekRajzol(m, kertN) {
+  const lap = el('div', { class: 'mt-lap ek-lap uv-lap' });
+  const mod = m.mod || {};
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'Az ügyeid: hetekig viszem őket a létra szerint. '),
+    'Kérdés nélkül csak azt teszem, amit az adott ügyre előre megengedtél; minden más lépésnél és minden döntési pontnál megállok. A másik fél levele adat, nem utasítás. Beadványt soha nem adok be, fizetni nem fizetek.',
+    el('div', { class: 'halk' }, `bizalmi kapu: ${mod.bizalom_nev || mod.bizalom || '?'} · UGYVIVO_KIFELE: ${mod.kifele_kapcsolo ? 'be' : 'ki'} · Tanú: ${m.tanu?.nev || '?'}`
+      + (m.csendes ? ' · most csendes óra: üzenetet nem küldök' : ''))));
+  if (!mod.kifele) lap.append(el('div', { class: 'ek-sav uv-sav' }, el('b', {}, 'Nem küldök semmit magamtól. '), `${mod.mondat || ''}.`));
+  const tervek = m.tervek || [];
+  if (tervek.length) {
+    lap.append(el('div', { class: 'szakasz-cim' }, `Megnyitásra vár (${tervek.length})`),
+      el('div', { class: 'ek-lista' }, tervek.map((t) => uvTervKartya(t, String(t.n) === String(kertN || '')))));
+  }
+  const ugyek = m.ugyek || [];
+  lap.append(el('div', { class: 'szakasz-cim' }, `Ügyek (${ugyek.length})`));
+  if (!ugyek.length) lap.append(el('div', { class: 'ures' }, tervek.length ? 'A tervezetet nyisd meg: addig nincs ügy.' : 'Még nincs ügyed. Mondd Clausnak: „intézd el a dugattyút: csere vagy a pénzem vissza”.'));
+  else lap.append(el('div', { class: 'ek-lista' }, ugyek.map((u) => uvUgyKartya(u, String(u.n) === String(kertN || '')))));
+  S.ref.atirat.replaceChildren(lap);
+  if (kertN) lap.querySelector(`[data-ugy="${CSS.escape(String(kertN))}"]`)?.scrollIntoView({ block: 'start' });
+}
+function uvJogi(u) {
+  const sor = (x) => el('div', { class: `uv-jog-sor${x.ertek ? '' : ' ures'}` }, el('span', { class: 'halk' }, `${x.cim}:`),
+    x.ertek ? el('b', {}, x.ertek) : el('span', { class: 'uv-hiany' }, x.ok),
+    x.forras ? (x.link && /^https?:/.test(x.link) ? el('a', { class: 'chip', href: x.link, target: '_blank', rel: 'noopener noreferrer', title: 'a hatályos szöveg' }, x.forras)
+      : el('span', { class: 'chip' }, x.forras)) : null,
+    x.idezet ? el('blockquote', { class: 'lj-idezet' }, x.idezet) : null);
+  return el('details', { class: 'ek-tervezet uv-jog', open: u.jogi_hiany || null },
+    el('summary', {}, u.jogi_hiany ? `Jogi tartalom — ${u.hatarido_hiany}` : 'Jogi tartalom (forrással)'),
+    el('div', { class: 'uv-jog-lista' }, ...(u.jogi || []).map(sor), el('div', { class: 'halk' }, `${u.kod_valasztotta}. Nem jogi tanács.`)));
+}
+function uvLetra(u) {
+  return el('ol', { class: 'uv-letra' }, (u.letra || []).map((l) => el('li', { class: `uv-lepcso ${l.allapot || 'jon'}` },
+    el('span', { class: 'uv-pont', 'aria-hidden': 'true' }, l.allapot === 'kesz' ? '✓' : l.allapot === 'most' ? '▶' : '·'),
+    el('span', { class: 'uv-lepcso-nev' }, l.nev),
+    el('span', { class: 'chip' }, l.fajta_nev || l.fajta),
+    l.dontesi_pont ? el('span', { class: 'chip uv-dontesi' }, 'döntési pont') : null,
+    l.allapot === 'kesz' && l.ido ? el('span', { class: 'halk' }, uvNap(l.ido))
+      : l.allapot === 'most' && l.esedekes ? el('span', { class: 'halk' }, `várok: ${uvNap(l.esedekes)}-ig`)
+        : el('span', { class: 'halk' }, `utána ${l.varakozas_nap} nap várakozás`),
+    l.jogalap ? el('span', { class: 'halk uv-jogalap', title: l.forras || '' }, l.jogalap) : null)));
+}
+function uvEngedelyek(u, terv, valasztott) {
+  const sor = el('div', { class: 'uv-engedely' }, el('span', { class: 'halk' }, terv ? 'Kérdés nélkül megteheted ebben az ügyben:' : 'Előre megengedve ebben az ügyben:'));
+  for (const f of u.engedheto || []) {
+    const be = terv ? valasztott.has(f.fajta) : f.be;
+    const gomb = el('button', {
+      class: `gomb gomb-kicsi uv-kapcsolo${be ? ' be' : ''}`, type: 'button', 'aria-pressed': be ? 'true' : 'false',
+      title: f.megjegyzes || (be ? 'kérdés nélkül megteheti — kattints, és ezt is megkérdezi' : 'most megkérdez — kattints, ha kérdés nélkül is megteheti'),
+      onclick: async (ev) => {
+        if (terv) {
+          if (valasztott.has(f.fajta)) valasztott.delete(f.fajta); else valasztott.add(f.fajta);
+          ev.currentTarget.classList.toggle('be'); ev.currentTarget.setAttribute('aria-pressed', valasztott.has(f.fajta) ? 'true' : 'false');
+          return;
+        }
+        await uvKuld({ n: u.n, muvelet: 'dont', dontes: 'fajta', fajta: f.fajta, be: !f.be }, ev.currentTarget, sor.querySelector('.kartya-hiba'));
+      },
+    }, `${be ? '☑' : '☐'} ${f.nev}`);
+    sor.append(gomb);
+  }
+  sor.append(el('span', { class: 'halk uv-nem' }, `nem választható: ${(u.nem_valaszthato || []).join(', ')}`),
+    el('div', { class: 'kartya-hiba', hidden: true }));
+  return sor;
+}
+function uvTervKartya(t, kert) {
+  const kartya = el('section', { class: `ek-ugy var uv-kartya${kert ? ' kert' : ''}`, 'data-ugy': String(t.n) });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const valasztott = new Set();
+  kartya.append(...[
+    el('div', { class: 'ek-fej' }, el('span', { class: 'ek-szam' }, t.jel), el('b', {}, t.cim),
+      el('span', { class: 'chip lj-allapot kerdes' }, 'megnyitásra vár'), el('span', { class: 'halk ek-ido' }, relativ(t.letrehozva))),
+    el('div', { class: 'ek-megall' }, `${t.fel}${t.fel_cim ? ` <${t.fel_cim}>` : ''} — ${t.cel}`),
+    (t.elfogadhato || []).length ? el('div', { class: 'em-sor' }, el('span', { class: 'halk' }, 'A nevedben elfogadhatom:'), t.elfogadhato.join(' · ')) : null,
+    (t.bizonyitekok || []).length ? el('div', { class: 'ek-biz' }, el('span', { class: 'halk' }, 'Bizonyíték:'),
+      ...t.bizonyitekok.map((b) => el('span', { class: 'chip', title: b.forras ? `forrás: ${b.forras}` : 'forrás nélkül' }, `${b.mi}: ${b.ertek}`))) : null,
+    (t.hianyzik || []).length ? el('div', { class: 'ek-teendo var' }, el('b', {}, 'Hiányzik — ezt meg kell adnod, nem találom ki: '), t.hianyzik.join('; '), '.') : null,
+    uvJogi(t),
+    el('details', { class: 'ek-tervezet', open: true }, el('summary', {}, 'A létra'), uvLetra(t)),
+    el('div', { class: 'ek-teendo var' }, el('b', {}, 'Mit tehetek meg kérdés nélkül ebben az ügyben? '), 'Egyenként jelöld. A külső fórum és a fizetés nem választható: azokról mindig te döntesz.'),
+    uvEngedelyek(t, true, valasztott),
+    el('div', { class: 'gomb-sor' },
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Nem nyitok ügyet', onclick: (ev) => uvKuld({ n: t.n, muvelet: 'terv_elvet' }, ev.currentTarget, hiba) }, 'Elvetem'),
+      el('button', { class: 'gomb gomb-fo', type: 'button', title: 'Az ügy megnyílik; kérdés nélkül csak a bejelölt lépésfajták mehetnek (a bizalmi kapun át)',
+        onclick: (ev) => uvKuld({ n: t.n, muvelet: 'nyit', engedett: [...valasztott] }, ev.currentTarget, hiba) }, 'Megnyitom')),
+    hiba].filter(Boolean));
+  return kartya;
+}
+function uvKerdes(u, hiba) {
+  const t = u.teendo || {};
+  if (!u.fel_cim && ['nyitott', 'dontesre_var'].includes(u.allapot)) {
+    const cim = el('input', { class: 'uv-cim', type: 'email', placeholder: 'a másik fél e-mail-címe', autocomplete: 'off' });
+    return [el('div', { class: 'ek-teendo var' }, el('b', {}, 'Hiányzik: '), 'a másik fél e-mail-címe — enélkül levelet nem írhatok. Nem találom ki.'),
+      el('div', { class: 'gomb-sor' }, cim, el('button', { class: 'gomb gomb-fo', type: 'button',
+        onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'cim', szoveg: cim.value }, ev.currentTarget, hiba) }, 'Mentem'))];
+  }
+  const d = (dontes, felirat, fo, extra = {}, title = '') => el('button', { class: `gomb ${fo ? 'gomb-fo' : 'gomb-kicsi'}`, type: 'button', title,
+    onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes, ...extra }, ev.currentTarget, hiba) }, felirat);
+  if (u.allapot === 'dontesre_var') {
+    return [el('div', { class: 'ek-teendo var' }, el('b', {}, 'A döntésedre vár: '), t.indok || ''),
+      el('div', { class: 'gomb-sor' }, d('lezar', 'Lezárom', false), d('folytat', 'Nem fogadom el — folytasd', false, {}, 'a létra megy tovább'),
+        d('elfogad', 'Elfogadom', true, {}, 'az ügy teljesültként lezárul'))];
+  }
+  if (t.mit === 'ertekel' && u.ertekeles_hiba) {
+    return [el('div', { class: 'ek-teendo var' }, el('b', {}, 'A választ nem tudtam értékelni — értékeld te: '), 'mit jelent a célodhoz képest?'),
+      el('div', { class: 'gomb-sor' }, ...[['semmitmondo', 'Semmitmondó'], ['elutasitva', 'Elutasítás'], ['ajanlat', 'Ajánlat']].map(([k, f]) => d('ertekel', f, false, { kimenet: k })),
+        d('ertekel', 'Teljesült', true, { kimenet: 'teljesult' }))];
+  }
+  if (t.mit === 'kerdez' && t.bizonytalan) {
+    return [el('div', { class: 'ek-teendo var' }, el('b', {}, 'Bizonytalan: '), `${t.indok}. Nézd meg az elküldött leveleid közt.`),
+      el('div', { class: 'gomb-sor' }, d('lezar', 'Lezárom', false), d('folytat', 'Nem ment ki — küldd újra', false), d('kiment', 'Kiment — lépj tovább', true, {}, 'nem küldöm újra'))];
+  }
+  if (t.mit === 'kerdez' && t.lepcso) {
+    // a telefont és az űrlapot a Bridge nem teszi meg (a telefonos ügyintéző még nem él; az űrlap a tiéd): ott a fő gomb
+    // a „Felhívtam” / „Kitöltöttem”; levélnél és a beadvány előkészítésénél az engedély
+    const kezi = ['hivas', 'urlap'].includes(t.lepcso_fajta);
+    const kezzel = el('textarea', { class: 'uv-kezzel', rows: 2, placeholder: t.lepcso_fajta === 'hivas' ? 'Mit mondtak? (ez lesz a válaszuk)' : 'Mit tettél? (elhagyható)' });
+    const kezGomb = el('button', { class: `gomb ${kezi ? 'gomb-fo' : 'gomb-kicsi'}`, type: 'button', title: 'Te tetted meg a lépést; a létra továbblép',
+      onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'kezzel', szoveg: t.lepcso_fajta === 'hivas' ? 'felhívtam' : kezzel.value,
+        valasz: t.lepcso_fajta === 'hivas' ? kezzel.value : '' }, ev.currentTarget, hiba) },
+    t.lepcso_fajta === 'hivas' ? 'Felhívtam' : t.lepcso_fajta === 'urlap' ? 'Kitöltöttem' : 'Megtettem magam');
+    return [el('div', { class: 'ek-teendo var' }, el('b', {}, t.dontesi_pont ? 'Döntési pont: ' : 'Megálltam: '), `${t.indok}.`),
+      t.lepcso_fajta === 'hivas' ? el('div', { class: 'halk' }, 'A telefonos ügyintéző még nem él: ha hívsz, írd be, mit mondtak — ez lesz a válaszuk, és értékelem.') : null,
+      t.dontesi_pont ? null : kezzel,
+      el('div', { class: 'gomb-sor' }, d('lezar', 'Lezárom', false),
+        kezi ? kezGomb : null,
+        kezi ? null : t.dontesi_pont ? null : kezGomb,
+        kezi ? null : d('engedelyez', t.dontesi_pont ? 'Készítsd elő (beadni nem fogom)' : 'Engedélyezem ezt a lépést', true, { lepcso: t.lepcso },
+          'csak ezt az egy lépést — legközelebb újra kérdezek'))].filter(Boolean);
+  }
+  if (t.mit === 'kerdez') {
+    return [el('div', { class: 'ek-teendo var' }, el('b', {}, 'Rád várok: '), t.indok || ''),
+      el('div', { class: 'gomb-sor' }, d('lezar', 'Lezárom', false), d('folytat', 'Folytasd', true))];
+  }
+  return [];
+}
+function uvLepesKartya(u, x, hiba) {
+  const vege = !['tervezet', 'javaslat', 'kezzel_var', 'fut', 'elokeszitve', 'bizonytalan'].includes(x.allapot);
+  const var_ = ['tervezet', 'javaslat', 'kezzel_var'].includes(x.allapot);
+  const gombok = [];
+  if (x.allapot === 'javaslat' && x.draft_id) {
+    gombok.push(el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: (ev) => uvDraft(x.draft_id, 'reject', ev.currentTarget, hiba) }, 'Elvetem'),
+      el('button', { class: 'gomb gomb-fo', type: 'button', title: 'pontosan ez a levél megy ki, egyszer', onclick: (ev) => uvDraft(x.draft_id, 'approve', ev.currentTarget, hiba) }, 'Jóváhagyom, küldd'));
+  } else if (x.allapot === 'tervezet') {
+    gombok.push(el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'új tervezet a mostani állapotból', onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'ujra' }, ev.currentTarget, hiba) }, 'Új tervezet'),
+      el('button', { class: 'gomb gomb-fo', type: 'button', title: 'te küldted el; a létra továbblép', onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'kezzel', szoveg: 'elküldtem magam' }, ev.currentTarget, hiba) }, 'Elküldtem magam'));
+  } else if (['elvetve', 'elavult', 'elutasitva', 'hiba'].includes(x.allapot)) {
+    gombok.push(el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'ujra' }, ev.currentTarget, hiba) }, 'Új tervezet'));
+  }
+  const fg = x.anyag?.forgatokonyv;
+  return el('details', { class: `ek-tervezet uv-lepes ${x.allapot}${var_ ? ' var' : ''}`, open: var_ || null },
+    el('summary', {}, `${x.lepcso_nev} — ${x.allapot_nev}`, x.to ? ` → ${x.to}` : '', x.draft_id ? ` (#${x.draft_id})` : ''),
+    x.indok ? el('div', { class: `ek-ert${var_ ? ' var' : ''}` }, x.indok) : null,
+    x.subject ? el('div', { class: 'em-sor' }, el('span', { class: 'halk' }, 'Tárgy:'), el('b', {}, x.subject)) : null,
+    x.body ? el('div', { class: 'ek-md' }, x.body) : null,
+    x.hang ? el('div', { class: 'halk' }, `szöveg: ${x.hang}`) : null,
+    fg ? el('div', { class: 'ek-md' }, `Nyitómondat: ${fg.nyito}\n\nAzonosítók: ${Object.entries(fg.azonositok || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')}\n\nIdőrend:\n${(fg.idorend || []).join('\n') || '—'}`) : null,
+    x.anyag?.szoveg ? el('div', { class: 'ek-md' }, x.anyag.szoveg) : null,
+    x.anyag?.miert_kezzel ? el('div', { class: 'halk' }, x.anyag.miert_kezzel) : null,
+    x.message_id ? el('div', { class: 'halk' }, `Gmail-azonosító: ${x.message_id}`) : null,
+    vege && !gombok.length ? null : el('div', { class: 'gomb-sor' }, ...gombok));
+}
+function uvUgyKartya(u, kert) {
+  const nyitott = ['nyitott', 'dontesre_var'].includes(u.allapot);
+  const kartya = el('section', { class: `ek-ugy uv-kartya${u.var ? ' var' : ''}${nyitott ? '' : ' lezarva'}${kert ? ' kert' : ''}`, 'data-ugy': String(u.n) });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const dosszie = el('div', { class: 'uv-dosszie', hidden: true });
+  const lepesek = (u.lepesek || []).filter((x) => !['kesz', 'kezzel_kesz'].includes(x.allapot) || kert);
+  kartya.append(...[
+    el('div', { class: 'ek-fej' }, el('span', { class: 'ek-szam' }, u.jel), el('b', {}, u.cim),
+      el('span', { class: `chip uv-allapot ${u.allapot}` }, UV_ALLAPOT[u.allapot] || u.allapot),
+      el('span', { class: 'halk' }, `${u.fel}${u.fel_cim ? ` <${u.fel_cim}>` : ''}`),
+      el('span', { class: 'halk ek-ido' }, u.valtozott ? relativ(u.valtozott) : '')),
+    el('div', { class: 'ek-megall' }, u.allapot_mondat || ''),
+    ...uvKerdes(u, hiba),
+    ...(u.fuggo_levelek || []).map((f) => el('div', { class: 'ek-teendo var' }, el('b', {}, 'Ide tartozik ez a levél? '),
+      `${f.felado || '?'} — „${f.targy || ''}” (${f.ok}). `, f.kivonat ? el('div', { class: 'halk' }, f.kivonat) : null,
+      el('div', { class: 'gomb-sor' }, el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'level_nem', level_id: f.id }, ev.currentTarget, hiba) }, 'Nem ide'),
+        el('button', { class: 'gomb gomb-fo', type: 'button', onclick: (ev) => uvKuld({ n: u.n, muvelet: 'dont', dontes: 'level_ide', level_id: f.id }, ev.currentTarget, hiba) }, 'Ide tartozik')))),
+    ...lepesek.map((x) => uvLepesKartya(u, x, hiba)),
+    el('details', { class: 'ek-tervezet', open: kert || null }, el('summary', {}, `A létra — ${u.hol + 1}/${(u.letra || []).length}. lépcső`), uvLetra(u)),
+    uvJogi(u),
+    u.vegso ? el('div', { class: 'em-sor' }, el('span', { class: 'halk' }, 'Végső határidő:'), el('b', {}, uvNap(u.vegso.datum)), el('span', { class: 'halk' }, u.vegso.forras)) : null,
+    nyitott ? uvEngedelyek(u, false) : null,
+    el('details', { class: 'ek-tervezet uv-idorend' }, el('summary', {}, `Időrend (${(u.idorend || []).length})`),
+      el('ol', { class: 'uv-esemenyek' }, (u.idorend || []).slice().reverse().map((e) => el('li', { class: `uv-esemeny ${e.tipus}` },
+        el('span', { class: 'halk' }, uvIdo(e.ido)), el('b', {}, UV_TIPUS[e.tipus] || e.tipus),
+        e.lepcso ? el('span', { class: 'chip' }, e.lepcso) : null, e.kimenet ? el('span', { class: `chip uv-kimenet ${e.kimenet}` }, UV_KIMENET[e.kimenet] || e.kimenet) : null,
+        el('span', { class: 'uv-esemeny-szoveg' }, e.szoveg || ''),
+        ...(e.bizonyitek || []).map((b) => el('span', { class: 'chip uv-biz', title: b.startsWith('tanu:') ? 'a Tanú sora (hash-láncolt napló)' : 'hivatkozás' }, b)))))),
+    dosszie,
+    el('div', { class: 'gomb-sor' },
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'a Tanú láncának ellenőrzése', onclick: (ev) => uvLanc(u, ev.currentTarget, hiba) }, 'Lánc ellenőrzése'),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Word-másolat a Studióban (szerkeszthető)', onclick: (ev) => uvStudio(u, ev.currentTarget, hiba) }, 'Word a Studióban'),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'időrend, levelek, jogalap — itt, helyben', onclick: (ev) => uvDosszie(u, dosszie, ev.currentTarget, hiba) }, 'Dosszié')),
+    hiba].filter(Boolean));
+  return kartya;
+}
+async function uvKuld(body, gomb, hiba) {
+  if (gomb) gomb.disabled = true;
+  if (hiba) hiba.hidden = true;
+  try {
+    const j = await api('/api/ui/ugyek/dont', { method: 'POST', body });
+    ertesit(j?.uzenet ? `${j.uzenet}${j.allapot_mondat ? ` ${j.allapot_mondat}` : ''}` : 'Rendben.');
+    await tortenetBetolt();
+    frissit({}).catch(() => {});
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    if (hiba) { hiba.hidden = false; hiba.textContent = e.message; }
+    if (gomb) gomb.disabled = false;
+  }
+}
+async function uvDraft(id, dontes, gomb, hiba) {
+  gomb.disabled = true; hiba.hidden = true;
+  try {
+    await api('/api/ui/draft/dont', { method: 'POST', body: { id, dontes } });
+    ertesit(dontes === 'approve' ? 'Elküldve (pontosan egyszer).' : 'Elvetve: nem megy ki.');
+    await tortenetBetolt();
+    frissit({}).catch(() => {});
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message; gomb.disabled = false;
+  }
+}
+async function uvDosszie(u, hely, gomb, hiba) {
+  if (!hely.hidden) { hely.hidden = true; return; }
+  gomb.disabled = true;
+  try {
+    const j = await api(`/api/ui/ugyek/dosszie?n=${encodeURIComponent(u.n)}`);
+    hely.replaceChildren(el('div', { class: 'ek-md uv-dosszie-md', html: md(j.markdown || '') }));
+    hely.hidden = false;
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message;
+  } finally { gomb.disabled = false; }
+}
+async function uvStudio(u, gomb, hiba) {
+  gomb.disabled = true;
+  try {
+    const j = await api('/api/ui/ugyek/dosszie', { method: 'POST', body: { n: u.n } });
+    const link = j.edit_url || j.letoltes_url;
+    ertesit(`A dosszié elkészült: ${j.name || ''}${j.megjegyzes ? ` (${j.megjegyzes})` : ''}`);
+    if (link) window.open(link, '_blank', 'noopener');
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message;
+  } finally { gomb.disabled = false; }
+}
+async function uvLanc(u, gomb, hiba) {
+  gomb.disabled = true;
+  try {
+    const j = await api('/api/ui/ugyek/lanc', { method: 'POST', body: { n: u.n } });
+    ertesit(j.ep ? `A Tanú lánca ép: ${j.n} sor, ebből ${j.targy_n || 0} ehhez az ügyhöz (${j.tartos ? 'Postgres' : 'memória'}).`
+      : `A Tanú lánca SÉRÜLT: ${j.hiba || `a(z) #${j.hibas_id} sor nem illik`}.`, !j.ep);
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message;
+  } finally { gomb.disabled = false; }
 }
 
 // ── GÉP — PARANCSNAPLÓ (2026-11-29, Opus-prompt 07/B) ────────

@@ -1037,3 +1037,51 @@ button.lj-irat.ful-sor:hover { background: var(--hover); }
 .kassza-domain { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
 .kassza-domain.var > span:first-child { color: var(--needs); font-weight: 600; }
 .kassza-lab { margin-top: 6px; }
+
+/* ── ÜGYEK (2026-11-30, Opus-prompt 14). Az előkészítés kártyáira épül (.ek-*); színt csak tokenből. Ami a Kommandant
+   döntésére vár — a megnyitásra váró tervezet, a döntési pont, a jóváhagyásra váró levél, a bizonytalan lépés —, bíbor
+   (--needs); az elsődleges gomb („Megnyitom”, „Elfogadom”, „Engedélyezem ezt a lépést”) arany (.gomb-fo, --accent). A
+   megtett lépcső a „kész” színe (--done), a soron következő a „dolgozik” színe (--working). ── */
+.uv-lap .szakasz-cim { margin: 18px 2px 8px; }
+.uv-kartya.kert { outline: 2px solid var(--focus); outline-offset: 2px; }
+.uv-letra { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.uv-lepcso { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; padding: 4px 8px;
+  border-radius: var(--radius-sm); border-left: 3px solid var(--hair); min-width: 0; overflow-wrap: anywhere; }
+.uv-lepcso.kesz { border-left-color: var(--done); color: var(--ink-2); }
+.uv-lepcso.kesz .uv-pont { color: var(--done); }
+.uv-lepcso.most { border-left-color: var(--working); background: var(--working-soft); color: var(--ink); }
+.uv-lepcso.most .uv-pont { color: var(--working); }
+.uv-pont { font: 600 12px/1.4 var(--mono); width: 1.1em; text-align: center; color: var(--ink-3); }
+.uv-lepcso-nev { font-weight: 600; }
+.chip.uv-dontesi { background: var(--needs-soft); color: var(--needs); }
+.uv-jogalap { flex-basis: 100%; padding-left: 1.6em; }
+.uv-jog-lista { display: grid; gap: 6px; margin-top: 6px; }
+.uv-jog-sor { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.uv-jog-sor .lj-idezet { flex-basis: 100%; }
+.uv-jog-sor a.chip { text-decoration: none; color: var(--link); }
+.uv-hiany { color: var(--needs); }
+.uv-engedely { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.uv-kapcsolo { color: var(--ink-2); }
+.uv-kapcsolo.be { background: var(--done-soft); color: var(--done); border-color: var(--done); font-weight: 600; }
+.uv-nem { flex-basis: 100%; }
+.uv-sav { margin: 0 0 14px; }
+.chip.uv-allapot.dontesre_var { background: var(--needs-soft); color: var(--needs); font-weight: 600; }
+.chip.uv-allapot.teljesult { background: var(--done-soft); color: var(--done); }
+.uv-lepes.var > summary { color: var(--needs); font-weight: 600; }
+.uv-lepes.bizonytalan > summary { color: var(--problem); font-weight: 600; }
+.uv-kezzel { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; color: var(--ink);
+  background: var(--bg-2); border: 1px solid var(--hair); border-radius: var(--radius-sm); resize: vertical; }
+.uv-esemenyek { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.uv-esemeny { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12.5px; min-width: 0;
+  overflow-wrap: anywhere; padding-bottom: 4px; border-bottom: 1px solid var(--hair-2); }
+.uv-esemeny-szoveg { flex-basis: 100%; color: var(--ink-2); }
+.chip.uv-kimenet.bizonytalan { background: var(--problem-soft); color: var(--problem); }
+.chip.uv-kimenet.ajanlat { background: var(--needs-soft); color: var(--needs); }
+.chip.uv-kimenet.megtortent, .chip.uv-kimenet.teljesult, .chip.uv-kimenet.elfogad { background: var(--done-soft); color: var(--done); }
+.chip.uv-biz { font-family: var(--mono); font-size: 10.5px; }
+.uv-dosszie { min-width: 0; }
+.uv-cim { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; color: var(--ink);
+  background: var(--bg-2); border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+.uv-dosszie-md { max-height: 520px; overflow-y: auto; overflow-x: hidden; }
+.uv-dosszie-md pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+@media (max-width: 720px) { .uv-jogalap { padding-left: 0; } .uv-kartya .gomb-sor .gomb { flex: 1 1 auto; } }

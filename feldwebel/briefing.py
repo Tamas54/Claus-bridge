@@ -44,7 +44,13 @@ async def assemble_briefing(ctx) -> str:
     if msgs:
         sections.append(msgs)
 
+    # ÜGYVIVŐ (2026-11-30, Opus-prompt 14): egy sor ügyenként, csak ha változott — a formázó modell UTÁN kerül a
+    # briefingbe (a Kommandant ügye csak Claude-é: a DeepSeek-formázó nem kapja meg)
+    ugyek = _get_ugyvivo_section()
+
     if not sections:
+        if ugyek:
+            return f"<b>☀️ BRIEFING — {html_escape(date_str)}</b>\n\n{ugyek}"
         return f"<b>☀️ BRIEFING — {html_escape(date_str)}</b>\n\nTiszta nap — semmi említésre méltó. ☕"
 
     raw = "\n\n".join(sections)
@@ -54,10 +60,23 @@ async def assemble_briefing(ctx) -> str:
     if van_llm(ctx):
         formatted = await _deepseek_format(ctx, raw, date_str)
         if formatted:
-            return formatted
+            return formatted + (f"\n\n{ugyek}" if ugyek else "")
 
     # Fallback: raw sections
-    return f"<b>☀️ BRIEFING — {html_escape(date_str)}</b>\n\n{raw}"
+    return f"<b>☀️ BRIEFING — {html_escape(date_str)}</b>\n\n{raw}" + (f"\n\n{ugyek}" if ugyek else "")
+
+
+def _get_ugyvivo_section() -> str:
+    """Az ügyvivő sorai (ugyvivo.reggeli_sorok): ügyenként egy, csak ha az előző jelentés óta változott."""
+    try:
+        import ugyvivo
+        sorok = ugyvivo.reggeli_sorok()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Ügyvivő section failed: %s", e)
+        return ""
+    if not sorok:
+        return ""
+    return "<b>📂 ÜGYEK</b>\n" + "\n".join(html_escape(s) for s in sorok)
 
 
 def _get_calendar_section(ctx, today: str) -> str:

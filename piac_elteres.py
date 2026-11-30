@@ -722,25 +722,39 @@ def _ido(x) -> datetime | None:
 
 # ══ 7. A NAPLÓ (Postgres, csak hozzáfűzés, hash-lánc; teszt alatt memória — SQLite soha) ═══════════════════════
 
-SEMA = """
-CREATE TABLE IF NOT EXISTS piac_elteres_naplo (
+#: A napló sémája egy táblanévre (a Tanú — tanu.py, 14 — ugyanezt a láncot viszi a saját táblájában). A tábla neve
+#: kódból jön, soha nem kívülről: csak kisbetű, szám és aláhúzás.
+_TABLA_NEV = re.compile(r"^[a-z][a-z0-9_]{2,40}$")
+
+
+def sema_sql(tabla: str, *, megjegyzes: str = "az előre rögzített sor nem írható felül") -> str:
+    if not _TABLA_NEV.match(tabla):
+        raise ValueError(f"érvénytelen naplótábla-név: {tabla!r}")
+    return f"""
+CREATE TABLE IF NOT EXISTS {tabla} (
     id          bigserial PRIMARY KEY,
-    tipus       text NOT NULL,            -- 'elore' (összevetés a feloldás előtt) | 'feloldas'
-    kulcs       text NOT NULL,            -- elore: platform:esemény:nap; feloldas: az elore-sor kulcsa
+    tipus       text NOT NULL,            -- piac_elteres: 'elore' (összevetés a feloldás előtt) | 'feloldas'
+    kulcs       text NOT NULL,            -- piac_elteres: elore: platform:esemény:nap; feloldas: az elore-sor kulcsa
     rogzitve    timestamptz NOT NULL DEFAULT now(),
     payload     jsonb NOT NULL,
     elozo_hash  text NOT NULL,            -- az előző sor hash-e (az első sornál 64 nulla)
     sor_hash    text NOT NULL,            -- sha256(elozo_hash | tipus | kulcs | kanonikus payload)
     UNIQUE (tipus, kulcs)
 );
-CREATE INDEX IF NOT EXISTS piac_elteres_naplo_tipus_idx ON piac_elteres_naplo (tipus, rogzitve);
-CREATE OR REPLACE FUNCTION piac_elteres_csak_hozzafuzes() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE INDEX IF NOT EXISTS {tabla}_tipus_idx ON {tabla} (tipus, rogzitve);
+CREATE OR REPLACE FUNCTION {tabla}_csak_hozzafuzes() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION 'piac_elteres_naplo: csak hozzáfűzés (az előre rögzített sor nem írható felül)';
+    RAISE EXCEPTION '{tabla}: csak hozzáfűzés ({megjegyzes})';
 END $$;
-CREATE TRIGGER piac_elteres_csak_hozzafuzes BEFORE UPDATE OR DELETE ON piac_elteres_naplo
-    FOR EACH ROW EXECUTE FUNCTION piac_elteres_csak_hozzafuzes();
+CREATE TRIGGER {tabla}_csak_hozzafuzes BEFORE UPDATE OR DELETE ON {tabla}
+    FOR EACH ROW EXECUTE FUNCTION {tabla}_csak_hozzafuzes();
 """
+
+
+TABLA = "piac_elteres_naplo"
+#: a piac-eltérés napló sémája (a trigger-függvény neve a régi: `piac_elteres_csak_hozzafuzes` — az élő tábla így
+#: változatlan; az új táblák a `sema_sql` szerinti `<tábla>_csak_hozzafuzes` nevet kapják)
+SEMA = sema_sql(TABLA).replace(f"{TABLA}_csak_hozzafuzes", "piac_elteres_csak_hozzafuzes")
 NULLA_HASH = "0" * 64
 
 
@@ -786,12 +800,18 @@ class MemoriaNaplo:
 
 
 class PgNaplo:
-    """A `piac_elteres_naplo` tábla. A hash-lánc egy tranzakcióban, advisory lockkal (két író sem ágaztatja el)."""
+    """A `piac_elteres_naplo` tábla (vagy a `tabla`: a Tanú saját táblája, tanu.py). A hash-lánc egy tranzakcióban,
+    advisory lockkal (két író sem ágaztatja el)."""
 
     ZAR = 7_720_261_123
 
-    def __init__(self, dsn: str):
+    def __init__(self, dsn: str, *, tabla: str = TABLA, zar: int | None = None, sema: str | None = None):
+        if not _TABLA_NEV.match(tabla):
+            raise ValueError(f"érvénytelen naplótábla-név: {tabla!r}")
         self.dsn = dsn
+        self.tabla = tabla
+        self.zar = int(zar if zar is not None else self.ZAR)
+        self.sema_ddl = sema if sema is not None else (SEMA if tabla == TABLA else sema_sql(tabla))
         self._sema_kesz = False
 
     def _kapcsolat(self):
@@ -800,23 +820,23 @@ class PgNaplo:
 
     def _sema(self, k) -> None:
         if not self._sema_kesz:
-            if k.execute("SELECT to_regclass('piac_elteres_naplo')").fetchone()[0] is None:
-                k.execute(SEMA)
+            if k.execute("SELECT to_regclass(%s)", [self.tabla]).fetchone()[0] is None:
+                k.execute(self.sema_ddl)
             self._sema_kesz = True
 
     def hozzafuz(self, tipus: str, kulcs: str, payload: dict) -> dict | None:
         from psycopg.types.json import Jsonb
         payload = json.loads(kanon(payload))
+        t = self.tabla
         with self._kapcsolat() as k:
             self._sema(k)
-            k.execute("SELECT pg_advisory_xact_lock(%s)", [self.ZAR])
-            if k.execute("SELECT 1 FROM piac_elteres_naplo WHERE tipus = %s AND kulcs = %s",
-                         [tipus, kulcs]).fetchone():
+            k.execute("SELECT pg_advisory_xact_lock(%s)", [self.zar])
+            if k.execute(f"SELECT 1 FROM {t} WHERE tipus = %s AND kulcs = %s", [tipus, kulcs]).fetchone():
                 return None
-            r = k.execute("SELECT sor_hash FROM piac_elteres_naplo ORDER BY id DESC LIMIT 1").fetchone()
+            r = k.execute(f"SELECT sor_hash FROM {t} ORDER BY id DESC LIMIT 1").fetchone()
             elozo = r[0] if r else NULLA_HASH
             h = sor_hash(elozo, tipus, kulcs, payload)
-            row = k.execute("INSERT INTO piac_elteres_naplo (tipus, kulcs, payload, elozo_hash, sor_hash) "
+            row = k.execute(f"INSERT INTO {t} (tipus, kulcs, payload, elozo_hash, sor_hash) "
                             "VALUES (%s, %s, %s, %s, %s) RETURNING id, rogzitve",
                             [tipus, kulcs, Jsonb(payload), elozo, h]).fetchone()
             k.commit()
@@ -828,7 +848,7 @@ class PgNaplo:
         with self._kapcsolat() as k:
             self._sema(k)
             k.row_factory = dict_row
-            q = ("SELECT id, tipus, kulcs, rogzitve, payload, elozo_hash, sor_hash FROM piac_elteres_naplo"
+            q = (f"SELECT id, tipus, kulcs, rogzitve, payload, elozo_hash, sor_hash FROM {self.tabla}"
                  + (" WHERE tipus = %s" if tipus else "") + " ORDER BY id")
             return [dict(r) for r in k.execute(q, [tipus] if tipus else []).fetchall()]
 

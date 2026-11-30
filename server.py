@@ -113,6 +113,8 @@ import feladat_fokonyv
 import ful
 # PULT (2026-11-30, Opus-prompt 12/8): a saját termékek telemetriája + a Faber-érzékelő (alapból árnyék: csak napló)
 import pult
+# ÜGYVIVŐ (11-30, Opus-prompt 14): az ügy hetekig, a létra szerint; a levél a kapun át, csak élesítve és UGYVIVO_KIFELE-vel
+import ugyvivo
 # KASSZA (2026-11-30, Opus-prompt 10, Fázis 0): az egyenleg-őr — napi mérés, 402 azonnal, a Kommandant csatornáján
 import kassza_bekotes
 
@@ -13667,6 +13669,35 @@ def _feladat_fokonyv_bekot() -> None:
 _feladat_fokonyv_bekot()
 
 
+def _ugyvivo_bekot() -> None:
+    """Az ÜGYVIVŐ (ugyvivo.py, 14): a levél a Feldwebel `send_email`-jén megy — de csak a bizalmi kapun át
+    (`bizalom.kapu`, az ügy engedélyével), és csak élesített kapuval ÉS `UGYVIVO_KIFELE`-vel; különben tervezet vagy
+    kapu-javaslat. A postafiók csak olvas (friss kapcsolaton); a kérdés a Kommandant csatornájára (a közös értesítő),
+    a csendes órák szerint. A jogi tartalom a Lexonomicsból (kulso_mcp), a dosszié Word-másolata a Studióban (a
+    feladat-ügynök útja, Bridge-tartalékkal). Induláskor a küldés közben megszakadt lépés bizonytalan lesz (nem ismétlődik)."""
+    async def _kuldo(muvelet: str, args: dict) -> str:
+        from feldwebel import get_ctx
+        from feldwebel.responder import _execute_tool_nyers
+        return await _execute_tool_nyers(muvelet, args or {}, get_ctx(), kor={"chat_id": TELEGRAM_CHAT_ID or "web",
+                                                                             "text": ""})
+
+    async def _dokumentum(cim: str, markdown: str) -> dict:
+        from feldwebel import get_ctx
+        return await feladat_ugynok.dokumentum_keszit(
+            feladat_ugynok.UgynokForras(get_ctx(), get_db), cim=cim, markdown=markdown,
+            docx_tarol=feladat_ugynok._DEPS.get("docx_tarol"), letolt_tarol=feladat_ugynok._DEPS.get("letolt_tarol"))
+
+    ugyvivo.beallit(get_db=get_db, kuldo=_kuldo, ertesit=csatorna_bekotes.ertesit,
+                    posta=ugyvivo.BridgePosta(_capture_state), dokumentum=_dokumentum, hang=ugyvivo.claude_hang)
+    try:
+        ugyvivo.indulaskor()
+    except Exception as e:  # noqa: BLE001 — a Bridge megy tovább; a kör újra ránéz
+        logger.error("ügyvivő: az induláskori jelölés bukott: %s", e)
+
+
+_ugyvivo_bekot()
+
+
 # ══ PYRAMID-VITA (2026-11-23, pyramid/vita.py): a szóló, a moderátor és a végrehajtók — mind a MEGLÉVŐ úton ════════
 #: A moderátor = a koordinátori szintézis lánca (`ai_task`: Kimi → DeepSeek → GLM, a `feedback_synthesis_fallback_order`
 #: döntés), aliasokkal, hogy a mai modellek fussanak (az `ai_task` belső lánca még a K2.7/V4-Pro/GLM-5.2 azonosítókat
@@ -14093,6 +14124,9 @@ async def _cron_loop():
             # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
             # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
             feladat_fokonyv.cron_lepes(now_local)
+            # ÜGYVIVŐ (2026-11-30, 14): a postafiók óránként (modell nélkül köti az ügyhöz), a válasz értékelése utána, a
+            # napi lépés-kör 9 órától egyszer (ugyvivo.py; UGYVIVO=ki leállítja; a levél csak élesítve és UGYVIVO_KIFELE-vel)
+            ugyvivo.cron_lepes(now_local)
             # FÜL (2026-11-30, 12/7): a félbemaradt felvételek folytatása (újraindulás után), a megszakadt kabin-felvétel
             # lezárása, a be nem fejezett hang törlése 24 óra után, a tudásbázis újrapróbálása (ful.py; 5 percenként)
             ful.cron_lepes(now_local)
