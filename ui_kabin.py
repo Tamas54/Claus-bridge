@@ -65,6 +65,12 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      küldő) a beszélgetés ablakában, ahonnan a feladat indult, a saját „Válasz” gombjukkal. A feladat linkje:
      `/app/?nezet=feladatok&feladat=<id>`.
 
+  14. LEJÁRATOK (2026-11-30, Opus-prompt 12/2, irattar.py): a bal sáv „Lejáratok” lapja — az iratokból kiolvasott
+     lejáratok dátum szerint (típus, forrásirat linkkel, az idézet és a környezete, bizonyosság, emlékeztető, állapot),
+     és az átnézett iratok (mit talált, mit szűrt ki és miért). A kérdés (nem biztos) bíbor: „Jó a dátum” (arany), „Más
+     a dátum”, „Nem lejárat”. A naptár-javaslat bíbor: „Beírom a naptárba” (arany) a meglévő `draft_dont` úton
+     (`action_draft_decide`), „Nem kell”. A jelvény a döntésre váró lejáratok száma. Link: `/app/?nezet=lejaratok`.
+
 A link címe SOSEM a kérés Host-fejlécéből jön (azzal bárki a saját domainjére irányíthatná a Kommandantnak küldött
 tokent): `BRIDGE_PUBLIC_URL`, különben `https://$RAILWAY_PUBLIC_DOMAIN`; Host-ból csak helyi gépen (localhost).
 
@@ -1472,6 +1478,8 @@ async def api_allapot(request: Request):
         "szolgaltatasok": await _gyorstar("mcp_jelzes", _mcp_jelzes_fv, {"db": 0, "hibas": 0}),
         # 11-29 (Opus-prompt 08/A): a döntésre váró előkészített ügyek (bíbor számláló a bal sávban)
         "elokeszites": await _gyorstar("elokeszites_jelzes", _elokeszites_jelzes_fv, {"var": 0, "nyitott": 0}),
+        # 11-30 (Opus-prompt 12/2): a döntésre váró lejáratok — kérdés és függő naptár-javaslat (bíbor számláló)
+        "lejaratok": await _gyorstar("lejaratok_jelzes", _lejaratok_jelzes_fv, {"var": 0, "db": 0}),
         # 11-30 (Opus-prompt 08/B): a feladat-főkönyv — a munkapad „Feladatok” blokkja (rád vár: bíbor)
         "fokonyv": await _gyorstar("fokonyv", _fokonyv_fv, {"feladatok": [], "var": 0, "dolgozik": 0}),
         # 11-30 (Opus-prompt 10): a Kassza — a munkapad kártyája az LLM-költés alatt (feltöltés / kézi egyenleg: bíbor)
@@ -1934,6 +1942,39 @@ async def api_elokeszites_dont(request: Request):
     return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
 
 
+# ── LEJÁRATOK (2026-11-30, Opus-prompt 12/2, irattar.py) ──────────────────────────────────────────────────────
+# A lejárat-rekordok a Postgresben (irattar_lejarat), a naptár-javaslat az action_drafts-ban: a „Beírom a naptárba”
+# gomb a meglévő `/api/ui/draft/dont` úton megy (az `action_draft_decide` írja be) — itt második út nincs.
+
+def _lejaratok_jelzes_fv():
+    import irattar
+    return irattar.kabin_jelzes(get_db=_DEPS["get_db"])
+
+
+@_vedett
+async def api_lejaratok(request: Request):
+    import irattar
+    return JSONResponse(await asyncio.to_thread(irattar.kabin_allapot, get_db=_DEPS["get_db"]))
+
+
+@_vedett
+async def api_lejaratok_dont(request: Request):
+    """POST {id, muvelet: jo|datum|nem, datum?} — a kérdés megválaszolása vagy a lejárat elvetése. A naptárba ez sem ír:
+    a megerősítésből javaslat lesz, amit a munkapad (vagy a lap) „Beírom a naptárba” gombja hagy jóvá."""
+    import irattar
+    b = await _torzs(request)
+    muv = str(b.get("muvelet") or "")
+    if muv not in irattar.MUVELETEK:
+        return JSONResponse({"hiba": f"a művelet {' | '.join(irattar.MUVELETEK)}"}, status_code=400)
+    out = await asyncio.to_thread(irattar.dont, b.get("id") or "", muv, datum=str(b.get("datum") or "")[:40],
+                                  get_db=_DEPS["get_db"])
+    _GYORS.pop("lejaratok_jelzes", None)
+    if out.get("hiba"):
+        return JSONResponse({"hiba": out["hiba"]}, status_code=400)
+    l = out.pop("lejarat", None)
+    return JSONResponse({**out, "lejarat_id": getattr(l, "id", None)})
+
+
 # ── FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B, feladat_fokonyv.py) ────────────────────────────────────────
 # A munkapad „Feladatok” blokkja ebből olvas; a „Válasz” a feladathoz megy (mint a Telegram-válasz), a „Leállít” egy
 # feladatot (vagy mindet) állít le — a már elindult kifelé ható lépés befejeződhet, új nem indul.
@@ -2125,6 +2166,8 @@ API_UTAK = [
     ("/api/ui/fokonyv/leallit", ["POST"], api_fokonyv_leallit),
     ("/api/ui/elokeszites", ["GET"], api_elokeszites),
     ("/api/ui/elokeszites/dont", ["POST"], api_elokeszites_dont),
+    ("/api/ui/lejaratok", ["GET"], api_lejaratok),
+    ("/api/ui/lejaratok/dont", ["POST"], api_lejaratok_dont),
     ("/api/ui/mcp", ["GET"], api_mcp),
     ("/api/ui/mcp/felvesz", ["POST"], api_mcp_felvesz),
     ("/api/ui/mcp/olvaso", ["POST"], api_mcp_olvaso),

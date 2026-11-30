@@ -45,6 +45,9 @@ import kassza_bekotes as _kassza
 # CÉGTÁR (2026-11-30, Opus-prompt 12/1): a `cegtar` (kulso_mcp) — cégadat szerződés, számla, megbízás előtt; a
 # szándékra a rejtett `cegtar` kategória, és ha a kérdés a Kommandant saját ügye, a kör védett (csak Claude)
 import cegtar_bekotes as _cegtar
+# IRATTÁR (2026-11-30, Opus-prompt 12/2): a Kommandant iratainak lejáratai (`lejaratok`) — csak Claude-elsődlegességnél,
+# halasztva, a rejtett `lejaratok` kategóriában (a szándékra a kód tölti elő); „#L7 jó / nem / dátum” LLM nélkül
+import irattar as _irattar
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -659,6 +662,14 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _store_bridge_reply(ctx, text, _ek, agent_id, eszkozok=["elokeszites"], szerep=sz)
             return _ek
 
+        # IRATTÁR (2026-11-30, 12/2): „#L7 jó”, „#L7 nem”, „#L7 2031-06-05” — a kérdés válasza, LLM nélkül
+        # (irattar.szobeli_kezel); a megerősítésből naptár-javaslat lesz, amit a következő „igen” beír
+        _ir = await _irattar.szobeli_kezel(ctx, text, chat_id)
+        if _ir is not None:
+            _nyom_eszkoz("lejaratok", _ir)
+            _store_bridge_reply(ctx, text, _ir, agent_id, eszkozok=["lejaratok"], szerep=sz)
+            return _ir
+
         # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
         # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
         _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))
@@ -779,6 +790,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         kategoriak = list(kategoriak) + [_cegtar.KATEGORIA]
         if _cegtar.szemelyes(text):
             vedett = tudasbazis_kor = True
+    # IRATTÁR (12/2): lejár, évforduló, garancia, műszaki vizsga, okmány, „#L7” → a rejtett `lejaratok` kategória (egy
+    # eszköz). Az irat adata az eszköz eredményével jön: onnantól a kör védett (`irattar.tartalom`, csak Claude)
+    if _irattar.ESZKOZ in elerheto and _irattar.szandek(text):
+        kategoriak = list(kategoriak) + [_irattar.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -905,7 +920,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
                         fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes) \
-                        or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text):
+                        or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text) \
+                        or _irattar.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -942,7 +958,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                     valodi_eredmeny += 1
                     if (futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result)
                             or _mcp.tartalom(fn_name, result) or _kassza.tartalom(fn_name, result)
-                            or _cegtar.vedett_kor(fn_name, text)):
+                            or _cegtar.vedett_kor(fn_name, text) or _irattar.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1275,7 +1291,7 @@ async def _eszkozkeszlet() -> list:
     from feldwebel import eszkoz_ut
     import kivonat as _kivonat
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
-              + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + [FABER_DEF]
+              + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok() + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
 
@@ -1471,6 +1487,12 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # KASSZA (10): a Kommandant pénze — csak Claude-modellnek; a kézi egyenleg `beallit` osztályú (a kapu ítéli)
         import asyncio as _aio
         return await _aio.to_thread(_kassza.eszkoz, name, args or {}, modell=modell)
+    if name == _irattar.ESZKOZ:
+        # IRATTÁR (12/2): a Kommandant iratainak lejáratai — csak Claude-modellnek; a válaszból naptár-JAVASLAT lesz
+        # (a beírás a Kommandant következő igenje, a jovahagyas útján)
+        import asyncio as _aio
+        return await _aio.to_thread(_irattar.eszkoz, args or {}, modell=modell, kor=kor,
+                                    get_db=getattr(ctx, "get_db", None))
     if name == _gep.ESZKOZ:
         # SAJÁT GÉP (07/B): a kód a zárkában; kínai modell nem futtat (kimondott hiba), a hálózatos mód a saját kapuján
 

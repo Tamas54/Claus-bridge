@@ -222,6 +222,11 @@ SZINT_TABLA = (
     ("elokeszites_szuro", "az előkészítés szűrője (`elokeszites/szuro`): van-e a változott tételek közt nyitott teendő",
      "olcso"),
     ("elokeszites", "az előkészítés megfigyelője (`elokeszites/…`): elolvassa a változást, és kész munkát ment", "kozep"),
+    # 11-30, IRATTÁR (irattar.py, 12/2): a lejárat kinyerése egy iratból — csak ha a kód egy dátumot sem talált; az
+    # eredményből kérdés lesz, nem bejegyzés. A jogi és biztosítási irat árnyalatai miatt közép (a minőségből nem
+    # engedünk)
+    ("irattar", "az irattár kinyerője (`irattar/…`): a Kommandant iratának lejáratai, ha a kód nem talált dátumot",
+     "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
     # 11-30, FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): az egyszeri, több lépéses, a Kommandantra is váró feladat egy
@@ -329,8 +334,9 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: rendesen is Claude-on mennek (LLM_ELSODLEGES=anthropic), de Anthropic-kiesésnél a tölcsér a SiliconFlow-ra esett
 #: volna vissza — a levéllel együtt. Jel nélkül is személyesek. 11-29 (08/A): a nappali előkészítés (`elokeszites/`)
 #: levelet, naptárt, saját adatot olvas — az is. 11-30 (08/B): a feladat-főkönyv lépése (`feladat/`) ugyanígy.
+#: 11-30 (12/2): az irattár (`irattar/`) a Kommandant iratait olvassa (levélmelléklet, feltöltés, saját dokumentum).
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
-                   "feladat/")
+                   "feladat/", "irattar/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -433,6 +439,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "nachtschicht_terv" if cel.startswith("nachtschicht/terv") else "nachtschicht"
     elif cel.startswith("elokeszites"):
         szabaly = "elokeszites_szuro" if cel.startswith("elokeszites/szuro") else "elokeszites"
+    elif cel.startswith("irattar/"):
+        szabaly = "irattar"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
     elif cel.startswith("feladat/"):

@@ -100,12 +100,12 @@ const szerverMost = () => new Date(Date.now() + S.eltolas).toISOString();
 const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipus === 'vita' ? `v:${n.id}`
   : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'bongeszo' ? 'bg'
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp'
-      : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : 'p');
+      : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : n.tipus === 'lejaratok' ? 'lj' : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
 // GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek;
-// ELŐKÉSZÍTÉS (08/A): a napközben előre elkészített ügyek
-const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites'];
+// ELŐKÉSZÍTÉS (08/A): a napközben előre elkészített ügyek; LEJÁRATOK (12/2): az iratokból kiolvasott lejáratok
+const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -443,7 +443,16 @@ function balRajzol() {
   }, el('span', { class: 'jel' }, '✎'), el('span', {}, 'Előkészítés'),
   ek.var ? el('span', { class: 'szamlalo sarga', title: `${ek.var} előkészített ügy vár rád` }, ek.var)
     : ek.nyitott ? el('span', { class: 'halk' }, String(ek.nyitott)) : null);
-  const elemek = [ekSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
+  // LEJÁRATOK (11-30, Opus-prompt 12/2): az iratokból kiolvasott lejáratok; a döntésre váró (kérdés, függő javaslat) bíbor
+  const lj = a.lejaratok || {};
+  const ljSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'lejaratok' ? ' aktiv' : ''}`,
+    title: 'Az irataidból kiolvasott lejáratok: biztosítás, garancia, műszaki vizsga, okmány, szerződés — naptárba csak az igened ír',
+    onclick: () => nezetValt({ tipus: 'lejaratok' }),
+  }, el('span', { class: 'jel' }, '⏳'), el('span', {}, 'Lejáratok'),
+  lj.var ? el('span', { class: 'szamlalo sarga', title: `${lj.var} lejárat vár a döntésedre` }, lj.var)
+    : lj.db ? el('span', { class: 'halk' }, String(lj.db)) : null);
+  const elemek = [ekSor, ljSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -695,6 +704,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'adat') {
     ki = 'postalada'; cim = 'Adatforrások';
     al = 'a saját külső szolgáltatásaid a Bridge keresőjében · a belépés titkosítva, a szinkron 30 percenként';
+  } else if (n.tipus === 'lejaratok') {
+    ki = 'postalada'; cim = 'Lejáratok';
+    al = 'az irataidból kiolvasva · ami nem biztos, kérdés · naptárba csak az igened ír, magától semmi';
   } else if (n.tipus === 'elokeszites') {
     ki = 'postalada'; cim = 'Előkészítés';
     al = 'amit napközben, változásra előre megcsináltam · kifelé semmit nem teszek: ami küldést kívánna, javaslat lesz';
@@ -710,6 +722,7 @@ function fejlecRajzol() {
           : n.tipus === 'eljarasok' ? el('span', { class: 'avatar semleges' }, '§')
           : n.tipus === 'adat' ? el('span', { class: 'avatar semleges' }, '⇄')
           : n.tipus === 'elokeszites' ? el('span', { class: 'avatar semleges' }, '✎')
+          : n.tipus === 'lejaratok' ? el('span', { class: 'avatar semleges' }, '⏳')
           : n.tipus === 'szolgaltatasok' ? el('span', { class: 'avatar semleges' }, '⊕')
           : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
@@ -1089,6 +1102,13 @@ async function tortenetBetolt({ csendes = false } = {}) {
     elokeszitesRajzol(m, n.id);
     return;
   }
+  if (n.tipus === 'lejaratok') {
+    const m = await api('/api/ui/lejaratok');
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    lejaratokRajzol(m, n.id);
+    return;
+  }
   if (n.tipus === 'szolgaltatasok') {
     const m = await api('/api/ui/mcp');
     if (nezetKulcs() !== kulcs) return;
@@ -1187,6 +1207,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'szolgaltatasok') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
       'Clausnak szóban mondd: „kösd be a Linear-t” — linket ad ide. Az URL-t és a tokent csak itt írd be, a csetbe ne.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'lejaratok') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban is mondhatod: „#L7 jó”, „#L7 nem”, „#L7 2031-06-05” — vagy kérdezd: „mikor jár le a biztosításom?”'));
     S.ref.input = null;
     return;
   }
@@ -1842,7 +1868,8 @@ function draftKartya(d) {
   sor.append(el('button', { class: 'gomb gomb-fo gomb-kicsi', onclick: () => dont('approve') }, 'Jóváhagyom'),
     el('button', { class: 'gomb gomb-kicsi', onclick: () => dont('reject') }, 'Elvetem'));
   return el('div', { class: 'draft' }, el('b', {}, `${d.fajta === 'calendar' ? '📅' : '⏰'} ${d.cim}`),
-    el('small', {}, [d.mikor ? `${d.mikor} · ` : '', d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök javaslata` : 'e-mailből kinyert javaslat']),
+    el('small', {}, [d.mikor ? `${d.mikor} · ` : '', d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök javaslata`
+      : d.forras === 'irattar' ? 'az irattár javaslata — lejárat egy iratodban' : 'e-mailből kinyert javaslat']),
     d.reszlet ? el('div', { class: 'halk', style: 'margin-top:4px' }, d.reszlet) : null, sor, hiba);
 }
 
@@ -2123,6 +2150,11 @@ function nezetParam() {
   if (v === 'elokeszites') {
     const ugy = (new URLSearchParams(location.search).get('ugy') || '').replace(/\D/g, '').slice(0, 8);
     ir('kabin.nezet', ugy ? { tipus: 'elokeszites', id: ugy } : { tipus: 'elokeszites' });
+  }
+  // 11-30 (12/2): az irattár értesítésének linkje (`?nezet=lejaratok&lejarat=7`) — a lejárat a lap tetején
+  if (v === 'lejaratok') {
+    const lid = (new URLSearchParams(location.search).get('lejarat') || '').replace(/\D/g, '').slice(0, 8);
+    ir('kabin.nezet', lid ? { tipus: 'lejaratok', id: lid } : { tipus: 'lejaratok' });
   }
   // 11-30 (08/B): a feladat üzenetének linkje (`?nezet=feladatok&feladat=12`) — a munkapadon nyitva
   if (v === 'feladatok') {
@@ -2815,6 +2847,127 @@ async function ekKuld(id, muvelet, gomb, { csendes = false } = {}) {
     }
     frissit({}).catch(() => {});
   } catch (e) { hibaKezel(e); } finally { if (gomb) gomb.disabled = false; }
+}
+
+// ── LEJÁRATOK (2026-11-30, Opus-prompt 12/2) ──────────────────
+// Az irattár (irattar.py): a feltöltésekből, a levélmellékletekből és a saját adatforrásokból kiolvasott lejáratok, dátum
+// szerint. Minden kártyán a típus, a dátum, a forrásirat (linkkel), az idézet és a környezete, a bizonyosság és az
+// emlékeztető. Ami a Kommandant döntésére vár — a kérdés (nem biztos) és a függő naptár-javaslat —, bíbor (--needs); az
+// elsődleges gomb arany (.gomb-fo): „Jó a dátum” a kérdésnél, „Beírom a naptárba” a javaslatnál (a meglévő draft_dont
+// úton; magától semmi nem kerül a naptárba).
+const LJ_FAJTA = { feltoltes: 'feltöltés', level: 'levélmelléklet', level_kep: 'levél képmelléklete', adat: 'adatforrás' };
+const ljNap = (n) => (n === 0 ? 'ma' : n === 1 ? 'holnap' : n < 0 ? `${-n} napja` : `${n} nap múlva`);
+function lejaratokRajzol(m, kertId) {
+  const lap = el('div', { class: 'mt-lap ek-lap' });
+  const cs = m.csendes || {};
+  const f = m.forras || {};
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'Az irataidból kiolvasott lejáratok. '),
+    'Ha feltöltesz egy iratot, mellékletes levél jön, vagy egy saját dokumentumod változik, kiolvasom belőle a lejáratot — előbb kóddal, és csak ha az semmit nem talál, modellel. Ami nem biztos, azt megkérdezem. Naptárba csak az igened ír.',
+    el('div', { class: 'halk' }, `mód: ${m.mod_nev} · átnézett irat: ${m.atnezett || 0}`
+      + (m.utolso_atnezes ? ` (utoljára ${relativ(m.utolso_atnezes)})` : '') + ` · sorban: ${m.fuggo || 0}`
+      + ` · ${f.nincs ? 'az iratforrás nincs bekötve' : f.hiba ? `forráshiba: ${f.hiba}` : f.utolso_siker ? `forrás nézve ${relativ(f.utolso_siker)}` : 'első nézésre vár'}`
+      + ` · ${f.periodus_perc || 15} percenként · ${m.tartos ? 'Postgres' : 'memória (újraindulásig)'}`)));
+  if (m.mod === 'arnyek') {
+    lap.append(el('div', { class: 'ek-sav' }, el('b', {}, 'Árnyékfutás. '),
+      'Értesítést nem küldök: a lejáratok itt gyűlnek, és mindegyiken látod, mit küldtem volna. A naptár-javaslatot itt vagy a munkapadon hagyhatod jóvá.'));
+  }
+  if (cs.beallitva) lap.append(el('div', { class: 'halk ek-csendes' }, `csendes órák: ${cs.ertek} — akkor csak a ma vagy holnap lejáróról szólok${cs.most ? ' · most csend van' : ''}`));
+  const lista = m.lejaratok || [];
+  const elo = lista.filter((x) => ['kerdes', 'javaslat', 'naptarban'].includes(x.allapot));
+  const zart = lista.filter((x) => ['elvetve', 'lejart'].includes(x.allapot));
+  const var_ = elo.filter((x) => x.var_dontesre).length;
+  if (var_) lap.append(el('div', { class: 'szef-zarva' }, el('b', {}, `${var_} lejárat vár a döntésedre. `),
+    'A kérdésnél nézd meg az idézetet: jó-e a dátum. A javaslatnál egy kattintás, és beírom a naptárba az emlékeztetővel.'));
+  if (!elo.length) lap.append(el('div', { class: 'ures' }, m.atnezett ? 'Az átnézett iratokban most nincs közelgő lejárat.' : 'Még egy iratot sem néztem át: amíg nem jön új irat, a lejárataidról nem tudok — ez ismeretlen, nem „nincs”.'));
+  lap.append(el('div', { class: 'ek-lista' }, elo.map((x) => ljKartya(x, String(x.id) === String(kertId || '')))));
+  if (zart.length) {
+    lap.append(el('details', { class: 'ek-zart', open: zart.some((x) => String(x.id) === String(kertId || '')) || null },
+      el('summary', {}, `Elvetett és lejárt (${zart.length})`),
+      el('div', { class: 'ek-lista' }, zart.map((x) => ljKartya(x, String(x.id) === String(kertId || ''))))));
+  }
+  const iratok = m.iratok || [];
+  if (iratok.length) {
+    lap.append(el('details', { class: 'ek-zart lj-iratok' }, el('summary', {}, `Átnézett iratok (${iratok.length} a legutóbbiakból)`),
+      el('div', { class: 'lj-irat-lista' }, iratok.map((i) => el('div', { class: 'lj-irat' },
+        el('div', { class: 'ek-fej' },
+          i.link ? el('a', { class: 'chip', href: i.link, target: '_blank', rel: 'noopener noreferrer', title: 'a forrásirat megnyitása' }, `${LJ_FAJTA[i.fajta] || i.fajta} · ${i.cim || i.ref}`)
+            : el('span', { class: 'chip' }, `${LJ_FAJTA[i.fajta] || i.fajta} · ${i.cim || i.ref}`),
+          i.modell ? el('span', { class: 'chip' }, 'modell is olvasta') : null,
+          el('span', { class: 'halk ek-ido' }, i.ido ? relativ(new Date(i.ido * 1000).toISOString()) : '')),
+        el('div', { class: 'halk' }, [
+          (i.talalt || []).length ? `talált: ${(i.talalt || []).map((t) => `#L${t.id} ${m.tipusok?.[t.tipus] || t.tipus} ${t.datum}${t.biztos ? '' : ' (kérdés)'}`).join('; ')}` : 'lejáratot nem talált',
+          (i.kiszurt || []).length ? ` · kiszűrve: ${(i.kiszurt || []).map((k) => `${k.datum || '?'} — ${k.ok}`).join('; ')}` : '',
+          i.megjegyzes ? ` · ${i.megjegyzes}` : ''].join('')))))));
+  }
+  S.ref.atirat.replaceChildren(lap);
+  if (kertId) lap.querySelector(`[data-lejarat="${CSS.escape(String(kertId))}"]`)?.scrollIntoView({ block: 'start' });
+}
+function ljKartya(x, nyitva) {
+  const kartya = el('section', { class: `ek-ugy lj-kartya ${x.allapot}${x.var_dontesre ? ' var' : ''}`, 'data-lejarat': String(x.id) });
+  const gombok = el('div', { class: 'gomb-sor' });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const fc = x.forras || {};
+  if (x.allapot === 'kerdes') {
+    const mezo = el('input', { class: 'lj-datum', type: 'date', value: x.datum, 'aria-label': 'a helyes dátum' });
+    gombok.append(
+      el('button', { class: 'gomb gomb-fo', type: 'button', title: 'A dátum jó: naptár-javaslat lesz belőle (még nem írom be)', onclick: (ev) => ljKuld(x.id, 'jo', ev.currentTarget, hiba) }, 'Jó a dátum'),
+      el('span', { class: 'lj-mas' }, mezo, el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Ezzel a dátummal lesz javaslat', onclick: (ev) => ljKuld(x.id, 'datum', ev.currentTarget, hiba, mezo.value) }, 'Más a dátum')),
+      el('button', { class: 'gomb gomb-kicsi gomb-vesz', type: 'button', title: 'Nem lejárat: nem kerül a naptárba', onclick: (ev) => ljKuld(x.id, 'nem', ev.currentTarget, hiba) }, 'Nem lejárat'));
+  } else if (x.allapot === 'javaslat' && x.draft_id && x.draft_statusz === 'pending') {
+    gombok.append(
+      el('button', { class: 'gomb gomb-fo', type: 'button', title: 'Beírom a naptárba, emlékeztetővel', onclick: (ev) => ljNaptar(x, 'approve', ev.currentTarget, hiba) }, 'Beírom a naptárba'),
+      el('button', { class: 'gomb gomb-kicsi gomb-vesz', type: 'button', title: 'Nem kerül a naptárba', onclick: (ev) => ljNaptar(x, 'reject', ev.currentTarget, hiba) }, 'Nem kell'));
+  } else if (x.allapot === 'javaslat' && !x.draft_id) {
+    // a javaslat sora nem jött létre (adatbázis-hiba): újra kérhető
+    gombok.append(el('button', { class: 'gomb gomb-fo', type: 'button', title: 'Naptár-javaslat ebből a lejáratból', onclick: (ev) => ljKuld(x.id, 'jo', ev.currentTarget, hiba) }, 'Kérem a naptár-javaslatot'));
+  } else if (x.allapot === 'javaslat' && x.draft_statusz === 'approved') {
+    gombok.append(el('span', { class: 'halk' }, 'Jóváhagytad, de a beírás nem sikerült — a munkapadon újrapróbálható.'));
+  }
+  kartya.append(...[
+    el('div', { class: 'ek-fej' }, el('span', { class: 'ek-szam' }, x.jel), el('b', {}, x.tipus_nev),
+      el('span', { class: 'chip ek-hatarido', title: x.datum }, x.datum_szoveg),
+      el('span', { class: `chip${x.surgos ? ' ek-surgos' : ''}` }, ljNap(x.hatra)),
+      el('span', { class: `chip lj-allapot ${x.allapot}` }, x.allapot_nev),
+      el('span', { class: 'halk ek-ido' }, x.kiolvasva ? `kiolvasva ${relativ(x.kiolvasva)}` : '')),
+    x.allapot === 'kerdes' ? el('div', { class: 'ek-teendo var' }, el('b', {}, 'Nem biztos: '), x.ok || 'kérdés', '. Jól olvastam?') : null,
+    el('div', { class: 'ek-biz' }, el('span', { class: 'halk' }, 'Forrásirat:'),
+      fc.link ? el('a', { class: 'chip', href: fc.link, target: '_blank', rel: 'noopener noreferrer', title: `${fc.fajta_nev}: megnyitás` }, `${fc.fajta_nev} · ${fc.cim || fc.ref}`)
+        : el('span', { class: 'chip' }, `${fc.fajta_nev} · ${fc.cim || fc.ref}`),
+      fc.targy ? el('span', { class: 'halk' }, `„${fc.targy}”`) : null,
+      (x.tovabbi || []).length ? el('span', { class: 'halk' }, `+ ${(x.tovabbi || []).length} további irat`) : null),
+    x.idezet ? el('blockquote', { class: 'lj-idezet' }, x.idezet) : null,
+    x.kornyezet && x.kornyezet !== x.idezet ? el('details', { class: 'ek-tervezet', open: nyitva || null }, el('summary', {}, 'Az irat ezen a helyen'),
+      el('div', { class: 'ek-md' }, x.kornyezet)) : null,
+    el('div', { class: 'halk lj-meta' }, `${x.bizonyossag_nev} · ${x.modszer_nev} · emlékeztető: ${x.emlekezteto}`),
+    x.ertesites ? el('div', { class: `ek-ert${x.ertesites.startsWith('az értesítés vár') ? ' var' : ''}`, title: x.ertesites_elonezet || '' }, x.ertesites) : null,
+    gombok.childElementCount ? gombok : null, hiba].filter(Boolean));
+  return kartya;
+}
+async function ljKuld(id, muvelet, gomb, hiba, datum = '') {
+  gomb.disabled = true; hiba.hidden = true;
+  try {
+    const j = await api('/api/ui/lejaratok/dont', { method: 'POST', body: { id, muvelet, datum } });
+    ertesit(j?.uzenet || 'Rendben.');
+    await tortenetBetolt();
+    frissit({}).catch(() => {});
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message; gomb.disabled = false;
+  }
+}
+async function ljNaptar(x, dontes, gomb, hiba) {
+  gomb.disabled = true; hiba.hidden = true;
+  try {
+    const j = await api('/api/ui/draft/dont', { method: 'POST', body: { id: x.draft_id, dontes } });
+    const r = j.eredmeny || {};
+    ertesit(dontes === 'reject' ? `${x.jel}: nem kerül a naptárba.` : r.status === 'created' ? `${x.jel} a naptárban, emlékeztetővel.` : `${x.jel}: jóváhagyva (${r.status || '?'}).`);
+    await tortenetBetolt();
+    frissit({}).catch(() => {});
+  } catch (e) {
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message; gomb.disabled = false;
+  }
 }
 
 // ── GÉP — PARANCSNAPLÓ (2026-11-29, Opus-prompt 07/B) ────────

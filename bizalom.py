@@ -171,6 +171,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
     # 11-30 (Opus-prompt 12/1): a CégTár — nyilvános cégadat olvasása (a beszámoló-eszközök nem is hívhatók)
     "cegtar": "olvas",
+    # 11-30 (Opus-prompt 12/2): az irattár lejáratai — lista (olvas) és a Kommandant válasza egy kérdésre, amiből
+    # naptár-JAVASLAT lesz (a beírás az igenje: `create_calendar_event` a jovahagyas útján). Belső munkatermék.
+    "lejaratok": "tervezet",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

@@ -855,6 +855,28 @@ dialog.modal.szeles { width: min(860px, calc(100% - 24px)); }
 .ek-zart > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 4px 2px; }
 .ek-zart .ek-lista { margin-top: 8px; }
 
+/* ── LEJÁRATOK (2026-11-30, Opus-prompt 12/2). Az előkészítés kártyáira épül (.ek-*); színt csak tokenből. Ami a
+   Kommandant döntésére vár — a kérdés és a függő naptár-javaslat —, bíbor (--needs); az elsődleges gomb („Jó a dátum”,
+   „Beírom a naptárba”) arany (.gomb-fo, --accent). A naptárban lévő lejárat a „kész” színe (--done). ── */
+.lj-idezet { margin: 0; padding: 6px 10px; border-left: 3px solid var(--accent-line); background: var(--bg-2);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere; }
+.lj-meta { font-size: 12px; overflow-wrap: anywhere; }
+.chip.lj-allapot.kerdes, .chip.lj-allapot.javaslat { background: var(--needs-soft); color: var(--needs);
+  font-weight: 600; }
+.chip.lj-allapot.naptarban { background: var(--done-soft); color: var(--done); font-weight: 600; }
+.lj-kartya.naptarban { box-shadow: inset 3px 0 0 var(--done), var(--shadow); }
+.lj-kartya.lejart, .lj-kartya.elvetve { color: var(--ink-2); box-shadow: inset 3px 0 0 var(--hair), var(--shadow); }
+.lj-mas { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lj-datum { min-height: 28px; padding: 2px 8px; border: 1px solid var(--hair); border-radius: 8px;
+  background: var(--card-2); color: var(--ink); font-size: 12.5px; }
+.lj-datum:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.lj-irat-lista { display: grid; gap: 8px; margin-top: 8px; }
+.lj-irat { background: var(--card); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 8px 12px;
+  display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.lj-irat a.chip { text-decoration: none; color: var(--link); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.lj-kartya .kartya-hiba { color: var(--problem); font-size: 12.5px; }
+
 /* FABER-LAP (Opus-prompt 09): hol fut Faber, mennyit költött, mi vár — a Faber-ablak tetején, csak tokenekből */
 .faber-panel { margin: -6px 0 16px; padding: 12px 14px 10px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); display: grid; gap: 4px; }
 .faber-panel .szakasz-cim { margin: 6px 0 6px; }

@@ -168,6 +168,11 @@ class MemAdattar:
         return max([f for i, f in self._frissitve.items() if i in self._dok and self._dok[i][0].forras not in kizart]
                    or [0.0])
 
+    def szoveg(self, doc_id: str, max_kar: int = 60_000) -> str:
+        """A dokumentum teljes szövege (a részek bekezdéshatáron összefűzve) — az irattár (12/2) olvassa."""
+        e = self._dok.get(doc_id)
+        return "\n\n".join(e[2])[:max_kar] if e else ""
+
     def torol_forras(self, forras: str) -> int:
         torlendo = [i for i, (d, _, _) in self._dok.items() if d.forras == forras]
         for i in torlendo:
@@ -228,6 +233,14 @@ class PgAdattar:
                           "setweight(to_tsvector('simple', %s), 'A') || setweight(to_tsvector('simple', %s), 'B'))",
                           [d.doc_id, i, resz.replace("\x00", ""), hajt(d.cim), hajt(resz).replace("\x00", "")])
         return True
+
+    def szoveg(self, doc_id: str, max_kar: int = 60_000) -> str:
+        """A dokumentum teljes szövege (a részek sorrendben, bekezdéshatáron összefűzve) — az irattár (12/2) olvassa."""
+        with pgtar.kapcsolat(self.dsn) as k:
+            pgtar.sema(k, "adattar", SEMA)
+            r = k.execute("SELECT string_agg(szoveg, E'\\n\\n' ORDER BY sorszam) AS t FROM adat_resz WHERE doc_id = %s",
+                          [doc_id]).fetchone()
+        return str((r or {}).get("t") or "")[:max_kar]
 
     def torol_forras(self, forras: str) -> int:
         with pgtar.kapcsolat(self.dsn) as k:
