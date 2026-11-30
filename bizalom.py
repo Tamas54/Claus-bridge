@@ -186,6 +186,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-30 (Opus-prompt 12/7): a Fül — a Kommandant felvételeinek átirata és teendő-javaslatai, csak olvasás; a
     # teendők javaslatok (`action_drafts`), semmit nem küld és nem ír kifelé
     "ful": "olvas",
+    # 11-30 (Opus-prompt 12/8): a Pult — a saját termékek összesített telemetriájának olvasása (belépés, keresés,
+    # forgalom, hiba, regisztráció); személyes adat nélkül, semmit nem ír kifelé, nem küld
+    "pult": "olvas",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

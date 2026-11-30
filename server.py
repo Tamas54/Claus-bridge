@@ -111,6 +111,8 @@ import elokeszites
 import feladat_fokonyv
 # FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszélése → átirat → teendő-javaslat → tudásbázis
 import ful
+# PULT (2026-11-30, Opus-prompt 12/8): a saját termékek telemetriája + a Faber-érzékelő (alapból árnyék: csak napló)
+import pult
 # KASSZA (2026-11-30, Opus-prompt 10, Fázis 0): az egyenleg-őr — napi mérés, 402 azonnal, a Kommandant csatornáján
 import kassza_bekotes
 
@@ -14094,6 +14096,10 @@ async def _cron_loop():
             # FÜL (2026-11-30, 12/7): a félbemaradt felvételek folytatása (újraindulás után), a megszakadt kabin-felvétel
             # lezárása, a be nem fejezett hang törlése 24 óra után, a tudásbázis újrapróbálása (ful.py; 5 percenként)
             ful.cron_lepes(now_local)
+            # PULT (2026-11-30, 12/8): óránként (PULT_KOR_PERC) a bekötött termékek számai → pillanat (Postgres) →
+            # determinisztikus ítélet (tartós hiba, elérhetetlenség, visszaesés); PULT_FABER=arnyek (alap): csak napló,
+            # `el`: kérelem a HOPSZ kapuján át; kulcs nélkül nem indul (pult.py)
+            pult.cron_lepes(now_local)
             # KASSZA (2026-11-30, 10): naponta egyszer (KASSZA_KOR_ORA, alap 9, a csendes órákon kívül) minden szolgáltató
             # egyenlege + a kézi egyenlegek becslése → riasztás 7 és 3 napnál; a költés-könyv 10 percenként a kv-ba
             kassza_bekotes.cron_lepes(now_local)

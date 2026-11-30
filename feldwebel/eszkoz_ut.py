@@ -491,6 +491,9 @@ U_EMBEREK = """EMBEREK (`emberek`): az azonos nevűek KÜLÖN emberek: soha ne v
 #: 11-30 (Opus-prompt 12/7): a Fül útmutatója — a részletek az eszköz leírásában (ful.FUL_DEF)
 U_FUL = """FÜL (`ful`): gépi átirat, a beszélők NINCSENEK szétválasztva: ki mondta, azt mondd ki bizonytalannak. Idézz \
 szó szerint, az időponttal. Ha nincs felvétel, az nem azt jelenti, hogy nem volt megbeszélés."""
+#: 11-30 (Opus-prompt 12/8): a Pult útmutatója — a részletek az eszköz leírásában (pult.PULT_DEF)
+U_PULT = """PULT (`pult`): a `valasz` mezőt add tovább VÁLTOZATLANUL. Az „ismeretlen” és a „nem mért” NEM nulla; a \
+részleges szám az újraindulás óta számolt."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     "sajat_adat": {"leiras": "a saját adatforrások keresője", "eszkozok": ("sajat_adat",), "utmutato": U_SAJAT_ADAT},
@@ -520,6 +523,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 11-30 (Opus-prompt 12/7): a Fül — mi hangzott el a tegnapi megbeszélésen, milyen teendők jöttek ki; a szándékra a
     # kód tölti elő (`ful.szandek`). Csak Claude-körben van az eszköz a készletben.
     "ful": {"leiras": "a Kommandant felvett megbeszélései (Fül)", "eszkozok": ("ful",), "utmutato": U_FUL},
+    # 11-30 (Opus-prompt 12/8): a Pult — hányan léptek be, mit kerestek, forgalom, hibák, regisztrációk a saját
+    # termékeinkben; a szándékra a kód tölti elő (`pult.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "pult": {"leiras": "a saját termékek telemetriája (Pult)", "eszkozok": ("pult",), "utmutato": U_PULT},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.
