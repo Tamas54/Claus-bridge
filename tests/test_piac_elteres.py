@@ -387,6 +387,35 @@ def test_heti_osszesito_esemenyenkent_egyszer():
     assert "kevés pár" in pe.heti_szoveg(o) and "nem befektetési tanács" in pe.heti_szoveg(o)
 
 
+def test_heti_elszamolas_nev_es_mire_var():
+    """Faber #14 (11-30): a „heti fitnesz” helyett „heti elszámolás”, egy mondat arról, mit mér, és ha még nincs
+    feloldott összevetés, kimondja, melyik piac zárására (vagy a zárás utáni közlésre) vár."""
+    nap = pe.MemoriaNaplo(ora=lambda: _t("2026-11-30T11:00:00"))
+    for nap_ in ("2026-11-27", "2026-11-30"):                 # ugyanaz az esemény két napon → egyszer jelenik meg
+        nap.hozzafuz("elore", f"kalshi:KXCPIYOY-26NOV:{nap_}",
+                     {"platform": "kalshi", "esemeny_id": "KXCPIYOY-26NOV", "cim": "CPI year-over-year in Nov 2026 > 3%",
+                      "idoszak": "2026-11", "sorozat": "US:inflation", "zaras": "2026-12-10T13:29:00Z"})
+    nap.hozzafuz("elore", "polymarket:hicp-nov:2026-11-27",      # a piac zárt, a közlés még nincs meg
+                 {"platform": "polymarket", "esemeny_id": "hicp-nov", "cim": "Euro HICP Nov", "idoszak": "2026-11",
+                  "sorozat": "EA:inflation", "zaras": "2026-11-28T10:00:00Z"})
+    nap.hozzafuz("elore", "kalshi:KXU3-26OCT:2026-11-01",        # már feloldva → nem vár semmire
+                 {"platform": "kalshi", "esemeny_id": "KXU3-26OCT", "zaras": "2026-11-06T13:29:00Z"})
+    nap.hozzafuz("feloldas", "kalshi:KXU3-26OCT:2026-11-01", {"ervenytelen": "nem előzetes", "sorozat": "US:unemployment"})
+    o = pe.heti_osszesito(nap, K, _t("2026-11-30T11:21:00"))
+    assert [f["esemeny_id"] for f in o["fuggo"]] == ["hicp-nov", "KXCPIYOY-26NOV"]
+    assert [f["allapot"] for f in o["fuggo"]] == ["kozlesre_var", "nyitott"]
+    o["sorozatok"] = {}                                        # az érvénytelen feloldás nem ad sort: üres a mérleg
+    sz = pe.heti_szoveg(o)
+    assert "fitnesz" not in sz and "heti elszámolás" in sz and "mi előrejelzésünk vagy a piaci ár" in sz
+    assert "Még nincs feloldott összevetés: egyik piac sem zárt még le" in sz
+    assert "Kalshi KXCPIYOY-26NOV — CPI year-over-year in Nov 2026 &gt; 3% (2026-11): a piac 12-10 14:29-kor zár" in sz
+    assert "Polymarket hicp-nov — Euro HICP Nov (2026-11): a piac 11-28 11:00-kor zárt; a hivatalos első közlésre vár" in sz
+    assert sz.count("KXCPIYOY-26NOV") == 1 and "KXU3" not in sz
+    assert "… és még 1 esemény" in pe.heti_szoveg(o, max_fuggo=1)
+    ures = pe.heti_osszesito(pe.MemoriaNaplo(), K, _t("2026-11-30T11:21:00"))
+    assert ures["fuggo"] == [] and "egyetlen piacot sem rögzítettünk még előre" in pe.heti_szoveg(ures)
+
+
 # ══ 7. a kapcsoló ═════════════════════════════════════════════════════════════════════════════════════════════════
 
 def test_kapcsolo_ki(monkeypatch):
