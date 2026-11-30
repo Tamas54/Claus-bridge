@@ -667,3 +667,12 @@ def test_a_biro_a_bridge_valaszt_a_lepesek_nelkul_kapja(kor):  # noqa: F811
                    ("77", "user", "köszi")])
     k = bizalom.kor_feldwebel(get_db, "77", most=bizalom.datetime(2026, 11, 30, 12, tzinfo=bizalom.timezone.utc))
     assert k.bridge_uzenet == "Kész." and [u.szoveg for u in k.uzenetek] == ["írd át a #13-at", "köszi"]
+
+
+def test_a_javito_jegyzet_nem_old_fel_a_kifele_hato_lepes_igenjet():
+    """A visszadobás-őr javító jegyzete végrehajtásra szorít, de a kifelé ható lépés (e-mail, üzenet, publikálás)
+    a bizalmi kapu élesítéséig csak promptban kér megerősítést — a jegyzet ezt nem írhatja felül."""
+    from feldwebel import visszadobas as V
+    assert "Kommandant igenjével" in V.JEGYZET and "e-mail" in V.JEGYZET
+    # a megerősítés-kérés kérdő mondat: nem visszadobás
+    assert V.visszadob("A levél kész a Kovács Péternek. Elküldjem most?") is None

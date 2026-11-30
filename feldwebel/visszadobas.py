@@ -52,8 +52,9 @@ JEGYZET = ("RENDSZER-JEGYZET (a Bridge kódja, nem a Kommandant szava): a válas
            "Kommandantnak ({minta}). A Kommandant nem kérdez meg mást, és nem csinálja meg maga. Hajtsd végre most: "
            "töltsd be a hiányzó eszközt (`eszkoztar`), keress a Bridge forrásában (`forraskod`) és az előzményben; ha "
            "nincs eszközöd, add át annak, akinek van (`faber` kívánság, `ai_task`, másik ügynök), és mondd meg, ki "
-           "csinálja. Kérdezni csak egy döntő hiányzó tényről szabad: legfeljebb 3 számozott kérdés. Írd meg az új, "
-           "teljes választ.")
+           "csinálja. Kérdezni csak egy döntő hiányzó tényről szabad: legfeljebb 3 számozott kérdés. Kifelé ható "
+           "lépést (e-mail, üzenet, publikálás, fizetés) ettől még csak a Kommandant igenjével indíts: arra a "
+           "megerősítés-kérés nem visszadobás. Írd meg az új, teljes választ.")
 
 
 def ekezet_nelkul(s: str) -> str:
