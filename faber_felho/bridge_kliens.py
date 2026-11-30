@@ -36,6 +36,9 @@ def http_kuld(alap: str, kulcs: str) -> Callable:
 
 
 class BridgeKliens:
+    """`FABER_BRIDGE_API`: a Bridge API-címe `/api`-val, ugyanúgy, mint a gépi Fabernél
+    (pl. `https://web-production-d194b.up.railway.app/api`)."""
+
     def __init__(self, kuld: Callable):
         self.kuld = kuld
 
@@ -49,7 +52,7 @@ class BridgeKliens:
         return cls(http_kuld(alap, kulcs))
 
     def _h(self, modszer, ut, torzs=None, ido: float = 30):
-        st, v = self.kuld(modszer, "/api/faber/sor/" + ut, torzs, ido)
+        st, v = self.kuld(modszer, "/faber/sor/" + ut, torzs, ido)
         if st != 200:
             raise BridgeHiba(st, (v or {}).get("hiba", "") if isinstance(v, dict) else str(v))
         return v

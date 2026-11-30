@@ -79,6 +79,7 @@ def _kliens(app, kulcs):
     c = TestClient(app)
 
     def kuld(modszer, ut, torzs, ido=30):
+        ut = ut if ut.startswith("/api/") else "/api" + ut          # a BridgeKliens a /api utáni részt küldi
         r = c.request(modszer, ut, json=torzs, headers={"X-Bridge-Key": kulcs} if kulcs else {})
         return r.status_code, r.json()
     return kuld

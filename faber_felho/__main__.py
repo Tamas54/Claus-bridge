@@ -1,9 +1,11 @@
-"""python -m faber_felho fut | egyszer | beallit — lásd a csomag fejlécét.
+"""python -m faber_felho fut | egyszer | beallit | telepitesek — lásd a csomag fejlécét.
+
+  telepitesek <APP_ID> <kulcs.pem>    CSAK OLVAS: az App telepítési azonosítója (a ..._TELEPITES_ID-hez)
 
 Környezet (Railway, a `faber-felho` szolgáltatás; értékek a Kommandantnál):
   ANTHROPIC_API_KEY                   a Faber SAJÁT kulcsa (külön munkaterület, saját havi plafonnal)
   FABER_MA_AGENS_ID, FABER_MA_KORNYEZET_ID   a `beallit` kiírja
-  FABER_BRIDGE_API                    a Bridge címe + /  (pl. https://…up.railway.app)
+  FABER_BRIDGE_API                    a Bridge API-címe /api-val, mint a gépi Fabernél (https://…up.railway.app/api)
   FABER_FELHO_KULCS                   ugyanaz az érték, mint a Bridge-en (legalább 24 jel)
   FABER_GH_APP_ID, FABER_GH_APP_KULCS, FABER_GH_TELEPITES_ID   a `faber` GitHub App
   FABER_MOD                           arnyek (alapból) | eles
@@ -66,8 +68,14 @@ def fut(egyszer: bool = False) -> None:
 
 
 def main(argv: list[str]) -> None:
-    if not argv or argv[0] not in ("fut", "egyszer", "beallit"):
+    if not argv or argv[0] not in ("fut", "egyszer", "beallit", "telepitesek"):
         print(__doc__)
+        return
+    if argv[0] == "telepitesek" and len(argv) == 3:
+        import faber_github
+        with open(argv[2], encoding="utf-8") as f:
+            for t in faber_github.telepitesek(argv[1], f.read()):
+                print(f"telepítési azonosító: {t['id']}  fiók: {t['fiok']}  repók: {t['repok']}")
         return
     if argv[0] == "beallit":
         import anthropic

@@ -147,6 +147,18 @@ class Github:
         return ((self._hiv("GET", f"/repos/{repo}/branches/{ag}") or {}).get("commit") or {}).get("sha") or ""
 
 
+def telepitesek(app_id: str, privat_kulcs_pem: str, *, kuld: Callable = urllib_kuld) -> list[dict]:
+    """CSAK OLVAS: az App telepítései (`GET /app/installations`, JWT-vel) — a telepítési azonosító kiolvasásához.
+    → [{"id", "fiok", "repok"}]."""
+    st, v = kuld("GET", f"{API}/app/installations", {"Authorization": f"Bearer {app_jwt(app_id, privat_kulcs_pem)}",
+                                                    "Accept": "application/vnd.github+json",
+                                                    "X-GitHub-Api-Version": API_VERZIO}, None)
+    if st != 200 or not isinstance(v, list):
+        raise GithubHiba(st, hopsz.kitakar((v or {}).get("message", "") if isinstance(v, dict) else str(v)))
+    return [{"id": t.get("id"), "fiok": (t.get("account") or {}).get("login"),
+             "repok": t.get("repository_selection")} for t in v]
+
+
 def env_token(prefix: str, repok: list[str], jogok: dict, *, env: dict, kuld: Callable = urllib_kuld) -> AppToken | None:
     """App-token a környezetből: `<prefix>_APP_ID`, `<prefix>_APP_KULCS` (PEM), `<prefix>_TELEPITES_ID`. Ha bármelyik
     hiányzik: None (a hívó kimondja, hogy nincs GitHub-identitás)."""

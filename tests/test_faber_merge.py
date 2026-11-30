@@ -259,3 +259,14 @@ def test_github_merge_a_sha_val_es_a_hiba_kitakarva():
 
 def test_env_token_hianyzo_beallitasnal_none():
     assert faber_github.env_token("FABER_MERGE", ["Claus-bridge"], {}, env={"FABER_MERGE_APP_ID": "1"}) is None
+
+
+def test_telepitesek_csak_olvas():
+    pem, _ = _rsa_pem()
+    hivas = []
+
+    def kuld(modszer, url, fej, torzs):
+        hivas.append((modszer, url, torzs))
+        return 200, [{"id": 4242, "account": {"login": "Tamas54"}, "repository_selection": "selected"}]
+    assert faber_github.telepitesek("12345", pem, kuld=kuld) == [{"id": 4242, "fiok": "Tamas54", "repok": "selected"}]
+    assert hivas == [("GET", "https://api.github.com/app/installations", None)]
