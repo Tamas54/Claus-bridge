@@ -835,8 +835,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     if _gep.ESZKOZ in elerheto and "gep" not in kategoriak and eszkoz_ut.homokozo_szandek(text):
         kategoriak = list(kategoriak) + ["homokozo"]
     # FELADATLISTA (Faber #11): egy meglévő feladat címe, állapota, lezárása → a rejtett `feladat_modositas` kategória
-    # (egy eszköz: `update_task`; a `naptar_feladat` előtöltése kihagyja, a modell kérésére azzal együtt is jön)
-    if "update_task" in elerheto and eszkoz_ut.feladat_modositas_szandek(text):
+    # (egy eszköz: `update_task`; a `naptar_feladat` előtöltése kihagyja, a modell kérésére azzal együtt is jön). Faber
+    # #12: a módosítás utáni rövid pontosítás („a Telegram csatornán beszélünk”) az előző fordulóból örökli
+    if "update_task" in elerheto and eszkoz_ut.feladat_modositas_szandek(text, elozo):
         kategoriak = list(kategoriak) + ["feladat_modositas"]
     # BEKÖTHETŐ SZOLGÁLTATÁS (07/C): „kösd be az X-et”, „MCP”, vagy egy felvett szolgáltatás neve → a rejtett
     # `szolgaltatas` kategória (a link-eszköz + a felvett szerverek eszközei, ha a készletben vannak)
