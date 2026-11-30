@@ -111,6 +111,7 @@ import automatizmus
 import elokeszites
 # FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
 import feladat_fokonyv
+import ai_task_or
 # FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszélése → átirat → teendő-javaslat → tudásbázis
 import ful
 # PULT (2026-11-30, Opus-prompt 12/8): a saját termékek telemetriája + a Faber-érzékelő (alapból árnyék: csak napló)
@@ -13021,6 +13022,9 @@ def _init_google_services_with_timeout(timeout_sec: int = 60):
 
 _migrate_db_to_volume()
 init_db()
+# AI-TASK ŐR (12-01, ai_task_or.py): a deploy előtti folyamattal elhalt Pyramid-feladat nem marad „fut” állapotban —
+# induláskor lezárva (`ujraindulas`); az értesítés a cron-hurok első lépésében megy (ott már van eseményhurok)
+_AI_TASK_INDULASKOR = ai_task_or.lezar(get_db, indulas=True)
 
 # ── S-006: jelenlét a MUNKÁBÓL ──────────────────────────────────────────
 # Egyetlen fogóhely (FastMCP on_call_tool) minden tool-híváson — a 89
@@ -14383,6 +14387,16 @@ async def _cron_loop():
             # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
             # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
             feladat_fokonyv.cron_lepes(now_local)
+            # AI-TASK ŐR (2026-12-01, ai_task_or.py): az induláskor lezárt (újraindulás) és a futás közben elakadt
+            # Pyramid-feladatokról EGY értesítés — a csend helyett kimondott bukás; a Coordinator ügye így lezárulhat
+            if _AI_TASK_INDULASKOR:
+                _uzenet = ai_task_or.ertesites(_AI_TASK_INDULASKOR)
+                _AI_TASK_INDULASKOR.clear()
+                try:
+                    await csatorna_bekotes.ertesit(_uzenet)
+                except Exception as e:  # noqa: BLE001
+                    logger.error("ai_task-őr: az induláskori értesítés bukott: %s", e)
+            await ai_task_or.cron_lepes(get_db, csatorna_bekotes.ertesit)
             # COORDINATOR (2026-11-30): a szálból jött jelzések (ai_task vége) — az ügyek a főkönyv lépésén mennek
             coordinator.cron_lepes()
             # ÜGYVIVŐ (2026-11-30, 14): a postafiók óránként (modell nélkül köti az ügyhöz), a válasz értékelése utána, a
