@@ -333,3 +333,21 @@ def test_list_recipes_valtozatlan_ha_nincs_kihagyas(fake_app, get_db):
     entry = [r for r in json.loads(asyncio.run(tools["list_recipes"]()))["recipes"]
              if r["name"] == "sima"][0]
     assert "last_skip" not in entry
+
+
+def test_list_recipes_a_regi_kihagyas_elavult_ha_azota_lefutott(fake_app, get_db):
+    """A web-Claus 11-30-i ellenőrzése: a daily_briefing kártyáján a 11-22-i „required_tool_dead” állt, pedig a recept
+    11-30-án rendben lefutott — a kihagyás kimondva elavult, ha a futás újabb nála."""
+    calls = []
+    tools = _register_recipes(fake_app, get_db, calls)
+    _insert_recipe(get_db, "daily_briefing", '["gmail_poll"]')
+    rh.register_probe("gmail_poll", _dead())
+    asyncio.run(tools["execute_recipe"](name="daily_briefing"))
+    conn = get_db()
+    conn.execute("UPDATE pyramid_recipes SET cron_schedule = '0 9 * * *', cron_last_run = '2999-01-01T00:00:00+00:00' "
+                 "WHERE name = 'daily_briefing'")
+    conn.commit()
+    conn.close()
+    entry = [r for r in json.loads(asyncio.run(tools["list_recipes"]()))["recipes"] if r["name"] == "daily_briefing"][0]
+    assert entry["last_skip"]["reason_code"] == "required_tool_dead"
+    assert entry["last_skip"]["elavult"] is True and "már nem áll fenn" in entry["last_skip"]["megjegyzes"]

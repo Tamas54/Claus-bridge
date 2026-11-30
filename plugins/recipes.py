@@ -858,7 +858,13 @@ def register_tools(app, deps):
                 "enabled": bool(r[6]),
             }
             if r[1] in skips:
-                entry["last_skip"] = skips[r[1]]
+                entry["last_skip"] = dict(skips[r[1]])
+                # 11-30 (web-Claus): a 11-22-i kihagyás a 11-30-i sikeres futás után is ott állt, mintha most is
+                # akadna — ha a recept azóta lefutott, a kihagyás kimondva elavult
+                _skip_ido = str(entry["last_skip"].get("occurred_at") or "")
+                if r[7] and r[11] and _skip_ido and str(r[11]) > _skip_ido:
+                    entry["last_skip"]["elavult"] = True
+                    entry["last_skip"]["megjegyzes"] = f"azóta lefutott ({r[11]}) — ez a kihagyás már nem áll fenn"
             if r[7]:  # cron_schedule exists
                 entry["cron"] = {
                     "schedule": r[7], "model": r[8] or "glm5",
