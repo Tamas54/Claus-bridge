@@ -88,7 +88,7 @@ def temporal_directive(agent_name: str = "") -> str:
 
 AGENT_REGISTRY: Dict[str, Dict[str, Any]] = {
     "kimi": {
-        "model_id": "moonshotai/Kimi-K2.7-Code",
+        "model_id": "moonshotai/Kimi-K3.1-Pro",      # 11-30: „K2.7 kidobva”
         "provider": "siliconflow",
         "default_temperature": 0.6,
         "default_max_tokens": 8000,
@@ -100,7 +100,7 @@ AGENT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "default_max_tokens": 8000,
     },
     "glm5": {
-        "model_id": "zai-org/GLM-5.2",
+        "model_id": "zai-org/GLM-5.3",
         "provider": "siliconflow",
         "default_temperature": 0.7,
         "default_max_tokens": 16000,
@@ -177,7 +177,10 @@ def get_bridge_info() -> str:
     info = load_profile("bridge_info")
     if not info:
         return "Claus-Bridge: MCP orchestrációs platform, Railway-on fut."
-    return json.dumps(info, ensure_ascii=False, indent=2)
+    # 2026-11-30: a szolgáltató kapcsolható (`szolgaltato.py`) — az ügynök a VALÓDI szolgáltatóját mondja magáról
+    # (élesben a Venice-re váltás után a Kimi, a DeepSeek és a GLM is „SiliconFlow-on futva” mutatkozott be).
+    import szolgaltato
+    return json.dumps(info, ensure_ascii=False, indent=2).replace("SiliconFlow", szolgaltato.nev())
 
 
 def get_team_info() -> str:

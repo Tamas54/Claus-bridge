@@ -225,3 +225,15 @@ def test_valodi_modell_a_naplonak(venice):
 
 def test_valodi_modell_siliconflow_modban_onmaga(siliconflow):
     assert szolgaltato.valodi_modell("tencent/Hy3") == "tencent/Hy3"
+
+
+def test_ugynok_a_valodi_szolgaltatojat_mondja(venice):
+    """Élesben (11-30) a Kimi, a DeepSeek és a GLM „SiliconFlow-on futva” mutatkozott be a Venice-en."""
+    from pyramid.agents import get_bridge_info
+    info = get_bridge_info()
+    assert "SiliconFlow" not in info and "Venice" in info
+
+
+def test_ugynok_alapbol_siliconflow(siliconflow):
+    from pyramid.agents import get_bridge_info
+    assert "Venice" not in get_bridge_info()
