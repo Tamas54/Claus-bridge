@@ -117,15 +117,15 @@ KV_TALALKOZOK = "emberek_talalkozok"
 KV_NYOM = "emberek_nyom"
 
 FAJTA_NEV = {"level": "levél", "naptar": "naptár", "adat": "adatforrás", "feladat": "feladat-főkönyv",
-             "tanu": "telefonhívás (Tanú)", "kommandant": "a te szavad"}
+             "tanu": "telefonhívás (Tanú)", "ful": "felvett megbeszélés (Fül)", "kommandant": "a te szavad"}
 IRANY_NEV = {"bejovo": "levél tőle", "kimeno": "levél tőled", "talalkozo": "találkozó", "dokumentum": "dokumentum",
-             "feladat": "feladat"}
+             "feladat": "feladat", "beszelgetes": "felvett beszélgetés"}
 KI_NEV = {"kommandant": "te ígérted", "partner": "ő ígérte"}
 ALLAPOT_NEV = {"nyitott": "nyitott", "teljesitve": "teljesítve", "elvetve": "elvetve (nem ígéret)"}
 BIZONYOSSAG_NEV = {"biztos": "biztos (egyértelmű vállalás a mondatban)", "bizonytalan": "nem biztos",
                    "megerositve": "megerősítetted"}
 MODSZER_NEV = {"kod": "a kód olvasta ki", "modell": "a modell olvasta ki", "feladat": "a feladat-főkönyvből",
-               "kommandant": "te mondtad"}
+               "ful": "a Fül átiratából (a beszélő nem azonosított)", "kommandant": "te mondtad"}
 #: A Tanú (11) helye: a telefonhívás kapcsolata ide jön majd. Amíg nincs, a válasz ezt mondja ki.
 TANU_HIANY = "a telefonhívásokról nem tudok: a Tanú (11) még nincs bekötve"
 
@@ -1558,6 +1558,113 @@ def feladat_feldolgoz(m, t: dict, *, sajat: set, most: float) -> dict:
     return ki
 
 
+FUL_IGERET_OK = "a Fül átiratából; a beszélők nincsenek szétválasztva — erősítsd meg, ki mondta"
+
+
+def _nev_kerdes(m, nev: str, *, forras_nev: str, kapcsolat: dict, forras: dict, sajat_nevek: set,
+                most: float) -> tuple[Szemely | None, int]:
+    """Csak névvel jött résztvevő (dokumentum szerzője, felvett beszélgetés): ha ebben a forrásban a Kommandant már
+    megerősítette (`nev:<forrás>:<kulcs>`), a kapcsolat oda kerül; ha van azonos vagy hasonló nevű személy, KÉRDÉS (a
+    kapcsolat a kérdésen vár); különben semmi (a név gyenge). → (személy, új kérdés)."""
+    kulcs = nev_kulcs(nev)
+    if len(kulcs.split()) < 2 or kulcs in sajat_nevek:
+        return None, 0
+    nev_azon = f"nev:{forras_nev}:{kulcs}"
+    s = m.szemely_azon(nev_azon)
+    if s is not None:
+        kapcsolat_hozzaad(s, kapcsolat)
+        m.szemely_ir(s)
+        return s, 0
+    uj = 0
+    for jelolt in m.szemelyek():
+        v = next((x for x in (nev_viszony(nev, n["nev"]) for n in jelolt.nevek) if x), "")
+        if not v:
+            continue
+        par = f"n:{jelolt.id}:{forras_nev}:{kulcs}"
+        k = m.kerdes_par(par)
+        if k is None:
+            k = Kerdes(fajta="nev", par=par, b=jelolt.id, nev=_rovid(nev, 120), forras=forras, azonosito=nev_azon,
+                       ok=f"csak név: „{_rovid(nev, 80)}” ({FAJTA_NEV.get(forras.get('fajta'), '?')}: {forras_nev}) — "
+                          f"{'azonos' if v == 'azonos' else 'hasonló'} nevű: {jelolt.nev}", letrehozva=most)
+            k.kapcsolatok = [kapcsolat]
+            k.esemeny("felmerült: " + k.ok, most)
+            m.kerdes_ir(k)
+            uj += 1
+        elif k.allapot == "nyitott" and not any(x.get("ref") == kapcsolat["ref"] for x in k.kapcsolatok):
+            k.kapcsolatok = (k.kapcsolatok + [kapcsolat])[-10:]
+            m.kerdes_ir(k)
+    return None, uj
+
+
+def ful_feldolgoz(m, t: dict, *, sajat: set, sajat_nevek: set, most: float) -> dict:
+    """Egy felvett megbeszélés (Fül, 12/7): a résztvevők kapcsolata, és az ígéretek — CSAK szó szerinti idézettel,
+    mindig „nem biztos” (a beszélők nincsenek szétválasztva). Az e-mail-címes résztvevő erős azonosító; a csak névvel
+    jött úgy megy, mint a dokumentum szerzője (azonos nevű mellett kérdés, különben semmi). Az ígéret személye: akinek a
+    neve a „kinek”-ben áll, vagy — ha egyetlen külső résztvevő van — ő; különben az ígéret nem kerül személyhez (a
+    teendő-javaslat a Fülben megmarad)."""
+    ki = {"szemelyek": [], "igeretek": [], "kerdes": 0, "uj": 0, "kihagyva": ""}
+    forras = {"ref": t.get("ref"), "fajta": "ful", "cim": t.get("cim") or "", "link": t.get("link") or "",
+              "ido": t.get("ido")}
+    kapcsolat = {"ido": t.get("ido"), "fajta": "ful", "irany": "beszelgetes", "cim": t.get("cim"),
+                 "link": t.get("link"), "ref": t.get("ref"), "kivonat": ""}
+    emailes: list[tuple[Szemely, str]] = []
+    for r in (t.get("resztvevok") or [])[:20]:
+        email = str(r.get("email") or "")
+        if email:
+            s, mi = azonosit(m, email=email, nev=str(r.get("nev") or ""), forras=forras, sajat=sajat, most=most)
+            if s is None:
+                continue
+            ki["uj"] += mi == "uj"
+            kapcsolat_hozzaad(s, dict(kapcsolat))
+            m.szemely_ir(s)
+            ki["szemelyek"].append(s.id)
+            emailes.append((s, azon_email(email)))
+        elif r.get("nev"):
+            s, k = _nev_kerdes(m, str(r["nev"]), forras_nev="ful", kapcsolat=dict(kapcsolat), forras=forras,
+                               sajat_nevek=sajat_nevek, most=most)
+            ki["kerdes"] += k
+            if s is not None:
+                ki["szemelyek"].append(s.id)
+    for ig in (t.get("igeretek") or [])[:40]:
+        ki_ = ig.get("ki")
+        idezet = str(ig.get("idezet") or "").strip()
+        if ki_ not in ("kommandant", "partner") or len(_ter(idezet)) < 8:
+            continue
+        cel = None
+        if ig.get("kinek"):
+            cel = next(((s, a) for s, a in emailes if any(nev_viszony(ig["kinek"], n["nev"]) for n in s.nevek)), None)
+        if cel is None and len(emailes) == 1:
+            cel = emailes[0]
+        if cel is None:
+            continue
+        s = m.szemely(cel[0].id) or cel[0]
+        try:
+            mikorra = date.fromisoformat(str(ig.get("mikorra") or "")[:10]) if ig.get("mikorra") else None
+        except ValueError:
+            mikorra = None
+        talalt = TalaltIgeret(mit=_rovid(ig.get("mit") or idezet, 200), idezet=idezet[:400], mikorra=mikorra,
+                              mikorra_szo=_rovid(ig.get("mikorra_szo"), 60), biztos=False, ok=FUL_IGERET_OK)
+        i, uj = igeret_rogzit(m, s, ki_, talalt, forras=forras, cimzett=cel[1], modszer="ful", most=most)
+        if uj and i is not None:
+            ki["igeretek"].append(i.id)
+    return ki
+
+
+def ful_rogzit(t: dict, *, tar_=None, kv=None) -> dict:
+    """A Fül (12/7) megfigyelése azonnal, egy munkamenetben (nem a 15 perces soron át: a Kommandant épp most adta).
+    → {szemelyek, igeretek, kerdes, uj}."""
+    tar_, kv = tar_ or tar(), _kv(kv)
+    sajat, sajat_nevek = _sajat(kv)
+    most = _most()
+    with tar_.munkamenet() as m:
+        r = ful_feldolgoz(m, {**t, "fajta": "ful"}, sajat=sajat, sajat_nevek=sajat_nevek, most=most)
+    _nyom(kv, {"ref": t.get("ref"), "fajta": "ful", "ido": most, "cim": t.get("cim") or "",
+               "szemelyek": r["szemelyek"], "igeretek": r["igeretek"], "kihagyva": ""})
+    logger.info("emberek: Fül %s → %d személy, %d ígéret, %d kérdés", t.get("ref"), len(r["szemelyek"]),
+                len(r["igeretek"]), r["kerdes"])
+    return {k: r[k] for k in ("szemelyek", "igeretek", "kerdes", "uj")}
+
+
 def _nyom(kv, bejegyzes: dict) -> None:
     import elokeszites
 
@@ -1582,6 +1689,8 @@ def _egy(t: dict, *, tar_, kv, most: float) -> dict:
             return adat_feldolgoz(m, t, sajat=sajat, sajat_nevek=sajat_nevek, most=most)
         if t["fajta"] == "feladat":
             return feladat_feldolgoz(m, t, sajat=sajat, most=most)
+        if t["fajta"] == "ful":
+            return ful_feldolgoz(m, t, sajat=sajat, sajat_nevek=sajat_nevek, most=most)
     return {"kihagyva": f"ismeretlen fajta: {t['fajta']}"}
 
 
@@ -2253,7 +2362,8 @@ def _ures_ok(kv, m) -> str | None:
 def _fej(kv, most: datetime) -> str:
     nyom_ = kv.olvas(KV_NYOM) or {}
     return (f"Átnézett megfigyelés: {int(nyom_.get('osszes') or 0)}, utoljára {_ido(nyom_.get('utolso'))}. Most: "
-            f"{most.astimezone(BP):%Y-%m-%d %H:%M}. Forrás: levelezés, naptár, saját adatforrások, feladat-főkönyv; "
+            f"{most.astimezone(BP):%Y-%m-%d %H:%M}. Forrás: levelezés, naptár, saját adatforrások, feladat-főkönyv, a "
+            f"felvett megbeszélések (Fül); "
             f"{TANU_HIANY}. A gépeden lévő jegyzetek (`kapcsolat_*`) a `tudasbazis` eszközzel olvashatók, ide nem "
             f"kerülnek.")
 

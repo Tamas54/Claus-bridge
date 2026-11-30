@@ -539,7 +539,7 @@ def test_a_kliens_ismeri_a_lapot_es_a_kartyat_szin_csak_tokenbol():
                 "Adatforrások", "csatornakBlokk(a.csatornak)", "window.open(j.link, '_blank', 'noopener')",
                 "urlap.jelszo.value = ''",
                 "LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', "
-                "'emberek']"):
+                "'emberek', 'ful']"):
         assert jel in js, jel
     css = (gy / "app.css").read_text(encoding="utf-8")
     resz = css[css.index("/* ── ADATFORRÁSOK ÉS CSATORNÁK"):]

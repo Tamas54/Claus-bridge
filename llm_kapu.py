@@ -234,6 +234,9 @@ SZINT_TABLA = (
     # van; az eredmény „nem biztos”, szó szerinti idézettel. Ki ígért kinek: árnyalt nyelv — közép
     ("emberek", "a személyréteg ígéret-kinyerője (`emberek/…`): ki mit ígért kinek egy levélben, ha a kód nem döntött",
      "kozep"),
+    # 11-30, FÜL (ful.py, 12/7): a felvett megbeszélés átiratából a teendők és a vállalások — hosszú, gépi, beszélő
+    # nélküli szöveg, árnyalt nyelv (ki vállalt mit) — közép
+    ("ful", "a Fül teendő-kinyerője (`ful/…`): teendők és vállalások egy felvett megbeszélés átiratából", "kozep"),
     # 11-23, FELADAT-ÜGYNÖK (feladat_ugynok.py): a Kommandant által indított, névvel ellátott munkás egy futása
     ("feladat_ugynok", "a feladat-ügynök futása (`ugynok/<id>/futas`): ütemezett vagy egyszeri munka eszközökkel", "kozep"),
     # 11-30, FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): az egyszeri, több lépéses, a Kommandantra is váró feladat egy
@@ -345,8 +348,9 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: 11-30 (12/3): a Mérleg személyes útja (`merleg/szemelyes/`) — a Kommandant saját számlája, árajánlata, szerződése. A
 #: nyilvános állítás (`merleg/nyilvanos/`) NINCS itt: az a közös kapun mehet.
 #: 11-30 (12/6): a személyréteg (`emberek/`) a Kommandant leveleit olvassa (ki mit ígért kinek).
+#: 11-30 (12/7): a Fül (`ful/`) a Kommandant felvett megbeszéléseinek átiratát olvassa.
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
-                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/")
+                   "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -455,6 +459,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "merleg"
     elif cel.startswith("emberek/"):
         szabaly = "emberek"
+    elif cel.startswith("ful/"):
+        szabaly = "ful"
     elif cel.startswith("ugynok/"):
         szabaly = "feladat_ugynok"
     elif cel.startswith("feladat/"):

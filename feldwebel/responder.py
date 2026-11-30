@@ -58,6 +58,9 @@ import itthon as _itthon
 # ki vár tőle választ, előzmény egy találkozó előtt (`emberek`); csak Claude-elsődlegességnél, halasztva, a rejtett
 # `emberek` kategóriában; „#U7 ugyanaz / külön”, „#I12 kész / nem” LLM nélkül
 import emberek as _emberek
+# FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszéléseinek átirata és teendő-javaslatai (`ful`); csak
+# Claude-elsődlegességnél, halasztva, a rejtett `ful` kategóriában (a szándékra a kód tölti elő); csak olvas
+import ful as _ful
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -831,6 +834,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # `emberek` kategória (egy eszköz). A kapcsolat adata az eszköz eredményével jön: onnantól a kör védett
     if _emberek.ESZKOZ in elerheto and _emberek.szandek(text):
         kategoriak = list(kategoriak) + [_emberek.KATEGORIA]
+    # FÜL (12/7): mi hangzott el a megbeszélésen, milyen teendők jöttek ki, #H-szám → a rejtett `ful` kategória (egy
+    # eszköz). Az átirat az eszköz eredményével jön: onnantól a kör védett
+    if _ful.ESZKOZ in elerheto and _ful.szandek(text):
+        kategoriak = list(kategoriak) + [_ful.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -959,7 +966,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                         fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes) \
                         or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text) \
                         or _irattar.tartalom(fn_name, teljes) or _merleg.tartalom(fn_name, teljes) \
-                        or _emberek.tartalom(fn_name, teljes):
+                        or _emberek.tartalom(fn_name, teljes) or _ful.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -997,7 +1004,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                     if (futar_kliens.tudasbazis_tartalom(fn_name, result) or _adat.tartalom(fn_name, result)
                             or _mcp.tartalom(fn_name, result) or _kassza.tartalom(fn_name, result)
                             or _cegtar.vedett_kor(fn_name, text) or _irattar.tartalom(fn_name, result)
-                            or _merleg.tartalom(fn_name, result) or _emberek.tartalom(fn_name, result)):
+                            or _merleg.tartalom(fn_name, result) or _emberek.tartalom(fn_name, result)
+                            or _ful.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1332,6 +1340,7 @@ async def _eszkozkeszlet() -> list:
     osszes = (TOOLS + await _kulso_eszkozok() + _futar_eszkozok() + _adat.eszkoz_definiciok() + _szimulator_eszkozok()
               + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok()
               + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + _emberek.eszkoz_definiciok()
+              + _ful.eszkoz_definiciok()
               + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
@@ -1548,6 +1557,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # Kommandant körében. Üzenetet nem küld, naptárba nem ír
         import asyncio as _aio
         return await _aio.to_thread(_emberek.eszkoz, args or {}, modell=modell, kor=kor)
+    if name == _ful.ESZKOZ:
+        # FÜL (12/7): a felvételek átirata és teendő-javaslatai — csak Claude-modellnek; csak olvas
+        import asyncio as _aio
+        return await _aio.to_thread(_ful.eszkoz, args or {}, modell=modell, kor=kor)
     if name == _gep.ESZKOZ:
         # SAJÁT GÉP (07/B): a kód a zárkában; kínai modell nem futtat (kimondott hiba), a hálózatos mód a saját kapuján
 

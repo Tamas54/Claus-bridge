@@ -109,6 +109,8 @@ import automatizmus
 import elokeszites
 # FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
 import feladat_fokonyv
+# FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszélése → átirat → teendő-javaslat → tudásbázis
+import ful
 # KASSZA (2026-11-30, Opus-prompt 10, Fázis 0): az egyenleg-őr — napi mérés, 402 azonnal, a Kommandant csatornáján
 import kassza_bekotes
 
@@ -12537,6 +12539,11 @@ async def _telegram_poll_loop():
 
                     # HANGÜZENET (2026-11-22): diktálás, hangfájl, videóüzenet → a Studio átírja → „🎙 Ezt értettem” →
                     # begépelt üzenetként megy tovább (hang.py). Eddig ezeket a poll-hurok NÉMÁN eldobta.
+                    # FÜL (2026-11-30, 12/7): a felvett megbeszélés („fül”, „megbeszélés”, „hívás” felirat; öt percnél
+                    # hosszabb hang; hangfájl dokumentumként) → átirat → teendő-javaslat (ful.py). A rövid diktálás marad.
+                    if ful.telegram_ful(msg):
+                        await _ful_fogad(msg, chat_id)
+                        continue
                     if msg.get("voice") or msg.get("audio") or msg.get("video_note"):
                         await _hang_fogad(msg, chat_id)
                         continue
@@ -12636,6 +12643,28 @@ async def _hang_fogad(msg: dict, chat_id: str) -> None:
     await _telegram_push(hang.nyugta(html_escape(szoveg)))
     felirat = (msg.get("caption") or "").strip()
     await _handle_telegram_message(f"{felirat}\n\n{szoveg}" if felirat else szoveg, chat_id)
+
+
+async def _ful_fogad(msg: dict, chat_id: str) -> None:
+    """FÜL (2026-11-30, 12/7): a Kommandant Telegramon küldött felvétele → letöltés → `ful.fogad` → a hossz, az átíró
+    és az ára előre kimondva → háttérben átírás, teendő-javaslat, Emberek, tudásbázis → kész jelzés ugyanide."""
+    from html import escape as html_escape
+    t = ful.telegram_ful(msg) or {}
+    if t.get("meret", 0) > 20 * 1024 * 1024:
+        await _telegram_push(f"{ful.FEJLEC}: 20 MB fölött a Telegram-bot nem tudja letölteni a felvételt — töltsd fel a "
+                             f"kabinban (/app → Fül → Hangfájl feltöltése), ott 50 MB-ig megy.")
+        return
+    try:
+        raw, ut = await _telegram_fajl(t["file_id"])
+        f = await asyncio.to_thread(ful.fogad, raw, t.get("nev") or ut.rsplit("/", 1)[-1], t.get("mime") or "",
+                                    forras="telegram", hossz_s=t.get("hossz_s") or 0, cim=t.get("cim") or "",
+                                    chat_id=chat_id)
+    except Exception as e:  # noqa: BLE001 — a hiba a Kommandanthoz megy, nem a semmibe
+        logger.error("Fül: a Telegram-felvétel nem fogadható: %s", e)
+        await _telegram_push(f"{ful.FEJLEC}: a felvételt nem tudtam fogadni: {html_escape(str(e)[:300])}")
+        return
+    await _telegram_push(html_escape(ful.telegram_nyugta(f)).replace(html_escape(ful.FEJLEC), ful.FEJLEC))
+    ful.inditas(f.id)
 
 
 #: Album (több fotó egyszerre): a Telegram képenként külön üzenetet küld, közös `media_group_id`-vel, a felirat csak
@@ -13963,6 +13992,10 @@ elokeszites.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csatorn
 # KASSZA (11-30, 10): a riasztás a Kommandant meglévő csatornáján (a közös értesítő) — nem új kifelé ható képesség
 kassza_bekotes.beallit(ertesit=csatorna_bekotes.ertesit)
 
+# FÜL (11-30, 12/7): a Telegramról jött felvétel kész jelzése a Kommandant Telegramjára megy (a kabinból jötté nem: az a
+# kabinban látszik); a teendők `action_drafts`-javaslatok a régi magban (get_db)
+ful.beallit(get_db=get_db, ertesit=lambda h: _telegram_push(h))
+
 
 async def _cron_loop():
     """Runs every 60s, checks scheduled recipes and executes them. Also cleans old uploads.
@@ -14058,6 +14091,9 @@ async def _cron_loop():
             # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
             # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
             feladat_fokonyv.cron_lepes(now_local)
+            # FÜL (2026-11-30, 12/7): a félbemaradt felvételek folytatása (újraindulás után), a megszakadt kabin-felvétel
+            # lezárása, a be nem fejezett hang törlése 24 óra után, a tudásbázis újrapróbálása (ful.py; 5 percenként)
+            ful.cron_lepes(now_local)
             # KASSZA (2026-11-30, 10): naponta egyszer (KASSZA_KOR_ORA, alap 9, a csendes órákon kívül) minden szolgáltató
             # egyenlege + a kézi egyenlegek becslése → riasztás 7 és 3 napnál; a költés-könyv 10 percenként a kv-ba
             kassza_bekotes.cron_lepes(now_local)

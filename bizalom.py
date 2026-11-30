@@ -183,6 +183,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-30 (Opus-prompt 12/6): az Emberek — a kapcsolatok olvasása, és a Kommandant döntése egy egyezési kérdésről vagy
     # ígéretről (a réteg saját rekordja; belső munkatermék). Üzenetet nem küld, naptárba nem ír
     "emberek": "tervezet",
+    # 11-30 (Opus-prompt 12/7): a Fül — a Kommandant felvételeinek átirata és teendő-javaslatai, csak olvasás; a
+    # teendők javaslatok (`action_drafts`), semmit nem küld és nem ír kifelé
+    "ful": "olvas",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",

@@ -71,6 +71,13 @@ Mi van itt (a statikus kliens a `static/app/` alatt, build-lépés nélkül):
      a dátum”, „Nem lejárat”. A naptár-javaslat bíbor: „Beírom a naptárba” (arany) a meglévő `draft_dont` úton
      (`action_draft_decide`), „Nem kell”. A jelvény a döntésre váró lejáratok száma. Link: `/app/?nezet=lejaratok`.
 
+  16. FÜL (2026-11-30, Opus-prompt 12/7, ful.py): a bal sáv „Fül” lapja — a „Felvétel” gomb (arany) a böngésző
+     mikrofonjával, CSAK a gomb megnyomására; amíg megy, a lap tetején jól látható jelzés áll (● FELVÉTEL, idő,
+     Leállítás). A felvétel 5 perces darabokban, 3 mp átfedéssel töltődik fel. A „Hangfájl feltöltése” előtt a hossz, az
+     átíró és az ára kimondva. A felvételek listája, és helyben olvasható átirat (időbélyeggel), teendő-javaslatok
+     (idézettel; a jóváhagyás a munkapadon), résztvevők, tudásbázis-állapot. Link: `/app/?nezet=ful&felvetel=3`.
+     A CSP `media-src 'self' blob:` — a feltöltendő fájl hosszát a böngésző a saját `blob:` címéről olvassa.
+
   15. EMBEREK (2026-11-30, Opus-prompt 12/6, emberek.py): a bal sáv „Emberek” lapja — a személyek (azonosítók, utolsó
      kapcsolat forrással és időponttal, következő találkozó, az azonos nevű KÜLÖN személy), a nyitott ígéretek mindkét
      irányban (idézettel, forrással, határidővel), ki vár tőled választ, és a közelgő találkozók előzménye (az
@@ -410,7 +417,7 @@ _BIZTONSAGI_FEJLECEK = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                                "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                                "script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; "
                                 "form-action 'self'; manifest-src 'self'; worker-src 'self'"),
 }
 
@@ -977,6 +984,8 @@ def _draftok(conn) -> list[dict]:
         d = {"id": r["id"], "fajta": r["kind"], "cim": r["title"], "mikor": r["due_at"],
              "reszlet": str(p.get("details") or "")[:400], "ido": r["created_at"],
              "forras": str(p.get("forras") or "") or None}
+        if d["forras"] == "ful" and p.get("felvetel_id"):
+            d["felvetel_id"] = int(p["felvetel_id"])        # 12/7: a kártya a felvétel lapjára visz
         if r["kind"] == twitter_poszt.KIND:
             # TWEET (2026-11-23): a TELJES szöveg és az X szerinti karakterszám — erre mondja az igent; az előző
             # próba hibája (ha volt) is látszik
@@ -1488,6 +1497,8 @@ async def api_allapot(request: Request):
         "lejaratok": await _gyorstar("lejaratok_jelzes", _lejaratok_jelzes_fv, {"var": 0, "db": 0}),
         # 11-30 (Opus-prompt 12/6): a döntésre váró egyezési kérdés és nem biztos ígéret (bíbor számláló)
         "emberek": await _gyorstar("emberek_jelzes", _emberek_jelzes_fv, {"var": 0, "db": 0}),
+        # 11-30 (Opus-prompt 12/7): a Fül — a jóváhagyásra váró felvétel (bíbor) és ami most dolgozik
+        "ful": await _gyorstar("ful_jelzes", _ful_jelzes_fv, {"var": 0, "dolgozik": 0, "db": 0}),
         # 11-30 (Opus-prompt 08/B): a feladat-főkönyv — a munkapad „Feladatok” blokkja (rád vár: bíbor)
         "fokonyv": await _gyorstar("fokonyv", _fokonyv_fv, {"feladatok": [], "var": 0, "dolgozik": 0}),
         # 11-30 (Opus-prompt 10): a Kassza — a munkapad kártyája az LLM-költés alatt (feltöltés / kézi egyenleg: bíbor)
@@ -2013,6 +2024,128 @@ async def api_emberek_dont(request: Request):
     return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
 
 
+# ── FÜL (2026-11-30, Opus-prompt 12/7, ful.py) ─────────────────────────────────────────────────────────────────
+# A felvétel CSAK a Kommandant gombjára indul (a kliens a mikrofont csak a „Felvétel” gomb után kéri el). A darab
+# multipart-ban jön; a hang a `ful_hang` táblában van az átírásig, utána törlődik (FUL_HANG_MEGORZES nélkül). Semmi
+# nem megy kifelé: a teendők `action_drafts`-javaslatok.
+
+FUL_FELTOLTES_MAX = 50 * 1024 * 1024
+
+
+def _ful_jelzes_fv():
+    import ful
+    return ful.kabin_jelzes()
+
+
+def _ful_szam(x, alap: float = 0.0) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return alap
+
+
+def _ful_resztvevok(nyers) -> list:
+    if isinstance(nyers, list):
+        return nyers
+    return [x for x in str(nyers or "").replace(";", ",").replace("\n", ",").split(",") if x.strip()]
+
+
+@_vedett
+async def api_ful(request: Request):
+    import ful
+    fid = request.query_params.get("id")
+    if fid:
+        out = await asyncio.to_thread(ful.kabin_reszlet, fid, get_db=_DEPS.get("get_db"))
+        return JSONResponse(out, status_code=404 if out.get("hiba") else 200)
+    return JSONResponse(await asyncio.to_thread(ful.kabin_allapot))
+
+
+@_vedett
+async def api_ful_ajanlat(request: Request):
+    """GET ?hossz_s=… → a hossz, az átíró, az ára és a várható idő — a feltöltés ELŐTT kimondva."""
+    import ful
+    return JSONResponse(ful.ajanlat(_ful_szam(request.query_params.get("hossz_s"))))
+
+
+@_vedett
+async def api_ful_uj(request: Request):
+    """POST {cim, resztvevok, kezdet_ms} — a kabin mikrofonos felvétele indul (a darabok a /darab úton jönnek)."""
+    import ful
+    b = await _torzs(request)
+    kezdet = _ful_szam(b.get("kezdet_ms")) / 1000 or None
+    try:
+        f = await asyncio.to_thread(ful.uj, "kabin_mikrofon", cim=str(b.get("cim") or ""), kezdet=kezdet,
+                                    resztvevok=_ful_resztvevok(b.get("resztvevok")), mime=str(b.get("mime") or ""))
+    except ful.FulHiba as e:
+        return JSONResponse({"hiba": str(e)}, status_code=400)
+    _GYORS.pop("ful_jelzes", None)
+    return JSONResponse({"id": f.id, "jel": f.jel, "darab_s": ful.DARAB_S, "atfedes_s": ful.ATFEDES_S, "ar": f.ar})
+
+
+@_vedett
+async def api_ful_darab(request: Request):
+    """POST multipart {fajl, id, n, kezdet_ms, hossz_ms, utolso} — a felvétel egy darabja; az átírás azonnal indul."""
+    import ful
+    if int(request.headers.get("content-length") or 0) > ful.DARAB_MAX_BAJT + 1024 * 1024:
+        return JSONResponse({"hiba": "a darab túl nagy"}, status_code=413)
+    urlap = await request.form()
+    fajl = urlap.get("fajl")
+    if fajl is None or not hasattr(fajl, "read"):
+        return JSONResponse({"hiba": "nincs hang a kérésben"}, status_code=400)
+    raw = await fajl.read()
+    try:
+        f = await asyncio.to_thread(
+            ful.darab, urlap.get("id"), urlap.get("n"), raw, mime=fajl.content_type or "", nev=fajl.filename or "",
+            kezdet_s=_ful_szam(urlap.get("kezdet_ms")) / 1000, hossz_s=_ful_szam(urlap.get("hossz_ms")) / 1000,
+            utolso=str(urlap.get("utolso") or "") in ("1", "true", "igen"))
+    except ful.FulHiba as e:
+        return JSONResponse({"hiba": str(e)}, status_code=400)
+    ful.inditas(f.id)
+    _GYORS.pop("ful_jelzes", None)
+    return JSONResponse({"ok": True, "id": f.id, "darab": len(f.darabok), "allapot": f.allapot,
+                         "allapot_nev": ful.ALLAPOT_NEV.get(f.allapot, f.allapot)})
+
+
+@_vedett
+async def api_ful_feltolt(request: Request):
+    """POST multipart {fajl, cim, resztvevok, hossz_s} — egy hangfájl (megbeszélés, hívás) feltöltése."""
+    import ful
+    if int(request.headers.get("content-length") or 0) > FUL_FELTOLTES_MAX + 1024 * 1024:
+        return JSONResponse({"hiba": "a fájl túl nagy (legfeljebb 50 MB)"}, status_code=413)
+    urlap = await request.form()
+    fajl = urlap.get("fajl")
+    if fajl is None or not hasattr(fajl, "read"):
+        return JSONResponse({"hiba": "nincs fájl a kérésben"}, status_code=400)
+    raw = await fajl.read()
+    try:
+        f = await asyncio.to_thread(ful.fogad, raw, fajl.filename or "felvetel", fajl.content_type or "",
+                                    forras="kabin_feltoltes", hossz_s=_ful_szam(urlap.get("hossz_s")),
+                                    cim=str(urlap.get("cim") or ""), resztvevok=_ful_resztvevok(urlap.get("resztvevok")),
+                                    kezdet=_ful_szam(urlap.get("kezdet_ms")) / 1000 or None)
+    except ful.FulHiba as e:
+        return JSONResponse({"hiba": str(e)}, status_code=400)
+    ful.inditas(f.id)
+    _GYORS.pop("ful_jelzes", None)
+    return JSONResponse({"ok": True, "id": f.id, "jel": f.jel, "ar": f.ar, "allapot": f.allapot})
+
+
+@_vedett
+async def api_ful_dont(request: Request):
+    """POST {id, muvelet: jovahagy | elvet | lezar} — a fizetős átírás jóváhagyása, a felvétel elvetése (a hang
+    törlődik), vagy a kabin-felvétel lezárása, ha a záró darab jelzése elmaradt."""
+    import ful
+    b = await _torzs(request)
+    muv = str(b.get("muvelet") or "")
+    fv = {"jovahagy": ful.jovahagy, "elvet": ful.elvet, "lezar": ful.lezar}.get(muv)
+    if fv is None:
+        return JSONResponse({"hiba": "a muvelet: jovahagy | elvet | lezar"}, status_code=400)
+    out = await asyncio.to_thread(fv, b.get("id") or 0)
+    if out.get("ok") and muv in ("jovahagy", "lezar"):
+        ful.inditas(b.get("id"))
+    _GYORS.pop("ful_jelzes", None)
+    return JSONResponse(out, status_code=400 if out.get("hiba") else 200)
+
+
 # ── FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B, feladat_fokonyv.py) ────────────────────────────────────────
 # A munkapad „Feladatok” blokkja ebből olvas; a „Válasz” a feladathoz megy (mint a Telegram-válasz), a „Leállít” egy
 # feladatot (vagy mindet) állít le — a már elindult kifelé ható lépés befejeződhet, új nem indul.
@@ -2208,6 +2341,12 @@ API_UTAK = [
     ("/api/ui/lejaratok/dont", ["POST"], api_lejaratok_dont),
     ("/api/ui/emberek", ["GET"], api_emberek),
     ("/api/ui/emberek/dont", ["POST"], api_emberek_dont),
+    ("/api/ui/ful", ["GET"], api_ful),
+    ("/api/ui/ful/ajanlat", ["GET"], api_ful_ajanlat),
+    ("/api/ui/ful/uj", ["POST"], api_ful_uj),
+    ("/api/ui/ful/darab", ["POST"], api_ful_darab),
+    ("/api/ui/ful/feltolt", ["POST"], api_ful_feltolt),
+    ("/api/ui/ful/dont", ["POST"], api_ful_dont),
     ("/api/ui/mcp", ["GET"], api_mcp),
     ("/api/ui/mcp/felvesz", ["POST"], api_mcp_felvesz),
     ("/api/ui/mcp/olvaso", ["POST"], api_mcp_olvaso),

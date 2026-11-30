@@ -120,11 +120,32 @@ async def atir(raw: bytes, nev: str, *, hossz_s: int = 0, rovid_valasz: bool = F
     if not fajl or not fajl.get("file_id"):
         raise HangHiba("a felvétel nem jutott fel a Studióba (a Studio most nem érhető el)")
     t0 = _ora()
+    eredmeny = await studio_atirat(fajl["file_id"], hossz_s=hossz_s,
+                                   prompt=ROVID_VALASZ_PROMPT if rovid_valasz else "")
+    szoveg = _szoveg_az_eredmenybol(eredmeny)
+    if not szoveg:
+        raise HangHiba("nem hallottam beszédet a felvételen")
+    logger.info("hang: %s átírva (%d karakter, %.1f s, Studio file_id=%s)", nev, len(szoveg),
+                _ora() - t0, fajl.get("file_id"))
+    return szoveg
+
+
+async def studio_atirat(file_id: str, *, hossz_s: int = 0, prompt: str = "", job_id: str = "",
+                        uj_job=None) -> dict:
+    """A Studio átirata egy MÁR FELTÖLTÖTT fájlra → a Studio `result`-ja (`sentences`: at, until, start, end, text).
+    Bukásnál `HangHiba`. (12/7, Fül) `job_id`: egy korábban indított job folytatása (a Bridge újraindulása után); ha a
+    Studio már nem ismeri, egyszer újraindítja — a Studio a fájl átiratát gyorsítótárazza. `uj_job(job_id)`: a hívó
+    megkapja az indított job azonosítóját, hogy újraindulás után folytathassa (szinkron függvény)."""
+    t0 = _ora()
     hatarido = t0 + 120 + 3 * max(0, hossz_s)
-    keres = {"action": "transcript", "file_id": fajl["file_id"], "language": NYELV, "vocabulary": SZOKINCS}
-    if rovid_valasz:
-        keres["prompt"] = ROVID_VALASZ_PROMPT
-    v = _json(await kulso_mcp.hiv("studio", "video", keres))
+    keres = {"action": "transcript", "file_id": file_id, "language": NYELV, "vocabulary": SZOKINCS}
+    if prompt:
+        keres["prompt"] = prompt
+    folytatott = bool(job_id)
+    if job_id:
+        v = {"status": "running", "job_id": job_id}
+    else:
+        v = _json(await kulso_mcp.hiv("studio", "video", keres))
     while True:
         if v.get("hiba"):
             raise HangHiba(f"a Studio hibát adott: {str(v['hiba'])[:200]}")
@@ -132,6 +153,10 @@ async def atir(raw: bytes, nev: str, *, hossz_s: int = 0, rovid_valasz: bool = F
         if allapot == "done":
             break
         if v.get("error") or allapot in ("failed", "cancelled"):
+            if folytatott:                  # a folytatott job elveszett (a Studio újraindult): egyszer újra
+                folytatott = False
+                v = _json(await kulso_mcp.hiv("studio", "video", keres))
+                continue
             raise HangHiba(f"a Studio átírása nem sikerült: {str(v.get('error') or allapot)[:200]}")
         if "sentences" in v:            # azonnali (gyorsítótárból jött) eredmény, job nélkül
             v = {"status": "done", "result": v}
@@ -139,18 +164,48 @@ async def atir(raw: bytes, nev: str, *, hossz_s: int = 0, rovid_valasz: bool = F
         jid = v.get("job_id") or v.get("id")
         if not jid:
             raise HangHiba("a Studio nem indított átírást (nem értelmezhető válasz)")
+        if uj_job is not None and jid != job_id:
+            job_id = jid
+            try:
+                uj_job(jid)
+            except Exception as e:  # noqa: BLE001 — a jegyzés hibája az átírást nem állítja meg
+                logger.warning("hang: a job azonosítója nem jegyezhető: %s", e)
         if _ora() > hatarido:
             raise HangHiba(f"az átírás {ido_szoveg(int(_ora() - t0))} alatt sem készült el")
         v = _json(await kulso_mcp.hiv("studio", "video", {"action": "status", "job_id": jid, "wait": STATUSZ_VAR_S},
                                       max_kar=EREDMENY_MAX_KAR))
         if v.get("status") in ("running", "queued"):
             await asyncio.sleep(1)      # ha a Studio nem várt (long-poll nélkül felelt), ne pörögjön a hurok
-    szoveg = _szoveg_az_eredmenybol(v.get("result") or {})
-    if not szoveg:
-        raise HangHiba("nem hallottam beszédet a felvételen")
-    logger.info("hang: %s átírva (%d karakter, %.1f s, Studio file_id=%s)", nev, len(szoveg),
-                _ora() - t0, fajl.get("file_id"))
-    return szoveg
+    return v.get("result") or {}
+
+
+def _mp(ertek) -> float | None:
+    """A Studio időbélyege másodpercben: szám, vagy „mm:ss.s” / „óó:mm:ss” szöveg."""
+    if isinstance(ertek, (int, float)):
+        return float(ertek)
+    try:
+        reszek = [float(x) for x in str(ertek or "").strip().split(":")]
+    except ValueError:
+        return None
+    if not reszek or len(reszek) > 3:
+        return None
+    mp = 0.0
+    for r in reszek:
+        mp = mp * 60 + r
+    return mp
+
+
+def mondatok_az_eredmenybol(eredmeny: dict) -> list[dict]:
+    """A Studio mondatai időbélyeggel: [{"t": kezdet mp, "v": vég mp, "szoveg"}] (üres mondat nélkül)."""
+    ki = []
+    for m in (eredmeny or {}).get("sentences") or []:
+        if not isinstance(m, dict) or not str(m.get("text") or "").strip():
+            continue
+        t = m.get("start") if m.get("start") is not None else _mp(m.get("at"))
+        v = m.get("end") if m.get("end") is not None else _mp(m.get("until"))
+        ki.append({"t": round(float(t or 0.0), 2), "v": round(float(v if v is not None else (t or 0.0)), 2),
+                   "szoveg": str(m["text"]).strip()})
+    return ki
 
 
 def nyugta(szoveg: str) -> str:

@@ -101,13 +101,13 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
   : n.tipus === 'mittettem' ? 'mt' : n.tipus === 'bongeszo' ? 'bg'
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp'
       : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : n.tipus === 'lejaratok' ? 'lj'
-        : n.tipus === 'emberek' ? 'em' : 'p');
+        : n.tipus === 'emberek' ? 'em' : n.tipus === 'ful' ? `fu:${n.id || ''}` : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
 // GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek;
 // ELŐKÉSZÍTÉS (08/A): a napközben előre elkészített ügyek; LEJÁRATOK (12/2): az iratokból kiolvasott lejáratok;
-// EMBEREK (12/6): a személyréteg
-const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek'];
+// EMBEREK (12/6): a személyréteg; FÜL (12/7): a felvett megbeszélések
+const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek', 'ful'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -463,7 +463,18 @@ function balRajzol() {
   }, el('span', { class: 'jel' }, '👥'), el('span', {}, 'Emberek'),
   em.var ? el('span', { class: 'szamlalo sarga', title: `${em.var} dolog vár a döntésedre` }, em.var)
     : em.db ? el('span', { class: 'halk' }, String(em.db)) : null);
-  const elemek = [ekSor, ljSor, emSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
+  // FÜL (11-30, Opus-prompt 12/7): a felvett megbeszélések; ami a jóváhagyásodra vár, bíbor; felvétel közben ●
+  const fu = a.ful || {};
+  const fuSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'ful' ? ' aktiv' : ''}`,
+    title: 'Megbeszélés vagy hívás felvétele (csak a gombodra) → átirat → teendő-javaslat → tudásbázis',
+    onclick: () => nezetValt({ tipus: 'ful' }),
+  }, el('span', { class: 'jel' }, '🎧'), el('span', {}, 'Fül'),
+  FUL.rec ? el('span', { class: 'szamlalo ful-szamlalo', title: 'a felvétel most megy' }, '●')
+    : fu.var ? el('span', { class: 'szamlalo sarga', title: `${fu.var} felvétel vár a döntésedre` }, fu.var)
+      : fu.dolgozik ? el('span', { class: 'halk', title: 'átírás folyik' }, '…')
+        : fu.db ? el('span', { class: 'halk' }, String(fu.db)) : null);
+  const elemek = [ekSor, ljSor, emSor, fuSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -715,6 +726,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'adat') {
     ki = 'postalada'; cim = 'Adatforrások';
     al = 'a saját külső szolgáltatásaid a Bridge keresőjében · a belépés titkosítva, a szinkron 30 percenként';
+  } else if (n.tipus === 'ful') {
+    ki = 'postalada'; cim = 'Fül';
+    al = 'csak a gombodra hallgatok · átirat, teendő-javaslat · a hangot az átírás után törlöm · kifelé semmit nem küldök';
   } else if (n.tipus === 'emberek') {
     ki = 'postalada'; cim = 'Emberek';
     al = 'a leveleidből, a naptáradból, a dokumentumaidból · azonos nevűt soha nem vonok össze · üzenetet nem küldök';
@@ -738,6 +752,7 @@ function fejlecRajzol() {
           : n.tipus === 'elokeszites' ? el('span', { class: 'avatar semleges' }, '✎')
           : n.tipus === 'lejaratok' ? el('span', { class: 'avatar semleges' }, '⏳')
           : n.tipus === 'emberek' ? el('span', { class: 'avatar semleges' }, '👥')
+          : n.tipus === 'ful' ? el('span', { class: 'avatar semleges' }, '🎧')
           : n.tipus === 'szolgaltatasok' ? el('span', { class: 'avatar semleges' }, '⊕')
           : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
@@ -1117,6 +1132,14 @@ async function tortenetBetolt({ csendes = false } = {}) {
     elokeszitesRajzol(m, n.id);
     return;
   }
+  if (n.tipus === 'ful') {
+    const m = await api('/api/ui/ful');
+    const r = n.id ? await api(`/api/ui/ful?id=${encodeURIComponent(n.id)}`).catch(() => null) : null;
+    if (nezetKulcs() !== kulcs) return;
+    S.tetelek = []; S.tovabb = false;
+    fulRajzol(m, r);
+    return;
+  }
   if (n.tipus === 'emberek') {
     const m = await api('/api/ui/emberek');
     if (nezetKulcs() !== kulcs) return;
@@ -1229,6 +1252,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'szolgaltatasok') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
       'Clausnak szóban mondd: „kösd be a Linear-t” — linket ad ide. Az URL-t és a tokent csak itt írd be, a csetbe ne.'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'ful') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban is kérdezheted: „mi hangzott el a tegnapi megbeszélésen?”, „milyen teendők jöttek ki?” — Telegramon a „fül” feliratú hang is ide jön.'));
     S.ref.input = null;
     return;
   }
@@ -1897,8 +1926,12 @@ function draftKartya(d) {
     el('button', { class: 'gomb gomb-kicsi', onclick: () => dont('reject') }, 'Elvetem'));
   return el('div', { class: 'draft' }, el('b', {}, `${d.fajta === 'calendar' ? '📅' : '⏰'} ${d.cim}`),
     el('small', {}, [d.mikor ? `${d.mikor} · ` : '', d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök javaslata`
-      : d.forras === 'irattar' ? 'az irattár javaslata — lejárat egy iratodban' : 'e-mailből kinyert javaslat']),
-    d.reszlet ? el('div', { class: 'halk', style: 'margin-top:4px' }, d.reszlet) : null, sor, hiba);
+      : d.forras === 'irattar' ? 'az irattár javaslata — lejárat egy iratodban'
+        : d.forras === 'ful' ? 'a Fül javaslata — elhangzott egy felvett megbeszélésen' : 'e-mailből kinyert javaslat']),
+    d.reszlet ? el('div', { class: 'halk', style: 'margin-top:4px' }, d.reszlet) : null,
+    d.felvetel_id ? el('button', { class: 'gomb gomb-kicsi', type: 'button', style: 'margin-top:6px',
+      title: 'A felvétel átirata, ahol elhangzott', onclick: () => nezetValt({ tipus: 'ful', id: String(d.felvetel_id) }) },
+    `A felvétel (#H${d.felvetel_id})`) : null, sor, hiba);
 }
 
 // ── BIZALMI KAPU (2026-11-29, bizalom.py) ─────────────────────
@@ -2183,6 +2216,11 @@ function nezetParam() {
   if (v === 'lejaratok') {
     const lid = (new URLSearchParams(location.search).get('lejarat') || '').replace(/\D/g, '').slice(0, 8);
     ir('kabin.nezet', lid ? { tipus: 'lejaratok', id: lid } : { tipus: 'lejaratok' });
+  }
+  // 11-30 (12/7): a Fül linkje (`?nezet=ful&felvetel=3`) — a felvétel átirata helyben
+  if (v === 'ful') {
+    const fid = (new URLSearchParams(location.search).get('felvetel') || '').replace(/\D/g, '').slice(0, 8);
+    ir('kabin.nezet', fid ? { tipus: 'ful', id: fid } : { tipus: 'ful' });
   }
   // 11-30 (12/6): az Emberek linkje (`?nezet=emberek&szemely=3`) — a személy a lap tetején
   if (v === 'emberek') {
@@ -3008,7 +3046,7 @@ async function ljNaptar(x, dontes, gomb, hiba) {
 // az azonos nevű KÜLÖN személy), a nyitott ígéretek mindkét irányban (idézettel, forrással, határidővel), ki vár tőled
 // választ, és a közelgő találkozók előzménye (helyben olvasható). Ami a Kommandant döntésére vár — az egyezési kérdés
 // és a nem biztos ígéret —, bíbor (--needs); az elsődleges gomb arany (.gomb-fo). Üzenetet a lap nem küld.
-const EM_FAJTA = { level: 'levél', naptar: 'naptár', adat: 'adatforrás', feladat: 'feladat-főkönyv', tanu: 'telefonhívás' };
+const EM_FAJTA = { level: 'levél', naptar: 'naptár', adat: 'adatforrás', feladat: 'feladat-főkönyv', tanu: 'telefonhívás', ful: 'felvett megbeszélés' };
 // a jövőbeli időpont (találkozó) nap és óra szerint — a `relativ` csak a múltra jó („most” lenne belőle)
 const emIdopont = (iso) => (iso && ms(iso) > Date.now() + S.eltolas
   ? new Date(ms(iso)).toLocaleString('hu-HU', { month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
@@ -3466,3 +3504,334 @@ visszaMegjegyez();
 atvetelMegjegyez();
 nezetParam();
 indit();
+
+// ── FÜL (2026-11-30, Opus-prompt 12/7) ──────────────────────
+// A felvett megbeszélés (ful.py). MAGÁTÓL SEMMI NEM HALLGAT: a mikrofont csak a „Felvétel” gomb (arany) kéri el, és amíg
+// a felvétel megy, a lap tetején — minden nézetben — jól látható jelzés áll (● FELVÉTEL, az eltelt idő, Leállítás). A
+// felvétel `darab_s` másodperces darabokban, `atfedes_s` átfedéssel töltődik fel (két felvevő fut egyszerre az
+// átfedés idejére); a darab azonnal megy, sorban, így a lap bezárása sem viszi el, ami már megvan. A hangfájl
+// feltöltése ELŐTT a hossz, az átíró és az ára kimondva. A teendő-javaslat a meglévő `/api/ui/draft/dont` úton dől el.
+const FUL = { rec: null, fajl: null };
+const fulPerc = (mp) => { mp = Math.max(0, Math.round(mp)); const o = Math.floor(mp / 3600), p = Math.floor(mp % 3600 / 60), s = mp % 60;
+  return o ? `${o}:${String(p).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${String(p).padStart(2, '0')}:${String(s).padStart(2, '0')}`; };
+const fulHossz = (mp) => (mp < 60 ? `${Math.round(mp)} mp` : mp < 3600 ? `${Math.round(mp / 60)} perc` : `${Math.floor(mp / 3600)} óra ${Math.round(mp % 3600 / 60)} perc`);
+
+function fulJelzes() {
+  const r = FUL.rec;
+  let sav = document.getElementById('ful-jelzes');
+  if (!r) { sav?.remove(); document.body.classList.remove('ful-megy'); return; }
+  if (!sav) {
+    sav = el('div', { id: 'ful-jelzes', class: 'ful-jelzes', role: 'status', 'aria-live': 'polite' });
+    document.body.append(sav);
+  }
+  document.body.classList.add('ful-megy');
+  const eltelt = (performance.now() - r.kezdet) / 1000;
+  sav.replaceChildren(
+    el('span', { class: 'ful-pont', 'aria-hidden': 'true' }),
+    el('b', {}, r.leall ? 'FELVÉTEL LEZÁRVA — feltöltés…' : 'FELVÉTEL'),
+    el('span', { class: 'ful-ido' }, fulPerc(eltelt)),
+    el('span', { class: 'halk ful-darab' }, `${r.jel} · ${r.feltoltve} darab feltöltve${r.hiba ? ` · ${r.hiba}` : ''}`),
+    r.leall ? null : el('button', { class: 'gomb gomb-fo gomb-kicsi', type: 'button', onclick: fulLeallit,
+      title: 'A felvétel leáll; ami még nincs fent, feltöltöm, aztán átírom' }, '■ Leállítás'),
+    el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => nezetValt({ tipus: 'ful', id: String(r.id) }),
+      title: 'A felvétel lapja' }, 'Megnézem'));
+}
+
+function fulElhagy(e) {
+  if (FUL.rec) { e.preventDefault(); e.returnValue = 'A felvétel még megy.'; }
+}
+
+async function fulInditas(cim, resztvevok, hiba) {
+  if (FUL.rec) return;
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    hiba.hidden = false; hiba.textContent = 'Ez a böngésző nem tud hangot felvenni (MediaRecorder kell).';
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+  } catch (e) {
+    hiba.hidden = false; hiba.textContent = `A mikrofont nem kaptam meg: ${e.message || e.name}. Engedélyezd a böngészőben, és nyomd meg újra.`;
+    return;
+  }
+  const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+  let j;
+  try {
+    j = await api('/api/ui/ful/uj', { method: 'POST', body: { cim, resztvevok, kezdet_ms: Date.now(), mime } });
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    if (e instanceof Hiba401) return;
+    hiba.hidden = false; hiba.textContent = e.message;
+    return;
+  }
+  FUL.rec = { stream, id: j.id, jel: j.jel, mime, n: 0, kezdet: performance.now(), darabMs: (j.darab_s || 300) * 1000,
+    atfedesMs: (j.atfedes_s || 3) * 1000, aktiv: [], kesz: {}, kov: 0, kuld: false, feltoltve: 0, hiba: '', leall: false };
+  fulDarabIndit(FUL.rec);
+  FUL.rec.ora = setInterval(fulJelzes, 1000);
+  window.addEventListener('beforeunload', fulElhagy);
+  S.cimEredeti = S.cimEredeti || document.title;
+  document.title = `● Felvétel — ${S.cimEredeti}`;
+  fulJelzes();
+  balRajzol();
+  tortenetBetolt({ csendes: true });
+}
+
+function fulDarabIndit(r) {
+  const n = r.n++;
+  const kezdet = performance.now() - r.kezdet;
+  const mr = new MediaRecorder(r.stream, { ...(r.mime ? { mimeType: r.mime } : {}), audioBitsPerSecond: 32000 });
+  const reszek = [];
+  const d = { mr, n, kezdet };
+  mr.ondataavailable = (e) => { if (e.data && e.data.size) reszek.push(e.data); };
+  mr.onstop = () => {
+    r.aktiv = r.aktiv.filter((x) => x !== d);
+    r.kesz[n] = { blob: new Blob(reszek, { type: mr.mimeType || r.mime || 'audio/webm' }), kezdet,
+      hossz: performance.now() - r.kezdet - kezdet, probak: 0 };
+    if (r.leall && !r.aktiv.length) r.stream.getTracks().forEach((t) => t.stop());   // a mikrofon jelzése is kialszik
+    fulKuldes(r);
+  };
+  mr.start(1000);
+  r.aktiv.push(d);
+  // a következő darab az átfedéssel ELŐBB indul; ez a darab az átfedés végén áll le
+  d.idozito = setTimeout(() => {
+    if (r.leall) return;
+    fulDarabIndit(r);
+    d.leallito = setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, r.atfedesMs);
+  }, r.darabMs - r.atfedesMs);
+}
+
+async function fulKuldes(r) {
+  if (r.kuld) return;
+  r.kuld = true;
+  try {
+    while (r.kesz[r.kov]) {
+      const n = r.kov;
+      const x = r.kesz[n];
+      const utolso = r.leall && !r.aktiv.length && n === r.n - 1;
+      const fd = new FormData();
+      fd.append('fajl', x.blob, `ful_${r.id}_${n + 1}.${(x.blob.type || '').includes('mp4') ? 'm4a' : (x.blob.type || '').includes('ogg') ? 'ogg' : 'webm'}`);
+      fd.append('id', String(r.id)); fd.append('n', String(n));
+      fd.append('kezdet_ms', String(Math.round(x.kezdet))); fd.append('hossz_ms', String(Math.round(x.hossz)));
+      fd.append('utolso', utolso ? '1' : '0');
+      try {
+        const v = await fetch('/api/ui/ful/darab', { method: 'POST', credentials: 'same-origin', body: fd });
+        const j = await v.json().catch(() => ({}));
+        if (v.status === 401) { r.hiba = 'a belépés lejárt — lépj be újra, a felvétel helyben megvan'; break; }
+        if (!v.ok) throw new Error(j.hiba || `HTTP ${v.status}`);
+        delete r.kesz[n];
+        r.kov += 1; r.feltoltve += 1; r.hiba = '';
+        if (utolso) { fulVege(r); return; }
+      } catch (e) {
+        x.probak += 1;
+        r.hiba = `a(z) ${n + 1}. darab feltöltése nem ment (${x.probak}. próba): ${e.message}`;
+        fulJelzes();
+        if (x.probak >= 5) break;
+        await new Promise((ok) => setTimeout(ok, 3000 * x.probak));
+      }
+    }
+  } finally {
+    r.kuld = false;
+    fulJelzes();
+  }
+  // ha a leállítás után minden lement, de a záró jelzés elmaradt: kimondott lezárás (különben a cron zárná 20 perc után)
+  if (r.leall && !r.aktiv.length && r.kov === r.n && FUL.rec === r) {
+    api('/api/ui/ful/dont', { method: 'POST', body: { id: r.id, muvelet: 'lezar' } }).catch(() => {}).finally(() => fulVege(r));
+  }
+}
+
+function fulLeallit() {
+  const r = FUL.rec;
+  if (!r || r.leall) return;
+  r.leall = true;
+  for (const d of [...r.aktiv]) {
+    clearTimeout(d.idozito); clearTimeout(d.leallito);
+    if (d.mr.state !== 'inactive') d.mr.stop();
+  }
+  fulJelzes();
+}
+
+function fulVege(r) {
+  if (FUL.rec !== r) return;
+  clearInterval(r.ora);
+  FUL.rec = null;
+  window.removeEventListener('beforeunload', fulElhagy);
+  if (S.cimEredeti) document.title = S.cimEredeti;
+  fulJelzes();
+  ertesit(`${r.jel}: a felvétel fent van, átírom.`);
+  balRajzol();
+  nezetValt({ tipus: 'ful', id: String(r.id) });
+}
+
+function fulFajlHossz(fajl) {
+  return new Promise((ok) => {
+    const url = URL.createObjectURL(fajl);
+    const a = new Audio();
+    const vege = (mp) => { URL.revokeObjectURL(url); ok(Number.isFinite(mp) ? mp : 0); };
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => vege(a.duration);
+    a.onerror = () => vege(0);
+    setTimeout(() => vege(0), 8000);
+    a.src = url;
+  });
+}
+
+function fulRajzol(m, r) {
+  const lap = el('div', { class: 'mt-lap ek-lap ful-lap' });
+  lap.append(el('div', { class: 'mt-bevezeto' },
+    el('b', {}, 'Megbeszélés vagy hívás → átirat → teendő-javaslat → tudásbázis. '),
+    'Csak akkor hallgatok, ha te indítod: a „Felvétel” gombbal (itt, a mikrofonnal), egy feltöltött hangfájllal, vagy Telegramon a „fül” feliratú hanggal. A teendők javaslatok: te döntesz róluk, kifelé semmit nem küldök.',
+    el('div', { class: 'halk' }, `Átíró: ${m.atiro_nev} — ${m.atiro_ar}${m.atiro_felho ? ' (felhő)' : ''}. `
+      + `Beszélők: ${m.beszelok}. Tudásbázis: ${m.tudasbazis_ut}.`),
+    el('div', { class: 'halk' }, m.hang_megorzes ? 'A hangfájlt MEGŐRZÖM (FUL_HANG_MEGORZES be van kapcsolva).'
+      : `A hangfájlt az átírás után törlöm, csak az átirat marad.${m.atiro === 'studio' ? ' A Studio a feltöltött hangot a saját munkaterületén 30 napig tartja (a Studio szabálya).' : ''}`
+      + ` · ${m.tartos ? 'Postgres' : 'memória (újraindulásig)'}`)));
+  if (r && !r.hiba) lap.append(fulReszlet(r));
+  else if (r && r.hiba) lap.append(el('div', { class: 'ures' }, `A felvétel nem nyílik meg: ${r.hiba}`));
+  // ── a vezérlő: felvétel és feltöltés ──
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const cim = el('input', { class: 'ful-mezo', placeholder: 'Mi ez? (pl. „Bérleti szerződés — Kovács Éva”)', maxlength: '160', 'aria-label': 'A felvétel címe' });
+  const resz = el('input', { class: 'ful-mezo', placeholder: 'Résztvevők e-mail-címe, vesszővel (elhagyható)', maxlength: '600', 'aria-label': 'Résztvevők' });
+  const fajlInput = el('input', { type: 'file', accept: 'audio/*,video/mp4,video/webm,.m4a,.mp3,.ogg,.oga,.opus,.wav,.webm,.flac', hidden: true });
+  const ajanlatHely = el('div', {});
+  fajlInput.onchange = async () => {
+    const fajl = fajlInput.files?.[0];
+    fajlInput.value = '';
+    if (!fajl) return;
+    if (fajl.size > m.max_darab_bajt) { hiba.hidden = false; hiba.textContent = `A fájl túl nagy (${Math.round(fajl.size / 1048576)} MB, legfeljebb ${Math.round(m.max_darab_bajt / 1048576)} MB).`; return; }
+    hiba.hidden = true;
+    const hossz = await fulFajlHossz(fajl);
+    let aj = null;
+    try { aj = await api(`/api/ui/ful/ajanlat?hossz_s=${Math.round(hossz)}`); } catch (e) { if (e instanceof Hiba401) return; }
+    const gombok = el('div', { class: 'gomb-sor' });
+    const kuld = async () => {
+      gombok.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      const fd = new FormData();
+      fd.append('fajl', fajl, fajl.name); fd.append('cim', cim.value.trim()); fd.append('resztvevok', resz.value.trim());
+      fd.append('hossz_s', String(Math.round(hossz)));
+      if (fajl.lastModified && hossz && Date.now() - fajl.lastModified < 30 * 86400e3) fd.append('kezdet_ms', String(Math.round(fajl.lastModified - hossz * 1000)));
+      try {
+        const v = await fetch('/api/ui/ful/feltolt', { method: 'POST', credentials: 'same-origin', body: fd });
+        if (v.status === 401) { belepesNezet(); return; }
+        const j = await v.json().catch(() => ({}));
+        if (!v.ok) throw new Error(j.hiba || `HTTP ${v.status}`);
+        ertesit(`${j.jel}: feltöltve, átírom.`);
+        nezetValt({ tipus: 'ful', id: String(j.id) });
+      } catch (e) {
+        hiba.hidden = false; hiba.textContent = e.message;
+        gombok.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      }
+    };
+    gombok.append(el('button', { class: 'gomb gomb-fo', type: 'button', onclick: kuld, title: 'Feltöltöm és átírom' }, 'Átírom'),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => ajanlatHely.replaceChildren() }, 'Mégse'));
+    ajanlatHely.replaceChildren(el('div', { class: 'ek-ugy ful-ajanlat' },
+      el('div', { class: 'ek-fej' }, el('b', {}, fajl.name), el('span', { class: 'chip' }, `${Math.round(fajl.size / 1024)} KB`),
+        hossz ? el('span', { class: 'chip' }, fulHossz(hossz)) : el('span', { class: 'chip' }, 'a hossza nem olvasható')),
+      el('div', {}, aj ? aj.szoveg : 'Az árat nem kaptam meg.'),
+      aj && !aj.bekotve ? el('div', { class: 'kartya-hiba' }, `Ez az átíró nincs bekötve: ${aj.hiany}`) : null,
+      el('div', { class: 'halk' }, 'Előbb nézd meg a hosszt és az árat; csak az „Átírom” után töltöm fel.'), gombok));
+  };
+  const megy = !!FUL.rec;
+  lap.append(el('div', { class: 'szakasz-cim' }, 'Új felvétel'),
+    el('div', { class: 'ek-ugy ful-vezerlo' }, cim, resz,
+      el('div', { class: 'gomb-sor' },
+        megy ? el('button', { class: 'gomb gomb-fo ful-felvetel', type: 'button', onclick: fulLeallit }, '■ Leállítás')
+          : el('button', { class: 'gomb gomb-fo ful-felvetel', type: 'button', title: 'A böngésző most kéri el a mikrofont; a felvétel jelzése a lap tetején áll, amíg meg nem állítod',
+            onclick: () => fulInditas(cim.value.trim(), resz.value.trim(), hiba) }, '● Felvétel'),
+        el('button', { class: 'gomb', type: 'button', disabled: megy || null, onclick: () => fajlInput.click(),
+          title: 'Egy kész hangfájl (telefonos felvétel, diktafon): előbb megmutatom a hosszát és az árát' }, 'Hangfájl feltöltése'),
+        fajlInput),
+      el('div', { class: 'halk' }, megy ? `A felvétel megy (${FUL.rec.jel}) — a jelzés a lap tetején áll, bármelyik nézetben vagy.`
+        : `A felvétel ${Math.round(m.darab_s / 60)} perces darabokban töltődik fel; a lap bezárása sem viszi el, ami már fent van.`),
+      hiba, ajanlatHely));
+  const lista = m.felvetelek || [];
+  lap.append(el('div', { class: 'szakasz-cim' }, `Felvételek (${lista.length})`));
+  if (!lista.length) lap.append(el('div', { class: 'ures' }, 'Még nincs felvétel. Amíg nem indítasz egyet, semmit nem hallok.'));
+  else lap.append(el('div', { class: 'lj-irat-lista' }, lista.map((f) => el('button', {
+    class: `lj-irat ful-sor${f.var_dontesre ? ' var' : ''}${r && String(r.id) === String(f.id) ? ' kert' : ''}`, type: 'button',
+    title: 'Az átirat és a teendők megnyitása', onclick: () => nezetValt({ tipus: 'ful', id: String(f.id) }),
+  }, el('div', { class: 'ek-fej' }, el('span', { class: 'ek-szam' }, f.jel), el('b', {}, f.cim),
+    el('span', { class: `chip ful-allapot ${f.allapot}` }, f.allapot_nev),
+    el('span', { class: 'halk ek-ido' }, f.kezdet ? relativ(f.kezdet) : '')),
+  el('div', { class: 'em-sor halk' }, `${f.hossz} · ${f.forras_nev} · ${f.mondat} mondat · ${f.teendo} teendő-javaslat`
+    + (f.darab > 1 ? ` · ${f.darab_kesz}/${f.darab} darab átírva` : '') + (f.hiba ? ` · ${f.hiba}` : ''))))));
+  S.ref.atirat.replaceChildren(lap);
+  if (r) lap.querySelector('.ful-reszlet')?.scrollIntoView({ block: 'start' });
+}
+
+function fulReszlet(f) {
+  const kartya = el('section', { class: 'ek-ugy ful-reszlet' });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const dont = async (muvelet, gomb) => {
+    gomb.disabled = true;
+    try { await api('/api/ui/ful/dont', { method: 'POST', body: { id: f.id, muvelet } }); tortenetBetolt({ csendes: true }); }
+    catch (e) { if (e instanceof Hiba401) return; hiba.hidden = false; hiba.textContent = e.message; gomb.disabled = false; }
+  };
+  const tb = f.tudasbazis || {};
+  kartya.append(...[
+    el('div', { class: 'ek-fej' }, el('span', { class: 'ek-szam' }, f.jel), el('b', {}, f.cim),
+      el('span', { class: `chip ful-allapot ${f.allapot}` }, f.allapot_nev),
+      el('span', { class: 'halk ek-ido' }, f.kezdet ? new Date(ms(f.kezdet)).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')),
+    el('div', { class: 'em-sor halk' }, `${f.hossz} · ${f.forras_nev} · ${f.atiro_nev} · ${f.darab} darab`
+      + (f.darab_hiba ? ` (${f.darab_hiba} hibás)` : '')),
+    el('div', { class: 'em-sor halk' }, f.hang.megorizve ? 'A hang megőrizve.' : f.hang.torolve
+      ? `A hang törölve a Bridge-ből (${relativ(f.hang.torolve)}).${f.hang.studio_marad ? ' A Studio-munkaterületen 30 napig megvan.' : ''}`
+      : 'A hang az átírásig a Bridge-ben van, utána törlöm.'),
+    f.ar?.szoveg ? el('div', { class: 'em-sor halk' }, f.ar.szoveg) : null,
+    f.allapot === 'jovahagyasra_var' ? el('div', { class: 'ek-teendo var' }, el('b', {}, 'A jóváhagyásodra vár: '), f.ar?.szoveg || '',
+      el('div', { class: 'gomb-sor' }, el('button', { class: 'gomb gomb-fo gomb-kicsi', type: 'button', onclick: (e) => dont('jovahagy', e.currentTarget) }, 'Átírom'),
+        el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: (e) => dont('elvet', e.currentTarget) }, 'Elvetem'))) : null,
+    ['felvesz', 'var', 'atiras', 'utofeldolgozas'].includes(f.allapot) ? el('div', { class: 'em-sor' },
+      el('span', { class: 'chip ful-allapot atiras' }, `${f.darab_kesz}/${f.darab} darab átírva`),
+      el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => tortenetBetolt({ csendes: true }) }, 'Frissítem')) : null,
+    f.hiba ? el('div', { class: 'kartya-hiba' }, f.hiba) : null,
+    el('div', { class: 'em-sor halk' }, `Tudásbázis: ${tb.nev || '—'}${tb.ok && tb.allapot !== 'atadva' ? ` (${tb.ok})` : ''}`),
+    (f.resztvevok || []).length ? el('div', { class: 'em-sor' }, el('span', { class: 'halk' }, 'Résztvevők:'),
+      ...f.resztvevok.map((x) => el('span', { class: 'chip em-cim' }, `${x.nev || ''}${x.email ? ` <${x.email}>` : ''}${x.honnan === 'naptar' ? ' · naptár' : ''}`)),
+      (f.emberek?.szemelyek || []).length ? el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => nezetValt({ tipus: 'emberek' }) }, 'Az Emberek lapon') : null) : null,
+  ].filter(Boolean));
+  const teendok = f.teendok || [];
+  if (['kesz'].includes(f.allapot) || teendok.length) {
+    kartya.append(el('div', { class: 'szakasz-cim' }, `Teendő-javaslatok (${teendok.length})`));
+    if (!teendok.length) kartya.append(el('div', { class: 'ures' }, `Nem jött ki teendő.${f.teendo_info?.ok ? ` (${f.teendo_info.ok})` : ''}`));
+    else kartya.append(el('div', { class: 'ek-lista' }, teendok.map(fulTeendo)));
+    if (f.teendo_info?.ok && teendok.length) kartya.append(el('div', { class: 'halk' }, f.teendo_info.ok));
+  }
+  const mondatok = f.mondatok || [];
+  kartya.append(el('div', { class: 'szakasz-cim' }, `Átirat (${mondatok.length} mondat)`));
+  if (!mondatok.length) kartya.append(el('div', { class: 'ures' }, ['kesz', 'hiba'].includes(f.allapot) ? 'Az átirat üres.' : 'Az átirat még készül.'));
+  else kartya.append(el('div', { class: 'ful-atirat' }, mondatok.map((x) => el('div', { class: `ful-mondat${x.hiany ? ' hiany' : ''}` },
+    el('span', { class: 'ful-t' }, x.ido), el('span', {}, x.szoveg)))));
+  kartya.append(el('details', { class: 'ek-zart' }, el('summary', {}, 'Mi történt vele'),
+    el('div', { class: 'em-kapcsolatok' }, (f.tortenet || []).map((x) => el('div', { class: 'em-sor halk' }, `${relativ(x.ido)} · ${x.mi}`)))), hiba);
+  return kartya;
+}
+
+function fulTeendo(t) {
+  const sor = el('div', { class: 'gomb-sor' });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const fuggo = t.allapot === 'pending';
+  const dont = async (dontes) => {
+    sor.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const j = await api('/api/ui/draft/dont', { method: 'POST', body: { id: t.draft_id, dontes } });
+      const e = j.eredmeny || {};
+      ertesit(dontes === 'reject' ? 'Elvetve.' : e.calendar_created ? 'Jóváhagyva — beírtam a naptárba.' : 'Jóváhagyva.');
+      tortenetBetolt({ csendes: true });
+    } catch (e) {
+      if (e instanceof Hiba401) return;
+      hiba.hidden = false; hiba.textContent = e.message;
+      sor.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    }
+  };
+  if (fuggo && t.draft_id) sor.append(el('button', { class: 'gomb gomb-fo gomb-kicsi', type: 'button', onclick: () => dont('approve'),
+    title: t.kind === 'calendar' ? 'Beírom a naptáradba' : 'Elfogadom emlékeztetőnek' }, t.kind === 'calendar' ? 'Beírom a naptárba' : 'Elfogadom'),
+  el('button', { class: 'gomb gomb-kicsi', type: 'button', onclick: () => dont('reject') }, 'Nem kell'));
+  const ki = { kommandant: 'te', partner: 'a partner' }[t.ki_modell || t.ki] || 'a beszélő nem azonosított';
+  const allapot = { pending: 'a döntésedre vár', approved: 'jóváhagyva', created: 'beírva a naptárba', rejected: 'elvetve' }[t.allapot] || 'ismeretlen';
+  return el('section', { class: `ek-ugy em-kartya${fuggo ? ' var' : ''}` },
+    el('div', { class: 'ek-fej' }, el('b', {}, t.mit), t.mikorra ? el('span', { class: 'chip ek-hatarido' }, t.mikorra.replace('T', ' ')) : t.mikorra_szo ? el('span', { class: 'chip' }, `„${t.mikorra_szo}”`) : null,
+      el('span', { class: `chip lj-allapot${fuggo ? ' kerdes' : ''}` }, allapot)),
+    el('blockquote', { class: 'lj-idezet' }, `[${t.ido || '?'}] „${t.idezet}”`),
+    el('div', { class: 'halk' }, `Ki mondta: ${ki} · ${t.modszer === 'kod' ? 'a kód olvasta ki' : 'a modell olvasta ki (az idézet szó szerint az átiratban áll)'}${t.kinek ? ` · kinek: ${t.kinek}` : ''}${t.draft_id ? ` · javaslat #${t.draft_id}` : ''}`),
+    sor, hiba);
+}

@@ -477,3 +477,80 @@ async def hiv(muvelet: str, args: dict, *, get_db, modell: str = "", token: str 
         if eltelt >= varakozas_s:
             logger.warning("futar: #%d %s — a futár átvette, de nem válaszolt %.0f mp alatt", mid, muvelet, eltelt)
             return _hiba(f"a géped átvette a kérést, de {int(varakozas_s)} mp alatt nem jött válasz ({muvelet})")
+
+
+# ══ FÜL (2026-11-30, Opus-prompt 12/7): az átirat a gépre, onnan a 10 perces gyűjtő viszi a tudásbázisba ═══════════
+# A tudásbázis a Kommandant gépén van (memoria-rag, Postgres). A futár eddig csak OLVASOTT belőle; a Fül átiratának
+# írási útja: a Bridge aláírt `ful` kérést tesz a messages táblába (a param: azonosító, cím, kezdet, hossz, a Markdown-
+# átirat), a futár a gépen fájlba írja (a gyűjtő mappájába), és a 10 perces gyűjtő (memoria-friss) indexeli.
+# A GÉP OLDALA MÉG NINCS TELEPÍTVE: a futár `ful` művelete és a gyűjtő `ful` forrása a ~/faber és a ~/memoria-rag
+# repóban kell (a Kommandant döntése). Addig a kérésre nyugta nem jön: a Fül „vár a futárra” állapotban tartja, és a cron
+# újrapróbálja. A kérés sorát (benne az átirattal) a válasz vagy az időtúllépés után kiürítjük: a személyes szöveg
+# nem marad a Bridge adatbázisában. A sor a SiliconFlow-ügynökök kontextusába nem kerül (`SF_KIZARAS_SQL`: 'futar').
+FUL_MUVELET = "ful"
+FUL_PLAFON = 400_000                 # a futár `fajl` plafonja szerint (egy argv-elem nem kell: a param a törzsben jön)
+FUL_VARAKOZAS_S = 60
+FUL_KIURITVE = "(Fül-átirat a gépnek — elküldve vagy lejárt; a Bridge nem őrzi meg)"
+
+
+def keres_kiurit(conn, mid: int) -> None:
+    """A futárnak szóló kérés sora: az aláírt törzs (benne az átirat) helyén `FUL_KIURITVE`."""
+    conn.execute("UPDATE messages SET message = ? WHERE id = ? AND recipient = ?", (FUL_KIURITVE, mid, CIMZETT))
+    conn.commit()
+
+
+async def tudasba_ir(get_db, adat: dict, *, token: str | None = None, atvetel_s: float = ATVETEL_S,
+                     varakozas_s: float = FUL_VARAKOZAS_S, lepes_s: float = LEPES_S) -> dict:
+    """A Fül átirata a gépre. → {"ok": True, "hely": <a gépen>} vagy {"ok": False, "hiba": …}. Sosem dob."""
+    szoveg = str((adat or {}).get("szoveg") or "")
+    if not szoveg.strip():
+        return {"ok": False, "hiba": "üres átirat"}
+    token = _token() if token is None else token
+    k = kulcs(token)
+    if not k:
+        return {"ok": False, "hiba": "nincs Telegram-token a Bridge-en, a futár-csatorna nem megy"}
+    param = {"id": int(adat.get("id") or 0), "cim": str(adat.get("cim") or "")[:200],
+             "kezdet": str(adat.get("kezdet") or ""), "hossz_s": int(adat.get("hossz_s") or 0),
+             "forras": str(adat.get("forras") or "")[:40], "szoveg": szoveg[:FUL_PLAFON],
+             "csonka": len(szoveg) > FUL_PLAFON}
+    t0 = time.monotonic()
+    try:
+        conn = get_db()
+        try:
+            mid, kerdes = kuld(conn, token, FUL_MUVELET, param, hatarido=time.time() + varakozas_s,
+                               ts=datetime.now(timezone.utc).isoformat())
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "hiba": f"a kérés nem íródott be: {str(e)[:160]}"}
+    eredmeny: dict = {"ok": False, "hiba": NEM_ELERHETO + " — vagy a futár még nem ismeri a `ful` műveletet"}
+    try:
+        while True:
+            await asyncio.sleep(lepes_s)
+            conn = get_db()
+            try:
+                atvett, vege = valasz(conn, k, mid, kerdes)
+            finally:
+                conn.close()
+            eltelt = time.monotonic() - t0
+            if vege is not None:
+                eredmeny = ({"ok": True, "hely": str(vege.get("szoveg") or "")[:300]} if vege.get("ok")
+                            else {"ok": False, "hiba": str(vege.get("hiba") or "a futár hibát jelzett")[:300]})
+                break
+            if not atvett and eltelt >= atvetel_s:
+                break
+            if eltelt >= varakozas_s:
+                eredmeny = {"ok": False, "hiba": f"a futár átvette, de {int(varakozas_s)} mp alatt nem írta ki"}
+                break
+    finally:
+        try:
+            conn = get_db()
+            try:
+                keres_kiurit(conn, mid)
+                kiurit(conn, mid)
+            finally:
+                conn.close()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("futar: #%d a Fül-kérés kiürítése elmaradt: %s", mid, str(e)[:200])
+    logger.info("futar: #%d ful %s (%.0f mp)", mid, "rendben" if eredmeny.get("ok") else "nem ment", time.monotonic() - t0)
+    return eredmeny
