@@ -6869,13 +6869,20 @@ async def _fetch_page_contents(urls: list, limit: int = 2,
     than the thing it replaces is a quality regression that no test would see.
     """
     import httpx, random
+    import lekeres as _lekeres
     page_contents = []
     for url in urls[:limit]:
         if not url or not url.startswith("http"):
             continue
+        # 12-01: SSRF-őr (lekeres.ssrf_ok) — a találati URL is lehet belső cím vagy oda átirányító oldal
+        tilt = await asyncio.to_thread(_lekeres.ssrf_ok, url)
+        if tilt:
+            logger.warning("Page skipped (SSRF): %s — %s", url[:60], tilt)
+            continue
         text, raw, extractor = "", "", "none"
         try:
-            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True,
+                                         event_hooks={"request": [_lekeres._ssrf_hook]}) as client:
                 resp = await client.get(url, headers={"User-Agent": random.choice(DDG_USER_AGENTS)})
             raw = resp.text
             text, extractor = extract_article_text(raw, url)

@@ -100,9 +100,37 @@ def tls_hiba(e: BaseException) -> bool:
 
 # ══ A FOKOK (a tesztek ezeket cserélik ki) ═════════════════════════════════
 
+# ── SSRF-ŐR (12-01, az OpenClaw `infra/net/ssrf.ts` tanulsága) ──────────────────────────────────────────────────
+# Mérve: a lánc eddig BÁRMILYEN címet letöltött, az átirányítást is követve — `http://127.0.0.1:<port>/…`-ot és a
+# Railway belső hálóját (`*.railway.internal`: Postgres, Lightpanda) is. Egy oldal (vagy egy prompt-injekció) így a
+# Bridge belső szolgáltatásaira irányíthatta volna az ügynököt, és a válasz a modell kontextusába került volna.
+# A Bridge meglévő ellenőrzője (`atvett/openjarvis/security/ssrf.py`, az MCP-bekötésé is) dönt: privát, loopback,
+# link-local, CGNAT, felhő-metaadat, IPv6-ba ágyazott IPv4 → tiltva. MINDEN kérésen fut (az átirányítás minden ugrásán
+# is, httpx request-hookkal), és a tiltott címre a többi fok (Lightpanda, böngésző, Engine) sem indul.
+
+
+class BelsoCim(Exception):
+    """A cél belső / privát / metaadat-cím: nem töltjük le, és a lánc többi foka sem próbálja."""
+
+
+def ssrf_ok(url: str) -> str | None:
+    """None: a cím nyilvános, mehet. Különben az elutasítás oka (a feloldás hibája is: ellenőrizetlen címre nem megyünk)."""
+    from atvett.openjarvis.security.ssrf import check_ssrf
+    try:
+        return check_ssrf(url)
+    except Exception as e:  # noqa: BLE001
+        return f"a cím nem ellenőrizhető ({type(e).__name__})"
+
+
+async def _ssrf_hook(request) -> None:
+    ok = await asyncio.to_thread(ssrf_ok, str(request.url))
+    if ok:
+        raise BelsoCim(f"{request.url.host}: {ok}")
+
+
 def _kliens(timeout: float):
     import httpx
-    return httpx.AsyncClient(timeout=timeout, follow_redirects=True)
+    return httpx.AsyncClient(timeout=timeout, follow_redirects=True, event_hooks={"request": [_ssrf_hook]})
 
 
 async def _get(url: str, *, timeout: float = TIMEOUT_S) -> dict:
@@ -246,6 +274,9 @@ async def oldal(url: str, *, max_kar: int = MAX_KAR, timeout: float = TIMEOUT_S)
     url = str(url or "").strip()
     if not url.startswith(("http://", "https://")):
         return {"error": "Érvényes URL szükséges"}
+    tilt = await asyncio.to_thread(ssrf_ok, url)
+    if tilt:
+        return {"url": url, "error": f"belső vagy nem nyilvános cím — nem töltöm le ({tilt})", "tiltva": "ssrf"}
 
     if youtube_id(url):
         y = await _youtube(url)
@@ -263,6 +294,9 @@ async def oldal(url: str, *, max_kar: int = MAX_KAR, timeout: float = TIMEOUT_S)
     text, via, raw_html, status, pdf = "", "", "", 0, pdf_e(url)
     try:
         t1 = await _get(url, timeout=timeout)
+    except BelsoCim as e:
+        # az átirányítás vitt belső címre: a többi fok ugyanoda menne — itt a vége
+        return {"url": url, "error": f"az oldal belső címre irányít át — nem követem ({e})", "tiltva": "ssrf"}
     except Exception as e:  # noqa: BLE001 — a fok bukása a következő fokot hívja, nem a kört állítja meg
         tls = tls_hiba(e)
         megj.append("a sima letöltés (Tier1) nem ment: " + ("a szerver TLS-tanúsítványa nem ellenőrizhető"

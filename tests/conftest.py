@@ -196,6 +196,35 @@ def _sandbox(request):
         socket.socket.connect = real_connect
 
 
+@pytest.fixture(autouse=True)
+def _ssrf_dns_nelkul(monkeypatch, request):
+    """12-01: a lekérés SSRF-őre (lekeres.ssrf_ok) DNS-sel old fel, a tesztsorban viszont nincs DNS — enélkül minden
+    kitalált nyilvános név (pelda.hu, …example) „feloldhatatlan, tiltva” lenne. Itt: az IP-literál az IGAZI ellenőrzőn
+    megy, a belső név (localhost, *.internal, *.local) tiltva, minden más nyilvánosnak számít. A valódi feloldást mérő
+    teszt: @pytest.mark.ssrf_valodi."""
+    if request.node.get_closest_marker("ssrf_valodi"):
+        yield
+        return
+    import ipaddress
+    from urllib.parse import urlsplit
+    import lekeres
+    eredeti = lekeres.ssrf_ok
+
+    def dns_nelkul(url):
+        host = (urlsplit(str(url)).hostname or "").lower().rstrip(".")
+        try:
+            ipaddress.ip_address(host)
+            return eredeti(url)
+        except ValueError:
+            pass
+        if host == "localhost" or host.endswith((".internal", ".local", ".localhost")):
+            return f"belső név: {host}"
+        return None
+
+    monkeypatch.setattr(lekeres, "ssrf_ok", dns_nelkul)
+    yield
+
+
 # ---------------------------------------------------------------------------
 # DDL copied verbatim (minus IF NOT EXISTS noise) from server.py init_db()
 # and plugins/recipes.py _INIT_SQL — the plugins only INSERT/SELECT, never CREATE.
