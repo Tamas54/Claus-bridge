@@ -477,3 +477,44 @@ def test_feloldas_az_a_kozles_figyelojebol_csak_azonos_mertekben():
     ekn.rogzit([ek.sor("kozles:US:unemployment", "2026-11", 9.9, _t("2026-12-05T13:30:00"), "bls")])
     assert pe.a_kozlesbol("US", "unemployment", "2026-11", ekn) is None
     assert pe.a_kozlesbol("US", "cpi", "2026-11", None) is None
+
+
+def test_heti_elszamolas_ujrainditas_utan_nem_megy_ki_ujra(monkeypatch):
+    """A Kommandant (11-30): „megint dadog” — hétfőn 12 után minden deploy újra kiküldte a heti elszámolást (a `_UTOLSO`
+    csak a folyamatban élt). A jel most a naplóban van: újraindulás után sem megy ki másodszor."""
+    nap = pe.MemoriaNaplo()
+    kuldott = []
+
+    async def tg(sz):
+        kuldott.append(sz)
+
+    async def hiv(*a, **kw):
+        return {}
+
+    async def kor(*a, **kw):
+        return {"esemenyek": [], "jelzesek": 0, "naplo": "memória"}
+
+    monkeypatch.setattr(pe, "bekapcsolva", lambda: True)
+    monkeypatch.setattr(pe, "naplo", lambda: nap)
+    monkeypatch.setattr(pe, "kor", kor)
+    monkeypatch.setattr(pe, "konfig", lambda: K)
+    hetfo = datetime(2026, 11, 30, 12, 5, tzinfo=pe.BP)
+
+    async def egy_inditas():
+        pe._UTOLSO.clear()                         # újraindulás: a memóriabeli jel elveszik
+        assert pe.cron_lepes(hetfo, hiv=hiv, telegram=tg)
+        await asyncio.gather(*list(pe._FUTO))
+
+    for _ in range(3):                             # három deploy ugyanazon a hétfőn
+        _run(egy_inditas())
+    assert len(kuldott) == 1 and "heti elszámolás" in kuldott[0]
+    assert [s["kulcs"] for s in nap.sorok(pe.HETI_TIPUS)] == ["2026-W49"]
+    assert pe.heti_foglal(nap, hetfo + timedelta(days=7))            # a következő hét újra mehet
+
+
+def test_heti_elszamolas_minden_varakozo_esemenyt_kiir():
+    """„csak a kérdésre nem válaszolt, hogy mi az a »még két esemény«” — alapból mind a várakozó esemény a listában."""
+    o = {"sorozatok": {}, "fuggo": [{"platform": "kalshi", "esemeny_id": f"E{i}", "zaras": "2026-12-10T13:29:00Z"}
+                                    for i in range(5)]}
+    sz = pe.heti_szoveg(o)
+    assert all(f"E{i}" in sz for i in range(5)) and "és még" not in sz

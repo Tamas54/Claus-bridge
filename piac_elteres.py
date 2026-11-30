@@ -1104,9 +1104,10 @@ HETI_MI_EZ = ("A lezárt gazdasági fogadásokon (Kalshi, Polymarket) megnézzü
               "a mi előrejelzésünk vagy a piaci ár.")
 
 
-def heti_szoveg(o: dict, *, max_fuggo: int = 3) -> str:
+def heti_szoveg(o: dict, *, max_fuggo: int = 20) -> str:
     """A hétfői Telegram-üzenet. A Kommandant (11-30): a „heti fitnesz” nem mondta meg, mi ez → új név, egy mondat
-    arról, mit mér, és ha még nincs eredmény, melyik piac zárására vár."""
+    arról, mit mér, és ha még nincs eredmény, melyik piac zárására vár. Ugyanaznap: „csak a kérdésre nem válaszolt,
+    hogy mi az a »még két esemény«” → a várakozó események MIND a listában (3 helyett legfeljebb 20)."""
     fuggo = o.get("fuggo") or []
     sorok = [f"<b>{HETI_CIM} (árnyék-mód, nem befektetési tanács)</b>", HETI_MI_EZ]
     if not o["sorozatok"]:
@@ -1301,6 +1302,16 @@ async def kor(hiv: Hivo, *, lekero: Lekero = httpx_lekero, nap="alap", telegram=
 KOR_ORA = 12              # Budapest: naponta egyszer, a 14:30-as amerikai közlések ELŐTT (a Kalshi 14:29-kor zár)
 _UTOLSO: dict[str, str] = {}
 _FUTO: set = set()
+#: A heti elszámolás kiküldésének jele a naplóban (DADOGÁS, a Kommandant 11-30: „megint dadog”): a `_UTOLSO` csak a
+#: folyamatban élt, így hétfőn 12 után minden újraindulás (deploy) újra kiküldte. A napló (tipus, kulcs) egyedi, és
+#: csak hozzáfűzhető: az ISO-hét első rögzítése nyer — újraindulás és két egyszerre futó példány után is egyszer.
+HETI_TIPUS = "heti_kuldes"
+
+
+def heti_foglal(n, most_bp: datetime) -> bool:
+    """Foglalja a heti elszámolást erre az ISO-hétre → True, ha EZ a hívás küldheti (a hét első foglalása)."""
+    ev, het, _ = most_bp.isocalendar()
+    return n.hozzafuz(HETI_TIPUS, f"{ev}-W{het:02d}", {"foglalva": most_bp.isoformat()}) is not None
 
 
 def cron_lepes(most_bp: datetime, *, hiv: Hivo | None = None, telegram=None) -> bool:
@@ -1328,7 +1339,10 @@ def cron_lepes(most_bp: datetime, *, hiv: Hivo | None = None, telegram=None) -> 
             logger.info("piac_elteres: kör kész — %d esemény, %d jelzés, napló: %s",
                         len(r.get("esemenyek") or []), r.get("jelzesek", 0), r.get("naplo"))
             if n is not None and most_bp.weekday() == 0 and telegram is not None:
-                await telegram(heti_szoveg(heti_osszesito(n, k, most)))
+                if heti_foglal(n, most_bp):
+                    await telegram(heti_szoveg(heti_osszesito(n, k, most)))
+                else:
+                    logger.info("piac_elteres: a heti elszámolás ezen a héten már kiment — nincs második")
 
         t = asyncio.get_running_loop().create_task(_fut())
         _FUTO.add(t)
