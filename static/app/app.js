@@ -1866,7 +1866,10 @@ function tweetKartya(d) {
   };
   sor.append(el('button', { class: 'gomb gomb-fo gomb-kicsi', onclick: () => dont('approve') }, 'Jóváhagyom — kiposztolom'),
     el('button', { class: 'gomb gomb-kicsi', onclick: () => dont('reject') }, 'Elvetem'));
-  const forras = d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök tervezete` : 'a Feldwebel tervezete';
+  // 11-30: a közlés-figyelő tervezete „a Feldwebel tervezete” felirattal ment ki — a Kommandant a Feldwebelt hitte szerzőnek
+  const FORRAS_NEV = { feldwebel: 'a Feldwebel tervezete', 'kozles-figyelo': 'a közlés-figyelő tervezete' };
+  const forras = d.forras?.startsWith('ügynök') ? `${d.forras.slice(8)} ügynök tervezete`
+    : (FORRAS_NEV[d.forras] || (d.forras ? `${d.forras} — tervezet` : 'a Feldwebel tervezete'));
   const tul = d.karakter > d.max;
   return el('div', { class: 'draft' }, el('b', {}, '🐦 X/Twitter-poszt'),
     el('small', {}, `${forras} · ${d.karakter}/${d.max} karakter${tul ? ' — TÚL HOSSZÚ' : ''}`),

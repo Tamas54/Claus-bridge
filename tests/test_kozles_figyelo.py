@@ -41,8 +41,19 @@ def _tiszta(monkeypatch):
     monkeypatch.delenv("ELSO_KOZLES_NAPLO", raising=False)
     monkeypatch.delenv("KOZLES_FIGYELO", raising=False)
     monkeypatch.delenv("KOZLES_FIGYELO_TERV", raising=False)
+    # 11-30: a tweet a SAJÁT Agora-közleményünkre linkel — a tesztekben az Agora-közzététel sikeres (álpéldány);
+    # az Agora-út saját tesztjei (`test_agora_*`) a valódi `agora_kozlemeny`-t hívják, ál-közzétevővel.
+    monkeypatch.setattr(kf, "agora_kozlemeny", _agora_ok)
     yield
     kf._alaphelyzet()
+
+
+AGORA_LINK = {"en": "https://echolotnews.com/agora/a1/x?lang=en", "hu": "https://echolotnews.com/agora/a2/y?lang=hu"}
+_VALODI_AGORA = kf.agora_kozlemeny
+
+
+async def _agora_ok(get_db, s, e, **kw):
+    return dict(AGORA_LINK), None
 
 
 class Ora:
@@ -410,7 +421,7 @@ def test_a_telegram_sablon_szovege():
         "meglepetés: −0,2 százalékpont a várakozáshoz képest, a sávunkon belül · 10:00:08-kor jelent meg, "
         "10:00:31-kor láttuk (+23 mp).\n"
         f"{KSH}/far/far2610.html\n"
-        "X-tervezet: #7 (en), #8 (hu) — jóváhagyás a kabinban.")
+        "X-tervezet: #7 (en), #8 (hu) — a saját Agora-közleményünkre linkel; jóváhagyás a kabinban.")
     # eltérő mérték (KSH nemzeti CPI ↔ HICP-pálya): kiírja a mértéket, és nem vet össze
     e2 = _kesz_esemeny(CFG, elorejelzes={"pont": 2.62, "also": 2.11, "felso": 3.13, "mertek": "HICP"})
     t2 = kf.telegram_szoveg(s, e2)
@@ -565,3 +576,77 @@ def test_ujrainditas_utan_a_terv_nem_megy_ki_ujra(monkeypatch, get_db):
     assert len(elso.uzenetek) == 1 and "KSH munkanélküliség" in elso.uzenetek[0]
     for _ in range(3):                                  # három deploy egymás után
         assert folyamat().uzenetek == []
+
+
+
+# ── 7. SAJÁT FORRÁS: AGORA-KÖZLEMÉNY (11-30) ───────────────────────────────────
+
+def test_agora_kozlemeny_szovege_destatis():
+    """A Kommandant (11-30): „a Destatis eredményről, de a saját forrásunkon” — a közlemény a mi oldalunkon: szám,
+    előző, előrejelzésünk sávval, a mérték-eltérés kimondva, a forrás linkkel."""
+    s = kf.sorozat_cfg(CFG, "DE_CPI")
+    e = _kesz_esemeny(CFG, sorozat="DE_CPI", idoszak="2026-11", ertek=2.6, mertek="nemzeti CPI (Destatis VPI)",
+                      elozo={"ertek": 2.8, "idoszak": "2026-10"},
+                      elorejelzes={"pont": 2.8, "also": 2.6, "felso": 3.1, "mertek": "HICP"},
+                      hivatalos_ido=_t("2026-11-30T14:00:00+01:00").isoformat(),
+                      eszleles=_t("2026-11-30T14:00:08+01:00").isoformat(), keses_mp=8.0,
+                      forras_url="https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/11/PD26_417_611.html")
+    t = kf.agora_szovegek(s, e)
+    assert t["hu"]["cim"] == "🇩🇪 Destatis infláció (előzetes), 2026. november: 2,6%"
+    assert "Destatis: Destatis infláció (előzetes), 2026. november: 2,6% (előző, 2026. október: 2,8%)." in t["hu"]["torzs"]
+    assert "A mi előrejelzésünk (HICP): 2,8%, 80%-os sáv 2,6–3,1." in t["hu"]["torzs"]
+    assert "a kettő nem ugyanaz, ezért eltérést nem számolunk" in t["hu"]["torzs"]
+    assert "Megjelent 14:00 (CET), mi 14:00:08-kor láttuk (+8 mp)." in t["hu"]["torzs"]
+    assert t["hu"]["torzs"].endswith("Forrás: Destatis — https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/11/"
+                                     "PD26_417_611.html")
+    assert t["en"]["cim"] == "🇩🇪 Germany flash CPI, Nov 2026: 2.6%"
+    assert "Our forecast (HICP): 2.8%, 80% band 2.6–3.1." in t["en"]["torzs"]
+    assert "Released 14:00 CET, seen by us at 14:00:08 (+8 s)." in t["en"]["torzs"]
+    assert "LLM nélkül" in t["hu"]["jegyzet"] and "no LLM" in t["en"]["jegyzet"]
+
+
+def test_agora_kozlemeny_kozzetetel_von_takt_neveben(monkeypatch):
+    from plugins import agora_duty as ad
+    monkeypatch.setattr(ad, "_kill_switch_on", lambda g: False)
+    monkeypatch.setattr(ad, "_operator_key", lambda g, a: "op-kulcs" if a == "von_takt" else "")
+    naplo = []
+    monkeypatch.setattr(ad, "_log_act", lambda g, *a: naplo.append(a))
+    hivasok = []
+
+    async def pub(action, **kw):
+        hivasok.append((action, kw))
+        return {"ok": True, "post_id": f"p{len(hivasok)}", "url": f"/agora/p{len(hivasok)}/cim"}
+
+    s = kf.sorozat_cfg(CFG, "HU_CPI")
+    linkek, hiba = _run(_VALODI_AGORA(lambda: None, s, _kesz_esemeny(CFG), kozzetevo=pub))
+    assert hiba is None
+    assert linkek == {"hu": "https://echolotnews.com/agora/p1/cim?lang=hu", "en": "https://echolotnews.com/agora/p2/cim?lang=en"}
+    assert [h[0] for h in hivasok] == ["publish", "publish"]
+    assert all(h[1]["agent_label"] == "Von Takt" and h[1]["operator_key"] == "op-kulcs" for h in hivasok)
+    assert [n[1] for n in naplo] == ["kozles", "kozles"]                 # nem a napi note/essay-kvóta
+
+
+def test_agora_nelkul_nincs_tweet_es_kimondja(monkeypatch, get_db):
+    """Saját link nélkül nincs X-tervezet — mások közleményét nem reklámozzuk; a Telegram megmondja, miért."""
+    async def _bukik(get_db, s, e, **kw):
+        return {}, "nincs Von Takt Agora-kulcsa (AGORA_OP_KEY_VON_TAKT)"
+
+    monkeypatch.setattr(kf, "agora_kozlemeny", _bukik)
+    tar, tg = kf.MemoriaTar(), Telegram()
+    e = _kesz_esemeny(CFG, allapot="tervezve")
+    tar.beszur(dict(e))
+    olv = {"ertek": 4.1, "idoszak": "2026-10", "forras_url": f"{KSH}/far/far2610.html"}
+    assert _run(kf.eszlelt(dict(e), olv, _t("2026-11-11T10:00:31+01:00"), cfg=CFG, tar=tar, telegram=tg,
+                           get_db=get_db, naplo=ek.MemoriaNaplo()))
+    assert twitter_poszt.fuggok(get_db) == []
+    assert "⚠ Az Agora-közlemény nem ment ki: nincs Von Takt Agora-kulcsa" in tg.uzenetek[0]
+    assert "saját link nélkül nincs X-tervezet" in tg.uzenetek[0]
+
+
+def test_a_tweet_a_sajat_agora_linkre_mutat(get_db):
+    s = kf.sorozat_cfg(CFG, "HU_CPI")
+    e = _kesz_esemeny(CFG)
+    d = kf.x_tervezetek(get_db, s, e, dict(AGORA_LINK))
+    assert len(d) == 2
+    for t in twitter_poszt.fuggok(get_db):
+        assert "echolotnews.com/agora/" in t["szoveg"] and "ksh.hu" not in t["szoveg"]
