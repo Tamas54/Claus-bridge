@@ -85,7 +85,9 @@ CLAUDE_POSTAK = frozenset({"cli-claus", "web-claus"})
 SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', 'leutnant') "
                   "AND recipient NOT IN ('futar', 'futar-valasz', 'nachtschicht', 'faber', 'cli-claus', 'web-claus', "
                   "'leutnant') "
-                  "AND sender NOT LIKE 'ugynok:%' AND recipient NOT LIKE 'ugynok:%')")
+                  "AND sender NOT LIKE 'ugynok:%' AND recipient NOT LIKE 'ugynok:%' "
+                  # 11-30 (08/B): a feladat-főkönyv üzenetei (a Kommandant leveleiből, naptárából is dolgozhat)
+                  "AND sender NOT LIKE 'feladat:%' AND recipient NOT LIKE 'feladat:%')")
 #: A tudas.py -f választéka (a gépen a kozos.FORRASOK; a futár az ottani lista szerint ellenőriz).
 FORRASOK = ("jegyzet", "atirat", "doksi", "commit", "cm_kerdes", "cm_osszegzes", "cm_megfigyeles", "bridge_memoria",
             "bridge_uzenet", "bridge_vita", "bridge_feladat", "kod", "web_atirat", "web_projekt", "web_memoria",

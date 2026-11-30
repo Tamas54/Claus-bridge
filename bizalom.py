@@ -238,6 +238,18 @@ def _ugynok(a: dict) -> str:
         str(a.get("muvelet") or ""), ISMERETLEN_OSZTALY)
 
 
+def _feladat(a: dict) -> str:
+    """11-30 (08/B, feladat_fokonyv.py): a feladat indítása és a Kommandant üzenetének továbbítása belső munka (a
+    feladat kifelé ható lépése MAGA is a kapun megy, élesített kapuval és a feladat-kapcsolóval); a leállítás és a
+    küszöb beállítás."""
+    m = str(a.get("muvelet") or "")
+    if m in ("lista", "allapot"):
+        return "olvas"
+    if m in ("indit", "valasz"):
+        return "tervezet"
+    return "beallit" if m in ("leallit", "kuszob") else ISMERETLEN_OSZTALY
+
+
 def _vita(a: dict) -> str:
     m = str(a.get("muvelet") or "")
     if m == "allapot":
@@ -272,6 +284,7 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     "belepes": lambda a: "olvas" if str(a.get("muvelet") or "belep") in ("lista", "illok") else "belep",
     "faber": _faber,
     "ugynok": _ugynok,
+    "feladat": _feladat,
     "vita": _vita,
     "agora": lambda a: "kuld" if str(a.get("action") or "") == "comment" else "olvas",
     "story_comments": lambda a: "kuld" if str(a.get("body") or "").strip() else "olvas",

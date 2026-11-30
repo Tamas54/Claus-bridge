@@ -517,7 +517,20 @@ def _pillanatkep(ctx, query: str = "") -> str:
     feladatok = _fetch_open_tasks(ctx)
     if feladatok:
         sorok.append(feladatok)
+    fokonyv = _fokonyv_sor()
+    if fokonyv:
+        sorok.append(fokonyv)
     return "\n".join(sorok)
+
+
+def _fokonyv_sor() -> str:
+    """11-30 (08/B): a beszélgetésből indított nyitott feladatok egy sora (jel, cím, állapot) — ebből tudja a koordinátor,
+    hogy egy üzenet egy futó feladat kiegészítése-e. Nincs nyitott feladat: üres (a tipikus kör nem drágul)."""
+    try:
+        import feladat_fokonyv
+        return feladat_fokonyv.pillanatkep_sor()
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _build_system_prompt(ctx, query: str = "") -> str:
@@ -1294,10 +1307,12 @@ def _szimulator_eszkozok() -> list:
 
 
 def _ugynok_eszkozok() -> list:
-    """A feladat-ügynökök kezelője (feladat_ugynok.py): indít, listáz, leállít, újraindít, futtat, megszüntet."""
+    """A feladat-ügynökök kezelője (feladat_ugynok.py): indít, listáz, leállít, újraindít, futtat, megszüntet — és
+    (11-30, 08/B) a feladat-főkönyv (feladat_fokonyv.py): az önálló, több lépéses munka."""
     try:
+        import feladat_fokonyv
         import feladat_ugynok
-        return [feladat_ugynok.ESZKOZ_DEF]
+        return [feladat_ugynok.ESZKOZ_DEF, feladat_fokonyv.ESZKOZ_DEF]
     except Exception as e:  # noqa: BLE001
         logger.warning("Feldwebel: a feladat-ügynök eszköz kimaradt: %s", str(e)[:200])
         return []
@@ -1420,6 +1435,11 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # fut, a naplója SiliconFlow-ügynökhöz nem kerül (feladat_ugynok.py), ezért tudásbázis-tartalmú körben is mehet.
         import feladat_ugynok
         return await feladat_ugynok.feldwebel_hiv(args or {}, ctx, vedett=vedett, kor=kor)
+    if name == "feladat":
+        # FELADAT-FŐKÖNYV (2026-11-30, 08/B): az önálló, több lépéses munka. A Kommandant üzenete (`kor["text"]`) szó
+        # szerint megy át; a feladat Claude-on fut, és SiliconFlow-kör csak címet, állapotot kap (feladat_fokonyv.py).
+        import feladat_fokonyv
+        return await feladat_fokonyv.feldwebel_hiv(args or {}, ctx, kor=kor, modell=modell)
     if name == "vita":
         # PYRAMID-VITA (2026-11-23): „vitassák meg…”, „a 18-as vitához: …”, „jó, csináljátok ezt…” (parancs). A
         # résztvevők SiliconFlow-modellek: tudásbázis-tartalmú körből a szöveg nem mehet (`futar_kliens.SF_FELE_IRASKOR`).

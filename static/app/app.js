@@ -15,6 +15,10 @@
 //
 // NYOM ÉS TANULÓ (11-29, Opus-prompt 01): a lezárt élő kabin-kör válasza alatt halk 👍 / 👎 (a kör nyomára ír,
 // `/api/ui/nyom/jel`); a munkapadon a „Tanuló” kártya (mód, nyomok, eltérés a kézi szinttáblától) — csak olvasás.
+//
+// FELADAT-FŐKÖNYV (11-30, Opus-prompt 08/B): a munkapad „Feladatok” blokkja a főkönyvből olvas (rád vár — bíbor —
+// elöl): állapot, terv, lépések, teljesülési feltétel, kérdés, eredmény, „Válasz” (arany) és „Leállít”. A feladat üzenete
+// a beszélgetésben „Válasz a feladatnak” gombot kap; a feladat linkje `?nezet=feladatok&feladat=12`.
 
 import { diktalas } from './diktalas.js';
 
@@ -27,7 +31,9 @@ const UGYNOK = {
   faber: { betu: 'F', szin: '#e2905c', rovid: 'Faber' },
 };
 // nem ablak, csak beszélő: a gépi Claus (Claude Code a Kommandant gépén) válasza a Claus-beszélgetésben (11-25)
-const BESZELO_JEL = { 'cli-claus': { betu: '🖥', szin: '#aab3cc', rovid: 'Claus · a gépen' } };
+const BESZELO_JEL = { 'cli-claus': { betu: '🖥', szin: '#aab3cc', rovid: 'Claus · a gépen' },
+  // 11-30 (08/B): a feladat-főkönyv üzenete (kérdés, bejelentkezés, eredmény) a beszélgetésben
+  feladat: { betu: '📋', szin: 'var(--card-2)', rovid: 'Feladat' } };
 const HELYKITOLTO = {
   feldwebel: 'Írj Clausnak, vagy mondd el a mikrofonnal…',
   leutnant: 'Adj feladatot a Leutnantnak…',
@@ -813,10 +819,11 @@ function tetelCsomopont(t, jelKor = null) {
   if (t.ido) meta.append(el('span', {}, oraPerc(t.ido)));
   if (t.fuggo) meta.append(el('span', {}, 'küldés…'));
   if (jelKor && !en) meta.append(jelGombok(jelKor));
-  return el('div', { class: `sor ${en ? 'en' : 'o'}${t.hiba ? ' hiba' : ''}` },
+  return el('div', { class: `sor ${en ? 'en' : 'o'}${t.hiba ? ' hiba' : ''}${t.feladat ? ' fk-uzenet' : ''}` },
     mutatNev ? el('div', { class: 'ki-nev' }, avatar(t.ki, { kicsi: true }), jel(t.ki)?.rovid || t.ki) : null,
     t.targy ? el('div', { class: 'ki-nev', style: 'color:var(--ink)' }, t.targy) : null,
     buborek(t),
+    t.feladat ? feladatValaszGomb(t.feladat, t.feladat_fajta) : null,
     meta.childNodes.length ? meta : null);
 }
 
@@ -1505,12 +1512,14 @@ function munkapadRajzol() {
   const db = jv.faber.length + jv.draftok.length;
   const kozos = a.kozos_feladatok || [];
   const futo = kozos.filter((f) => f.fajta === 'fut').length;
-  // a fiók jelvénye (telefonon ez látszik): sárga = jóváhagyásra vár; ha az nincs, kék = közös feladat fut
-  S.ref.padSzamlalo.hidden = !db && !futo;
-  S.ref.padSzamlalo.textContent = db || futo;
-  S.ref.padSzamlalo.className = `szamlalo${db ? ' sarga' : ''}`;
-  S.ref.padSzamlalo.title = db ? 'jóváhagyásra vár' : 'közös feladat fut';
-  document.title = db ? `(${db}) Claus Bridge — kabin` : 'Claus Bridge — kabin';
+  // 11-30 (08/B): a fiók jelvénye a főkönyvet is számolja — bíbor: rád vár (jóváhagyás, egy feladat kérdése)
+  const dbOssz = db + (a.fokonyv?.var || 0);
+  const futoOssz = futo + (a.fokonyv?.dolgozik || 0);
+  S.ref.padSzamlalo.hidden = !dbOssz && !futoOssz;
+  S.ref.padSzamlalo.textContent = dbOssz || futoOssz;
+  S.ref.padSzamlalo.className = `szamlalo${dbOssz ? ' sarga' : ''}`;
+  S.ref.padSzamlalo.title = dbOssz ? 'rád vár (jóváhagyás vagy egy feladat kérdése)' : 'feladat fut';
+  document.title = dbOssz ? `(${dbOssz}) Claus Bridge — kabin` : 'Claus Bridge — kabin';
 
   const jovahagyas = el('section', { class: 'blokk' },
     el('div', { class: 'szakasz-cim' }, el('span', {}, 'Jóváhagyásra vár'), db ? el('span', { class: 'szamlalo sarga' }, db) : null),
@@ -1536,11 +1545,128 @@ function munkapadRajzol() {
 
   const peldanyok = Object.entries(a.peldanyok || {});
   // a hiányzó blokk (null) kimarad — a replaceChildren különben „null” szöveget írna ki
-  S.ref.munkapad.replaceChildren(...[jovahagyas, kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu), tanuloBlokk(a.tanulo),
+  S.ref.munkapad.replaceChildren(...[jovahagyas, fokonyvBlokk(a.fokonyv), kozosBlokk, friss, esemenyek, koltesBlokk(a.llm_kapu), tanuloBlokk(a.tanulo),
     csatornakBlokk(a.csatornak),
     peldanyok.length ? el('section', { class: 'blokk' }, el('div', { class: 'szakasz-cim' }, 'Claude-példányok'),
       peldanyok.map(([nev, p]) => el('div', { class: 'jelenlet-sor' }, el('span', {}, nev),
         el('span', { title: p.last_activity_source || '' }, relativ(p.last_seen))))) : null].filter(Boolean));
+  fokonyvLinkNyit();
+}
+
+// ── FELADAT-FŐKÖNYV (11-30, Opus-prompt 08/B) ──────────────────
+// Egy sor = egy feladat: a cím, az állapot (dolgozik / rád vár / kész / leállítva), a költés; kattintásra a kártya.
+// A „Válasz” a feladathoz megy (mint a Telegram-válasz: a feladat folytatódik), a „Leállít” csak ezt az egyet állítja le.
+const FK_FAJTA = { dolgozik: 'fut', rad_var: 'var', kesz: 'kesz', leallitva: 'semleges' };
+const FK_NYITOTT = new Set();
+
+function fokonyvBlokk(fk) {
+  const lista = fk?.feladatok || [];
+  const nyitott = lista.filter((f) => f.allapot === 'rad_var' || f.allapot === 'dolgozik');
+  const lezart = lista.filter((f) => f.allapot !== 'rad_var' && f.allapot !== 'dolgozik').slice(0, 8);
+  return el('section', { class: 'blokk fk-blokk' },
+    el('div', { class: 'szakasz-cim' }, el('span', {}, 'Feladatok'),
+      fk?.var ? el('span', { class: 'szamlalo sarga', title: 'rád vár' }, fk.var) : null,
+      fk?.dolgozik ? el('span', { class: 'szamlalo fut', title: 'dolgozik' }, fk.dolgozik) : null),
+    fk?.hiba ? el('div', { class: 'kartya-hiba' }, fk.hiba) : null,
+    lista.length ? null : el('div', { class: 'ures' }, 'Nincs feladat. Ami több lépéses (kutatás, összevetés, várakozás), abból Claus maga csinál feladatot.'),
+    nyitott.map(fokonyvSor),
+    lezart.length ? el('details', { class: 'fk-lezart', open: !nyitott.length || lezart.some((f) => FK_NYITOTT.has(f.id)) ? true : null },
+      el('summary', {}, `Lezárt (${lezart.length})`), lezart.map(fokonyvSor)) : null,
+    fk?.tarolas === 'memoria' ? el('div', { class: 'halk fk-tar' }, 'A főkönyv most memóriában van (nincs Postgres): újraindulásig él.') : null);
+}
+
+function fokonyvSor(f) {
+  const nyitva = FK_NYITOTT.has(f.id);
+  const al = [f.jel, f.tipus !== 'munka' ? f.tipus_nev : null, `$${Number(f.koltes?.osszes_usd || 0).toFixed(2)}`,
+    f.varakozas ? `vár: ${f.varakozas.szoveg}` : null].filter(Boolean).join(' · ');
+  const sor = el('button', { class: `esemeny fk-sor ${f.allapot}`, 'aria-expanded': String(nyitva), 'data-fk': String(f.id),
+    title: nyitva ? 'Becsukom' : 'Megnyitom: a lépések, a feltétel, a kérdés, az eredmény',
+    onclick: () => { if (FK_NYITOTT.has(f.id)) FK_NYITOTT.delete(f.id); else FK_NYITOTT.add(f.id); munkapadRajzol(); } },
+    el('span', { class: 'jel' }, f.allapot === 'rad_var' ? '!' : f.allapot === 'dolgozik' ? '⋯' : f.allapot === 'kesz' ? '✓' : '■'),
+    el('span', {}, el('span', { class: 'cim' }, f.cim), el('small', {}, al),
+      el('span', { class: 'megnyit' }, f.allapot === 'rad_var' ? 'Rád vár — megnézem ›' : f.allapot === 'kesz' ? 'Megnyitom az eredményt ›' : 'Megnézem, hol tart ›')),
+    el('span', { class: 'jobbra' }, allapotChip(f.allapot_nev, FK_FAJTA[f.allapot] || 'semleges'), el('small', {}, relativ(f.frissitve))));
+  return nyitva ? el('div', { class: 'fk-csoport' }, sor, fokonyvKartya(f)) : sor;
+}
+
+function fokonyvKartya(f) {
+  const nyitott = f.allapot === 'rad_var' || f.allapot === 'dolgozik';
+  const k = f.koltes || {};
+  const reszek = [
+    f.kerdes ? el('div', { class: `fk-kerdes${f.allapot === 'rad_var' ? ' var' : ''}` },
+      el('b', {}, f.kerdes.fajta === 'koltes' ? 'Bejelentkezés: ' : f.allapot === 'rad_var' ? 'Rád vár: ' : 'Kérdés: '),
+      el('span', { html: md(f.kerdes.szoveg || '') })) : null,
+    f.cel ? el('div', { class: 'fk-cel' }, f.cel) : null,
+    f.feltetel ? el('div', { class: 'fk-feltetel' }, el('span', { class: 'halk' }, 'Kész, ha: '), f.feltetel) : null,
+    f.terv?.length ? el('ol', { class: 'fk-terv' }, f.terv.map((t) => el('li', { class: t.kesz ? 'kesz' : '' }, t.szoveg))) : null,
+    f.kifele?.length ? el('div', { class: 'fk-kifele' }, f.kifele.map((x) => el('div', { class: `fk-kifele-sor ${x.allapot}` },
+      `${x.muvelet_nev}${x.cimzett ? ` → ${x.cimzett}` : ''}: `, el('b', {}, x.allapot_nev),
+      x.draft_id && x.allapot === 'javaslat' ? el('span', { class: 'halk' }, ` (munkapad #${x.draft_id})`) : null,
+      x.indok ? el('small', {}, x.indok) : null))) : null,
+    f.eredmeny ? el('div', { class: 'fk-eredmeny', html: md(f.eredmeny) }) : null,
+    f.lepesek?.length ? el('details', { class: 'fk-lepesek' }, el('summary', {}, `Lépések (${f.lepesszam} modell-lépés)`),
+      el('ul', {}, f.lepesek.slice().reverse().map((l) => el('li', { class: l.fajta || '' }, el('small', {}, relativ(l.ido)), ' ', l.mi,
+        l.usd ? el('small', {}, ` · $${Number(l.usd).toFixed(2)}`) : null)))) : null,
+    el('div', { class: 'fk-koltes halk' }, `Költés: $${Number(k.osszes_usd || 0).toFixed(2)}`
+      + (k.kuszob_usd ? ` · a legutóbbi üzeneted óta $${Number(k.ota_usd || 0).toFixed(2)} / $${Number(k.kuszob_usd).toFixed(2)} (utána bejelentkezik)` : '')),
+    f.ablak ? el('button', { class: 'gomb gomb-kicsi', onclick: () => nezetValt({ tipus: 'ugynok', id: f.ablak }) }, 'Az ügynök ablaka ›') : null,
+  ];
+  const kartya = el('div', { class: `fk-kartya${f.allapot === 'rad_var' ? ' var' : ''}` }, reszek);
+  if (f.tipus === 'ugynok_futas') return kartya;
+  kartya.append(feladatValaszUrlap(f.id, { leallit: nyitott, cimke: f.allapot === 'rad_var' ? 'Válasz' : 'Válasz' }));
+  return kartya;
+}
+
+// A „Válasz” űrlap (a munkapad kártyáján és a beszélgetés feladat-üzenete alatt): a szöveg a feladathoz megy
+function feladatValaszUrlap(id, { leallit = false, cimke = 'Válasz' } = {}) {
+  const ta = el('textarea', { class: 'fk-valasz', rows: '2', placeholder: 'Válasz a feladatnak… („igen”, „nem”, vagy amit tegyen)', 'aria-label': `Válasz a #F${id} feladatnak` });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: true });
+  const kuld = el('button', { class: 'gomb gomb-fo gomb-kicsi', type: 'submit', disabled: true }, cimke);
+  ta.addEventListener('input', () => { kuld.disabled = !ta.value.trim(); });
+  const urlap = el('form', { class: 'fk-urlap', onsubmit: async (ev) => {
+    ev.preventDefault();
+    kuld.disabled = true;
+    try {
+      const j = await api('/api/ui/fokonyv/valasz', { method: 'POST', body: { id, szoveg: ta.value } });
+      ertesit(j.uzenet || 'Megkaptam.');
+      ta.value = '';
+      await frissit({ tortenet: true });
+    } catch (e) {
+      if (e instanceof Hiba401) return;
+      hiba.textContent = e.adat?.error || e.message; hiba.hidden = false; kuld.disabled = false;
+    }
+  } }, ta, hiba, el('div', { class: 'kartya-gombok' }, kuld,
+    leallit ? el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Csak ezt a feladatot: a már elindult kifelé ható lépés befejeződik, új nem indul',
+      onclick: async (ev) => {
+        if (!window.confirm(`Leállítsam a #F${id} feladatot?`)) return;
+        ev.currentTarget.disabled = true;
+        try {
+          const j = await api('/api/ui/fokonyv/leallit', { method: 'POST', body: { id } });
+          ertesit(j.uzenet || 'Leállítva.');
+          await frissit({});
+        } catch (e) { if (!(e instanceof Hiba401)) ertesit(e.adat?.error || e.message, true); }
+      } }, 'Leállít') : null));
+  return urlap;
+}
+
+// a beszélgetésben a feladat üzenete alatt: „Válasz a feladatnak” — kattintásra a kis űrlap
+function feladatValaszGomb(id, fajta) {
+  const hely = el('div', { class: 'fk-uzenet-valasz' });
+  const gomb = el('button', { class: `gomb gomb-kicsi${fajta === 'kerdes' || fajta === 'koltes' || fajta === 'kifele' ? ' gomb-fo' : ''}`, type: 'button',
+    title: `A válasz a #F${id} feladathoz megy, nem a fő beszélgetéshez`,
+    onclick: () => { hely.replaceChildren(feladatValaszUrlap(id)); hely.querySelector('textarea')?.focus(); } }, 'Válasz a feladatnak');
+  hely.append(gomb);
+  return hely;
+}
+
+// a feladat linkje (`?nezet=feladatok&feladat=12`): a munkapadon nyitva, a képernyőn
+function fokonyvLinkNyit() {
+  const id = Number(olvas('kabin.fk_nyit', 0));
+  if (!id) return;
+  try { localStorage.removeItem('kabin.fk_nyit'); } catch { /* privát mód */ }
+  if (!FK_NYITOTT.has(id)) { FK_NYITOTT.add(id); munkapadRajzol(); }
+  fiokNyit('jobb');
+  setTimeout(() => S.ref.munkapad.querySelector(`[data-fk="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
 }
 
 // TWEET-TERVEZET (2026-11-23): a teljes szöveg és az X szerinti karakterszám — a Jóváhagyom KIPOSZTOLJA (nyilvános,
@@ -1935,6 +2061,11 @@ function nezetParam() {
   if (v === 'elokeszites') {
     const ugy = (new URLSearchParams(location.search).get('ugy') || '').replace(/\D/g, '').slice(0, 8);
     ir('kabin.nezet', ugy ? { tipus: 'elokeszites', id: ugy } : { tipus: 'elokeszites' });
+  }
+  // 11-30 (08/B): a feladat üzenetének linkje (`?nezet=feladatok&feladat=12`) — a munkapadon nyitva
+  if (v === 'feladatok') {
+    const fid = (new URLSearchParams(location.search).get('feladat') || '').replace(/\D/g, '').slice(0, 8);
+    if (fid) ir('kabin.fk_nyit', Number(fid));
   }
   // 11-29 (07/C): „kösd be az X-et” → a Bridge linkje ide visz; a név csak a megjelenő név mezőjébe (URL soha)
   if (v === 'szolgaltatasok') {
@@ -2525,7 +2656,9 @@ function ekUgy(u, nyitva) {
   const teendo = t ? el('div', { class: `ek-teendo${t.draft_id ? ' var' : ''}` },
     el('b', {}, `Teendő: ${t.muvelet_nev}${t.cimzett ? ` → ${t.cimzett}` : ''}. `),
     t.miert ? `${t.miert} ` : '',
-    t.draft_id ? el('span', {}, `Javaslat a munkapadon (#${t.draft_id}): ott döntesz, magától nem fut le.`)
+    t.feladat?.id ? el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'A teendő a feladat-főkönyvben: a lépése a bizalmi kapun megy',
+      onclick: () => { ir('kabin.fk_nyit', Number(t.feladat.id)); fokonyvLinkNyit(); } }, `Feladat ${t.feladat.jel || `#F${t.feladat.id}`} ›`)
+    : t.draft_id ? el('span', {}, `Javaslat a munkapadon (#${t.draft_id}): ott döntesz, magától nem fut le.`)
       : t.dontes ? el('span', { class: 'halk' }, `${t.arnyek ? 'A bizalmi kapu árnyékban ' : 'A bizalmi kapu '}${EK_DONTES[t.dontes] || t.dontes}${t.indok ? ` — ${t.indok}` : ''}. Nem futott le.`)
         : el('span', { class: 'halk' }, 'Még a kapu előtt. Nem futott le.'),
     t.hiba ? el('span', { class: 'halk' }, ` ${t.hiba}`) : null) : null;

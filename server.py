@@ -107,6 +107,8 @@ import adat_bekotes
 # — AUTOMATIZMUS, AUTOMATIZMUS_ARNYEK — alapból üresek: ilyenkor semmi nem változik)
 import automatizmus
 import elokeszites
+# FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
+import feladat_fokonyv
 
 # Echolot — multi-sphere news context (separate Railway instance, REST)
 try:
@@ -12224,6 +12226,17 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     # 0/A. MEGSZÓLÍTÁS (2026-11-22): az üzenet elején szabad szöveggel kimondott címzett („Kimi, …”, „Feldwebel, …”)
     # — a Kommandant: „szabad szövegesen mondhassam meg, hogy melyik ügynöknek megy az üzi” (cimzett.py).
     _cim = cimzett.cimzett(text)
+    # 0/D. FELADAT (2026-11-30, 08/B, feladat_fokonyv.py): VÁLASZ egy feladat üzenetére (Telegram „Válasz”, idézettel)
+    # vagy „#F12 …” — a feladathoz megy, a fő kör ELŐTT, modell nélkül; a fő beszélgetés nem fut rá.
+    try:
+        _fk = await feladat_fokonyv.uzenet_kezel(text, chat_id, csatorna)
+    except Exception as e:  # noqa: BLE001 — a feladat hibája ne vigye el a beszélgetést: megy a fő körhöz
+        logger.warning("feladat-főkönyv: a válasz-útválasztás hibája (a fő kör megy): %s", e)
+        _fk = None
+    if _fk is not None:
+        _kor_ut("feladat/valasz", llm=False)
+        await _telegram_push(_fk)
+        return
     # 0/C. cli-CLAUS (2026-11-22): a Kommandant gépén futó Claude Code. A Kommandant: „hogyha be van kapcsolva a gépen,
     # akkor itt is látnom kéne tudni”. Az üzenet a 'cli-claus' postájába megy (a gépen a figyelő hozza be a sessionbe,
     # a válasz onnan jön a Telegramra); a nyugta megmondja, figyel-e most a gép (a figyelő lekérdezése = életjel).
@@ -13553,6 +13566,47 @@ def _feladat_ugynok_bekot() -> None:
 _feladat_ugynok_bekot()
 
 
+def _feladat_fokonyv_bekot() -> None:
+    """A FELADAT-FŐKÖNYV (feladat_fokonyv.py, 08/B): a lépés a feladat-ügynök forrásán és végrehajtóján (Claude Sonnet),
+    a kérdés és az eredmény a Kommandant csatornájára (Telegram; a kabinból indítotté csak a kabinba) és a fő
+    beszélgetés előzményébe (csak-Claude jellel). A kifelé ható lépés a kapu MÖGÖTTI úton fut (mint a jóváhagyott
+    kapu-javaslat), de csak élesített kapuval és `FELADAT_KIFELE`-vel. Induláskor a félbeszakadt kifelé ható lépés
+    bizonytalan lesz (nem ismétlődik), a többi feladat állapota marad."""
+    def _forras():
+        from feldwebel import get_ctx
+        return feladat_ugynok.UgynokForras(get_ctx(), get_db)
+
+    async def _kuld(szoveg: str, f) -> None:
+        await _telegram_push(szoveg)
+
+    def _elozmeny(hid: str, szoveg: str, szerep: str = "assistant") -> None:
+        if not FELDWEBEL_ENABLED:
+            return
+        from feldwebel.history import add_message
+        if szerep == "user":
+            add_message(hid, "user", szoveg)
+        else:
+            add_message(hid, "assistant", szoveg, "feladat" + futar_kliens.CLAUDE_CSAK_JEL)
+
+    async def _kifele(muvelet: str, args: dict) -> str:
+        from feldwebel import get_ctx
+        from feldwebel.responder import _execute_tool_nyers
+        return await _execute_tool_nyers(muvelet, args or {}, get_ctx(), kor={"chat_id": TELEGRAM_CHAT_ID or "web",
+                                                                             "text": ""})
+
+    feladat_fokonyv.beallit(get_db=get_db, forras=_forras, kuld=_kuld, elozmeny=_elozmeny, kifele_vegrehajto=_kifele,
+                            chat_id=lambda: TELEGRAM_CHAT_ID or "web")
+    # az előkészítés (08/A) `fut` ítéletű teendője a főkönyvbe kerül (egy kifelé ható lépés, a kapun)
+    elokeszites.FELADAT_INDITO = feladat_fokonyv.elokeszites_indito
+    try:
+        feladat_fokonyv.indulaskor()
+    except Exception as e:  # noqa: BLE001 — a Bridge megy tovább; a cron-lépés újra ránéz
+        logger.error("feladat-főkönyv: az induláskori jelölés bukott: %s", e)
+
+
+_feladat_fokonyv_bekot()
+
+
 # ══ PYRAMID-VITA (2026-11-23, pyramid/vita.py): a szóló, a moderátor és a végrehajtók — mind a MEGLÉVŐ úton ════════
 #: A moderátor = a koordinátori szintézis lánca (`ai_task`: Kimi → DeepSeek → GLM, a `feedback_synthesis_fallback_order`
 #: döntés), aliasokkal, hogy a mai modellek fussanak (az `ai_task` belső lánca még a K2.7/V4-Pro/GLM-5.2 azonosítókat
@@ -13969,6 +14023,9 @@ async def _cron_loop():
             # ELŐKÉSZÍTÉS (2026-11-29, 08/A): napközben, változásra — a jel kódból, modell csak változásra (elokeszites.py;
             # ELOKESZITES=ki leállítja; alapból árnyék: értesítés nincs, az ügyek a kabinban gyűlnek)
             elokeszites.cron_lepes(now_local)
+            # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
+            # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
+            feladat_fokonyv.cron_lepes(now_local)
             # TANULÓ (2026-11-29): 03:30-kor (Budapest) naponta egyszer a tábla + a Faber-jelek; hétfőn 07:00 után a heti
             # jelentés (tanulo_bekotes.py; árnyék módban csak jelent, a szinteken nem változtat)
             await tanulo_cron_lepes(now_local)
