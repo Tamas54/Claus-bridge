@@ -303,6 +303,7 @@ GF_ABLAK = 4
 RYANAIR_VAROS = {"PAR": "BVA", "LON": "STN", "MIL": "BGY", "ROM": "CIA", "BRU": "CRL", "STO": "NYO", "OSL": "TRF",
                  "BER": "BER", "FRA": "HHN", "BCN": "BCN", "VCE": "TSF"}
 GF_UJRA_VARAKOZAS_MS = 12_000
+GF_HIDEG_VARAKOZAS_S = 30
 
 
 def _mintaablakok(reptek: list[str], tol: str, ig: str, min_ej: int, max_ej: int, db: int) -> list[tuple]:
@@ -446,6 +447,14 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
             if ablakok2:
                 gf += await asyncio.gather(*(_gf_ablak(h, hova, o, v, felnott) for h, o, v in ablakok2))
                 mod += f"; a közvetlen járat napjain (+{len(ablakok2)} ablak)"
+        if not mind and len(gf) >= 3 and not any(g.get("legolcsobb") for g in gf):
+            # 12-01 este: Bali után Dubaj és Zanzibár minden ablaka üres lap volt — a Google a sűrű kérések után
+            # átmenetileg nem ad találatot (10 perccel később ugyanaz 10/10 ablakot adott). Szünet, egy újrapróba.
+            await asyncio.sleep(GF_HIDEG_VARAKOZAS_S)
+            gf = list(await asyncio.gather(*(_gf_ablak(g["honnan"], hova, g["oda"], g["vissza"], felnott)
+                                             for g in gf[:3])))
+            if not any(g.get("legolcsobb") for g in gf):
+                ki["gf_atmeneti_hiba"] = True
         jo = sorted((g for g in gf if g.get("legolcsobb")), key=lambda g: g["legolcsobb"]["ar_fo_huf"])
         ki["minden_legitarsasag"] = {"mod": mod, "ablakok": jo + [g for g in gf if not g.get("legolcsobb")],
                                      "legjobb": jo[0] if jo else None}
@@ -454,7 +463,10 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
         elif mind:
             ki["legolcsobb_osszesen"] = {**mind[0], "adatforras": "Ryanair-naptár"}
     if not mind and not (ki.get("minden_legitarsasag") or {}).get("legjobb"):
-        ki["hiba"] = "erre az időszakra és hosszra sem a Ryanair-naptár, sem a Google Flights nem adott utat"
+        ki["hiba"] = ("a Google Flights most egyik ablakra sem adott eredményt (szünet és újrapróba után sem) — ez "
+                      "átmeneti korlátozás, NEM azt jelenti, hogy nincs járat: néhány perc múlva futtasd újra"
+                      if ki.get("gf_atmeneti_hiba") else
+                      "erre az időszakra és hosszra sem a Ryanair-naptár, sem a Google Flights nem adott utat")
     elif not mind:
         ki["megjegyzes_ryanair"] = "a Ryanair ezen az útvonalon ebben az időszakban nem repül"
     return ki

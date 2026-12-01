@@ -551,13 +551,44 @@ def test_rugalmas_ahol_a_ryanair_nem_repul_google_flights_mintavetel(monkeypatch
     assert v["legolcsobb_osszesen"]["legolcsobb"]["ar_osszes_huf"] == 263_960
 
 
-def test_rugalmas_ha_sehol_nincs_ut_kimondott_hiba(monkeypatch):
+def test_rugalmas_ha_minden_ablak_ures_szunet_ujraproba_es_atmeneti_hiba(monkeypatch):
+    """12-01 este: Bali után Dubaj és Zanzibár minden ablaka üres lap volt (a Google átmenetileg nem adott
+    találatot) — ez NEM „nincs járat”: szünet, újrapróba, és ha az sem, átmeneti hibaként mondja ki."""
     async def honap(honnan, hova, h):
         return {}
+    alvas = []
+
+    async def alszik(mp):
+        alvas.append(mp)
+    gf = _gf_hamis({})
     monkeypatch.setattr(U, "_ryanair_honap", honap)
-    monkeypatch.setattr(U, "_gf_ablak", _gf_hamis({}))
-    v = asyncio.run(U.rugalmas("BUD", "XXX", "2027-04-01", "2027-04-10", 3, 3))
-    assert "nem adott utat" in v["hiba"]
+    monkeypatch.setattr(U, "_gf_ablak", gf)
+    monkeypatch.setattr(U.asyncio, "sleep", alszik)
+    v = asyncio.run(U.rugalmas("BUD", "DXB", "2027-03-01", "2027-04-30", 7, 10))
+    assert alvas == [U.GF_HIDEG_VARAKOZAS_S] and len(gf.hivott) == U.GF_ABLAK + 2 + 3
+    assert "átmeneti" in v["hiba"] and "NEM azt jelenti" in v["hiba"]
+
+
+def test_rugalmas_ujraprobara_mar_van_jarat(monkeypatch):
+    async def honap(honnan, hova, h):
+        return {}
+    hivas = []
+
+    async def gf(honnan, hova, oda, vissza, felnott):
+        hivas.append(oda)
+        ki = {"honnan": honnan, "oda": oda, "vissza": vissza, "forras": "https://gf"}
+        if len(hivas) <= U.GF_ABLAK + 2:
+            return {**ki, "hiba": "két próbára sem adott járatot"}
+        j = {"ar_fo_huf": 155_739, "legitarsasag": "Pegasus", "atszallas": 1, "ar_osszes_huf": 311_478}
+        return {**ki, "legolcsobb": j, "legolcsobb_kozvetlen": None, "legitarsasagok": ["Pegasus"]}
+
+    async def alszik(mp):
+        return None
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", gf)
+    monkeypatch.setattr(U.asyncio, "sleep", alszik)
+    v = asyncio.run(U.rugalmas("BUD", "DXB", "2027-03-01", "2027-04-30", 7, 10, 2))
+    assert "hiba" not in v and v["legolcsobb_osszesen"]["legolcsobb"]["legitarsasag"] == "Pegasus"
 
 
 
