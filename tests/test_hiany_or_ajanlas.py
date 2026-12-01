@@ -41,7 +41,8 @@ def test_a_teljes_valasz_nem_hiany():
 
 def test_a_mag_tiltja_a_kuldozgetest_es_megadja_a_datumos_arcimet():
     assert "SOHA ne küldd a Kommandantot" in F.MAG and "nincs „Mit tegyél” lista" in F.MAG
-    assert "checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&group_adults=2" in F.MAG
+    assert "checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&" in F.MAG and "az `utazas` eszköz" in F.MAG
+    assert "`trivago`" in F.MAG and "Csak magyar forrás nem elég" in F.MAG
 
 
 def test_a_szabaly_4_pontja_elobb_megszerezteti_az_adatot():

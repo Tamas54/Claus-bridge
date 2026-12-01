@@ -5182,6 +5182,9 @@ ECHOLOT_MCP_TOOL_DEF = {
 SUBAGENT_TOOL_DEFS = [WEB_SEARCH_TOOL_DEF, ECHOLOT_QUERY_TOOL_DEF,
                       ECHOLOT_MCP_TOOL_DEF, WEB_FETCH_TOOL_DEF]
 if BRAVE_MCP_ENABLED:
+    # 12-01: utazási ÁR nemzetközi forrásból (utazas.py) — a Kommandant: „UGYE minden agent meg tudja nyitni?”
+    SUBAGENT_TOOL_DEFS.append(__import__("utazas").UTAZAS_DEF)
+if BRAVE_MCP_ENABLED:
     SUBAGENT_TOOL_DEFS.append(WEB_SCRAPE_TOOL_DEF)
     # brave-mcp-server passthrough tools — anti-bot-resistant SPA / session ops.
     SUBAGENT_TOOL_DEFS.extend([
@@ -5217,7 +5220,7 @@ if STATDATA_ENABLED:
 # úton nem érik el, és kifelé ható műveletet (levél, közzététel, naptárírás, üzenet a Kommandant nevében) nem
 # végeznek. KÉT ÖV: ezek a nevek az eszközlistában nincsenek (`subagent_tool_defs`), és a végrehajtó is elutasítja
 # őket (`_dispatch_subagent_tool` → `_sf_ugynok_elutasitas`). A teszt (tests/test_rizs_eszkozok.py) mindkettőt őrzi.
-SUBAGENT_KULSO = ("lexonomics", "medical", "makronom", "engine", "studio")
+SUBAGENT_KULSO = ("lexonomics", "medical", "makronom", "engine", "studio", "trivago")   # 12-01: + Trivago
 #: Az Engine eszközei közül ezek nem mennek: a figyelő ütemezett, e-mailt/webhookot küld; a futásnapló a Kommandant
 #: (akár saját fiókos) böngésző-futásait mutatja.
 SUBAGENT_ENGINE_TILTOTT = frozenset({"engine_monitor", "engine_run"})
@@ -5652,6 +5655,10 @@ async def _dispatch_subagent_tool(name: str, args: dict) -> str:
             return json.dumps({"error": "empty query"})
         # S-009: an explicitly requested engine must survive the dispatch hop.
         return await _web_search(q, engine=(args.get("engine") or "auto"))
+
+    if name == "utazas":
+        import utazas
+        return await utazas.vegrehajt(args)
 
     if name == "echolot_query":
         if not ECHOLOT_ENABLED or echolot_client is None:

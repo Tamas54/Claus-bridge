@@ -431,9 +431,13 @@ KATEGORIAK: dict[str, dict] = {
     # karcsúsítás plafonja (a tipikus kör 7990 / 8000 becsült token) egy új kategória-sort nem enged; az útmutató az
     # eszközök leírásában van (csak betöltve kerül a kérésbe), így a linkes üzenetek köre sem drágul
     "web_melyebb": {
-        "leiras": "JS-oldal, ügyintézés + belépés (széf), Engine (crawl, kinyerés, figyelés)",
-        "eszkozok": ("web_scrape", "engine", "bongeszo", "belepes"),
+        "leiras": "JS-oldal, ügyintézés + belépés (széf), Engine, utazás-ár (repülő, szállás, csomag)",
+        # 12-01: + `utazas` (Google Flights, Ryanair, Booking, irodák) és `trivago` (szállásár-metakereső) — új
+        # kategória-sort a karcsúsítás plafonja nem enged; az utazási szavak ezt a kategóriát töltik elő
+        "eszkozok": ("web_scrape", "engine", "bongeszo", "belepes", "utazas", "trivago"),
         "minta": r"https?://|www\.|weboldal|honlap|\boldal(on|at|rol)?\b|scrape|crawl|kinyer|figyeld\s+az\s+oldal|"
+                 r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
+                 r"nyaral|csomagut|last\s?minute|all\s?inclusive|"
                  # 11-29 (03): a belépés és az ügyintézés kimondott formái — a puszta „belép” / „lemond” szó nem (a
                  # stratégiai beszélgetésben „Magyarország belépése”, „lemondott a miniszter” nem műveleti kérés)
                  r"\blepj\s+be|jelentkezz\s+be|bejelentkez|\bbelepes(t|sel|hez)?\s+(a|az|ide|oda|vele)\b|ugyfelkapu|"

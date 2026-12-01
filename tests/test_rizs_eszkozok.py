@@ -43,6 +43,7 @@ HAMIS_LISTA = {
                T("edit_with_instruction"),
                T("facts"), T("describe_image")],
     "echolot": [T("search_news"), T("press_pub_new")],
+    "trivago": [T("trivago-accommodation-search", ("query", "arrival", "departure"))],   # 12-01
 }
 
 
@@ -94,7 +95,7 @@ def _eszkozos(hivasok, elotag):
     return [set(_nevek(p.get("tools") or [])) for cel, p in hivasok if cel.startswith(elotag) and p.get("tools")]
 
 
-KULSO_ELVART = {"lexonomics", "medical", "makronom", "engine", "studio"}
+KULSO_ELVART = {"lexonomics", "medical", "makronom", "engine", "studio", "trivago"}   # 12-01: + Trivago
 
 
 # ══ 1. AZ ESZKÖZLISTA: EGY FORRÁS, A KÜLSŐ MCP-K SZŰKÍTVE ═══════════════════
@@ -114,7 +115,7 @@ def test_az_eszkozlista_a_kulso_mcp_ket_is_hozza_szukitve(kulso):
 def test_kulcs_nelkul_csak_a_nyilvanos_kulso_szerverek(kulso, monkeypatch):
     for k in ("LEXONOMICS_MCP_KEY", "STUDIO_MCP_KEY", "ECHOLOT_ENGINE_KEY"):
         monkeypatch.delenv(k)
-    assert set(_nevek(asyncio.run(server.subagent_tool_defs()))) & KULSO_ELVART == {"medical", "makronom"}
+    assert set(_nevek(asyncio.run(server.subagent_tool_defs()))) & KULSO_ELVART == {"medical", "makronom", "trivago"}
 
 
 def test_kikapcsolhato_es_a_kulso_kiesese_nem_viszi_el(kulso, monkeypatch):

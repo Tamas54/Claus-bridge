@@ -1,0 +1,137 @@
+"""UTAZÁS (12-01): repülőjegy, szállás és csomagút ára nemzetközi forrásból, minden ügynöknek.
+
+A Kommandant (12-01), a #30-as Utazás-összevető hurghadai próbája után: „Ráadásul csak magyar forrásokat vetett
+össze. NAMOST!” — „Nem csak Wizz van ugye, hanem Ryan, meg az összes többi” — „ja és hotelek, booking, airbnb,
+trivago stb” — „UGYE minden agent meg tudja nyitni? ne csak feldwebel?”. Az elemzők VALÓDI, 12-01-én betöltött
+lapokon (tests/adat/utazas/): Google Flights BUD–HRG (ápr. 9., átszállásos; ápr. 20., közvetlen Wizz), Booking (The
+Grand Resort, ápr. 9–16., 2 fő), Invia (a szálloda lapja: „-tól” ár, havi trend, dátumos ajánlat)."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+import utazas as U
+
+ADAT = Path(__file__).parent / "adat" / "utazas"
+
+
+def _olvas(nev: str) -> str:
+    return (ADAT / nev).read_text(encoding="utf-8")
+
+
+# ══ 1. ELEMZŐK, VALÓDI LAPOKON ══════════════════════════════════════════
+
+def test_google_flights_atszallasos_jaratok_ar_szerint():
+    e = U.jaratok_elemez(_olvas("gflights_bud_hrg_0409.txt"))
+    assert e["legolcsobb_akar_huf"] == 209_397 and e["oda_vissza"]
+    j = e["jaratok"]
+    assert len(j) == 10 and [x["ar_fo_huf"] for x in j] == sorted(x["ar_fo_huf"] for x in j)
+    assert j[0] == {"ar_fo_huf": 209_397, "indul": "15:40", "erkezik": "21:10", "honnan": "BUD", "hova": "HRG",
+                    "atszallas": 1, "via": ["CAI"], "menetido": "5 óra 30 perc", "legitarsasag": "EgyptAir",
+                    "kezipoggyasz_nincs_benne": False}
+    ketto = next(x for x in j if x["atszallas"] == 2 and x["via"] == ["FRA", "ZRH"])
+    assert ketto["legitarsasag"] == "Lufthansa, Edelweiss Air" and ketto["erkezik"] == "2:30+1"
+    assert next(x for x in j if x["via"] == ["ZRH"])["legitarsasag"] == "SWISS, Edelweiss Air"   # „Üzemeltető:” nélkül
+
+
+def test_google_flights_kozvetlen_jarat_es_a_kezipoggyasz_megjegyzes():
+    e = U.jaratok_elemez(_olvas("gflights_kozvetlen_0420.txt"))
+    wizz = e["jaratok"][0]
+    assert wizz["legitarsasag"] == "Wizz Air" and wizz["atszallas"] == 0 and wizz["via"] == []
+    assert wizz["ar_fo_huf"] == 139_680 and wizz["menetido"] == "3 óra 50 perc"
+    assert wizz["kezipoggyasz_nincs_benne"] is True              # a fedélzeti bőrönd külön díj
+    assert [x["atszallas"] for x in e["jaratok"]] == [0, 1, 2]
+
+
+def test_booking_szobank_vegosszeg_ellatas_lemondas():
+    t = U.szobak_elemez(_olvas("booking_grand_resort_0409.md"))
+    assert t[0] == {"szoba": "Deluxe szoba", "max_fo": 2, "osszesen_huf": 318_600, "ellatas": "All-inclusive",
+                    "lemondas": "vissza nem térítendő"}
+    assert t[1]["osszesen_huf"] == 354_000 and t[1]["lemondas"].startswith("ingyenes 2027. április 6.")
+    assert {x["szoba"] for x in t} == {"Deluxe szoba", "Junior lakosztály", "Családi szoba"}
+
+
+def test_invia_tol_ar_havi_trend_es_datumos_ajanlat():
+    e = U.csomag_elemez(_olvas("invia_grand_resort.md"))
+    assert e["tol_ar_fo"] == 168_195 and e["penznem"] == "HUF"
+    assert e["havi_trend_fo_huf"]["ápr"] == 223_091 and e["havi_trend_fo_huf"]["dec"] == 160_720
+    a = e["ajanlatok"][0]
+    assert (a["tol"], a["ig"], a["nap"], a["ar_fo"]) == ("2027-06-16", "2027-06-23", 8, 267_469)
+    assert a["ellatas"] == "All inclusive" and a["indulas"] == "Budapest"
+
+
+def test_ismeretlen_iroda_lapjarol_az_arak_penznemmel():
+    e = U.csomag_elemez("Zájezd Egypt 24 990 Kč za osobu, letenka 9 990 Kč")
+    assert e["arak_a_lapon"][:2] == [{"ar": 24_990, "penznem": "CZK"}, {"ar": 9_990, "penznem": "CZK"}]
+
+
+def test_cimek_datummal_letszammal_forintban():
+    g = U.gflights_url("VIE", "HRG", "2027-04-09", "2027-04-16")
+    assert "Flights%20to%20HRG%20from%20VIE%20on%202027-04-09%20through%202027-04-16" in g and "curr=HUF" in g
+    assert "one%20way" in U.gflights_url("BUD", "HRG", "2027-04-09")
+    b = U.booking_url("https://www.booking.com/hotel/eg/the-grand-resort-hurghada.hu.html?aid=1&checkin=x",
+                      "2027-04-09", "2027-04-16", 2)
+    assert b == ("https://www.booking.com/hotel/eg/the-grand-resort-hurghada.hu.html?checkin=2027-04-09&checkout="
+                 "2027-04-16&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF")
+
+
+# ══ 2. AZ ESZKÖZ ═════════════════════════════════════════════════════════
+
+def test_repulo_tobb_repterrel_es_ryanairrel(monkeypatch):
+    lapok = {"BUD": _olvas("gflights_kozvetlen_0420.txt"), "VIE": "nincs járat ezen a napon"}
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS):
+        return next(v for k, v in lapok.items() if f"from%20{k}" in url), ""
+
+    async def ryan(honnan, hova, oda, vissza=""):
+        return {"legitarsasag": "Ryanair (saját árkereső)", "ar_fo_huf": 99_000} if honnan == "VIE" else None
+    monkeypatch.setattr(U, "_render", render)
+    monkeypatch.setattr(U, "ryanair", ryan)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "repulo", "honnan": "BUD,VIE", "hova": "HRG",
+                                            "oda": "2027-04-20", "vissza": "2027-04-27", "felnott": 2})))
+    assert v["legolcsobb"]["legitarsasag"] == "Wizz Air" and v["legolcsobb"]["ar_osszes_huf"] == 279_360
+    bud, vie = v["repterenkent"]
+    assert bud["honnan"] == "BUD" and bud["talalat"] == 3 and "hiba" not in bud
+    assert vie["talalat"] == 0 and "nem volt értelmezhető járat" in vie["hiba"]
+
+
+def test_hibas_parameter_kimondva_nem_dob():
+    assert "kell `hova`" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "repulo", "oda": "2027-04-09"})))["error"]
+    assert "hibás paraméter" in json.loads(asyncio.run(U.vegrehajt(
+        {"muvelet": "repulo", "hova": "HRG", "oda": "április 9"})))["error"]
+    assert "ismeretlen muvelet" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "taxi"})))["error"]
+
+
+# ══ 3. MINDEN ÜGYNÖK ELÉRI ═══════════════════════════════════════════════
+
+def test_minden_ugynok_eleri():
+    """Feldwebel (és a magját öröklő Leutnant, Coordinator), feladat-ügynök, Kimi/DeepSeek/GLM: `utazas`; a Trivago
+    a külső MCP-k között (Feldwebel: mind; feladat-ügynök és SF-ügynökök: engedélylistán). A Nachtschicht kivétel:
+    a Kommandant leveleiből és naptárából dolgozik, kimenő webút nélkül."""
+    import bizalom
+    import feladat_ugynok as F
+    import kulso_mcp
+    import nachtschicht as N
+    import server
+    from feldwebel import eszkoz_ut, responder
+    assert "utazas" in [t["function"]["name"] for t in responder.TOOLS]
+    assert {"utazas", "trivago"} <= set(eszkoz_ut.KATEGORIAK["web_melyebb"]["eszkozok"])
+    assert "utazas" in F.FELDWEBEL_ENGEDETT and "trivago" in F.KULSO_ENGEDETT
+    assert "trivago" in server.SUBAGENT_KULSO
+    assert "trivago" in kulso_mcp.SZERVEREK and kulso_mcp.SZERVEREK["trivago"]["kulcs_env"] is None
+    assert bizalom.ESZKOZ_OSZTALY.get("trivago") == "olvas" == bizalom.ESZKOZ_OSZTALY.get("utazas") \
+        if hasattr(bizalom, "ESZKOZ_OSZTALY") else True
+    assert "trivago" not in N.KULSO_ENGEDETT and "utazas" not in N.ENGEDETT
+
+
+@pytest.mark.parametrize("uzenet", ["Hurghadába mennék áprilisban, mennyi a repjegy?",
+                                    "keress szállást Rodoszon", "all inclusive csomagút Egyiptomba"])
+def test_utazasi_uzenet_eloltolti_a_kategoriat(uzenet):
+    import re
+    import unicodedata
+    from feldwebel import eszkoz_ut
+    norm = "".join(c for c in unicodedata.normalize("NFKD", uzenet.lower()) if not unicodedata.combining(c))
+    assert re.search(eszkoz_ut.KATEGORIAK["web_melyebb"]["minta"], norm)

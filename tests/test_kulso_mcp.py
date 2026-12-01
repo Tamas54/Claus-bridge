@@ -47,15 +47,15 @@ def tiszta(monkeypatch):
 
 def test_kulcs_nelkul_csak_a_nyilvanos_szerver_jelenik_meg(monkeypatch):
     nevek = [d["function"]["name"] for d in _run(k.eszkoz_definiciok())]
-    assert nevek == ["medical", "echolot", "makronom"]           # a nyilvánosak
+    assert nevek == ["medical", "echolot", "makronom", "trivago"]           # a nyilvánosak (12-01: + Trivago)
     monkeypatch.setenv("LEXONOMICS_MCP_KEY", "nxk_teszt")
     monkeypatch.setenv("STUDIO_MCP_KEY", "studio_teszt")
     monkeypatch.setenv("ECHOLOT_ENGINE_KEY", "engine_teszt")
     nevek = [d["function"]["name"] for d in _run(k.eszkoz_definiciok())]
-    assert nevek == ["lexonomics", "medical", "echolot", "makronom", "engine", "studio"]   # állandó sorrend (cache)
+    assert nevek == ["lexonomics", "medical", "echolot", "makronom", "engine", "studio", "trivago"]   # állandó sorrend
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:TOKEN")                  # a földgömb kulcsa a bot-tokenből jön
     nevek = [d["function"]["name"] for d in _run(k.eszkoz_definiciok())]
-    assert nevek == ["lexonomics", "medical", "echolot", "makronom", "engine", "foldgomb", "studio"]
+    assert nevek == ["lexonomics", "medical", "echolot", "makronom", "engine", "foldgomb", "studio", "trivago"]
 
 
 def test_foldgomb_kulcsa_sajat_tartomany_a_bot_tokenbol(monkeypatch):
@@ -119,7 +119,7 @@ def test_elerhetetlen_szerver_kimarad_es_nem_lassit(monkeypatch):
     monkeypatch.setattr(k, "_kliens", rossz_kliens)
     assert _run(k.eszkoz_definiciok()) == []
     assert _run(k.eszkoz_definiciok()) == []
-    assert hivasok == ["medical", "echolot", "makronom"]           # a hibát LISTA_HIBA_TTL_S-ig megjegyzi
+    assert hivasok == ["medical", "echolot", "makronom", "trivago"]           # a hibát LISTA_HIBA_TTL_S-ig megjegyzi
     assert "nem érhető el" in json.loads(_run(k.hiv("medical", "kereses", {"query": "x"})))["hiba"]
 
 
@@ -135,7 +135,7 @@ def test_a_feldwebel_a_kulso_eszkozt_a_kulso_mcp_nek_adja(monkeypatch):
     assert _run(responder._execute_tool("studio", {"eszkoz": "convert", "parameterek": {"a": 1}}, None)) == "ok"
     assert kapott == {"nev": "studio", "eszkoz": "convert", "parameterek": {"a": 1}}
     ures = _run(responder._kulso_eszkozok())
-    assert [d["function"]["name"] for d in ures] == ["medical", "echolot", "makronom"]
+    assert [d["function"]["name"] for d in ures] == ["medical", "echolot", "makronom", "trivago"]
 
 
 def test_nincs_nevutkozes_a_feldwebel_eszkozeivel():

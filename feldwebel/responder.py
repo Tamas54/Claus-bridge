@@ -401,6 +401,8 @@ TOOLS = [
     # ── Forráskód (2026-11-30, forraskod.py) — halasztva: a `memoria` és a rejtett `forraskod` kategóriában
     _forraskod.FORRASKOD_DEF,
 ]
+# 12-01: utazási ÁR nemzetközi forrásból (utazas.py): repülő (Google Flights + Ryanair), szállás (Booking), csomag (irodák)
+TOOLS.append(__import__("utazas").UTAZAS_DEF)
 
 # Tools that need confirmation before execution
 #: Egy válaszban legfeljebb ennyi modellkör (az utolsó eszköz nélkül, a szintézisé). A kombinált feladat (hír + szám
@@ -2437,6 +2439,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return await _web_search(q, engine=(args.get("engine") or "auto"))
         except Exception as e:
             return json.dumps({"error": f"web_search exception: {type(e).__name__}: {e}"})
+
+    if name == "utazas":
+        import utazas as _utazas
+        return await _utazas.vegrehajt(args)
 
     if name == "web_scrape":
         # JS-rendered Puppeteer-scrape brave-mcp-server-en át (Eurostat newsroom,

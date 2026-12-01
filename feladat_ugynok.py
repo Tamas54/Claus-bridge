@@ -1070,9 +1070,12 @@ FELDWEBEL_ENGEDETT = frozenset({
     "list_recipes", "search_discussions",   # 11-24: „MINDEN ESZKÖZT használhat” — a két hiányzó olvasó eszköz
     "gmail_search", "read_gmail_attachment", "search_memory", "read_memory", "list_tasks", "tudasbazis",
     "helyi_fajl",           # 11-23: a Kommandant gépén lévő fájl (Downloads, Desktop) — csak Claude-modellű ügynöknek
-    "magyar_kozlony"})      # 11-24: kinevezés, kitüntetés a hivatalos lapban (nyilvános adat — SF-ügynöknek is)
+    "magyar_kozlony",       # 11-24: kinevezés, kitüntetés a hivatalos lapban (nyilvános adat — SF-ügynöknek is)
+    "utazas"})              # 12-01: repülő (Google Flights, Ryanair), szállás (Booking), csomag (irodák) — nemzetközi ár
 #: Külső MCP-k: tiszta adatkeresők (a Kommandant döntése, 11-22 — a Nachtschichtével azonos lista).
-KULSO_ENGEDETT = ns.KULSO_ENGEDETT
+#: 12-01: + Trivago (szállásár-metakereső, kulso_mcp) — a feladat-ügynöknek igen; a Nachtschichtnek nem (az a
+#: Kommandant leveleiből, naptárából dolgozik, kimenő webút nélkül)
+KULSO_ENGEDETT = ns.KULSO_ENGEDETT | frozenset({"trivago"})
 #: A Nachtschicht saját eszközei: olvasó naptár és levél, Gmail-TERVEZET (nem küld), Studio-dokumentum (AI nélkül).
 SAJAT_NS = ns.SAJAT
 #: Naptár és X-poszt: csak JAVASLAT / TERVEZET az `action_drafts`-ba (pending); a Kommandant hagyja jóvá a kabin
@@ -1486,10 +1489,12 @@ nyitott kérdések), a végén a források listája linkkel; dokumentumnál a St
 dokumentumot, a következő ellenőrzést); ami kifelé hat, az csak tervezet.
   7. SOHA ne küldd a Kommandantot, hogy ő nézze meg, ő keresse ki vagy ő csinálja meg — nincs „Mit tegyél” lista. Ami \
 eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és kimondod, milyen eszköz hiányzik hozzá.
-- ÁR (szállás, repülőjegy, bérlés, csomagút) csak DÁTUMMAL és LÉTSZÁMMAL jelenik meg: a foglaló- vagy irodaoldal \
-paraméterezett címét nyisd meg `web_scrape`-pel, ne a dátum nélküli főoldalt. Booking-minta: \
-`https://www.booking.com/hotel/<ország>/<szálloda>.hu.html?checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&group_adults=2&\
-no_rooms=1&selected_currency=HUF` (a szobaárak a lap szövegében, „HUF …”). Az utazási irodánál a turnus saját oldala.
+- UTAZÁSI ÁR: az `utazas` eszköz — repülő: Google Flights (minden légitársaság) + Ryanair, TÖBB indulási repülőtérrel \
+(BUD mellett VIE, BTS); szállás: Booking, ÉS a `trivago` (metakereső, gyakran olcsóbb eladót talál); csomag: az iroda \
+szállodaoldala, más ország irodájánál is (invia.hu/.cz/.sk, travelplanet.pl). Csak magyar forrás nem elég. Egyéb ár \
+(bérlés, jegy) csak DÁTUMMAL és LÉTSZÁMMAL jelenik meg: a paraméterezett címet nyisd meg `web_scrape`-pel, ne a \
+dátum nélküli főoldalt (Booking-minta: `…/hotel/<ország>/<szálloda>.hu.html?checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&\
+group_adults=2&no_rooms=1&selected_currency=HUF`).
 - NINCS „nem találtam” kibúvó, amíg van kör és keret (házi szabály): minden hiányra legalább két MÁSIK úton keress — \
 más keresőkifejezés, a hivatalos forrás (NJT, MNB, KSH, a cég hirdetménye/díjtáblázata/ÁSZF-je), és ha egy oldalt a \
 `web_fetch` nem nyit meg, próbáld `web_scrape`-pel, majd az `echolot` `scrape_url`-jét (`robust: true`: 7 szintű \

@@ -172,6 +172,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "kassza_status": "olvas", "kassza_forecast": "olvas", "kassza_set_balance": "beallit",
     # ── külső MCP-k (kulso_mcp.py) — az al-eszköz szerint: `_kulso_osztaly` ──
     "lexonomics": "olvas", "medical": "olvas", "makronom": "olvas", "foldgomb": "olvas",
+    # 12-01: utazási ár — Trivago (külső MCP) és a saját `utazas` eszköz (Google Flights, Ryanair, Booking, irodák): olvas
+    "trivago": "olvas", "utazas": "olvas",
     # 11-30 (Opus-prompt 12/1): a CégTár — nyilvános cégadat olvasása (a beszámoló-eszközök nem is hívhatók)
     "cegtar": "olvas",
     # 11-30 (Opus-prompt 12/2): az irattár lejáratai — lista (olvas) és a Kommandant válasza egy kérdésre, amiből

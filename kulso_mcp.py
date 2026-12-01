@@ -96,6 +96,18 @@ SZERVEREK: dict[str, dict[str, Any]] = {
                    "(Word, PowerPoint, PDF, képszerkesztés, fájlkonverzió). Az eredményben szerkesztő-link (edit_url) és "
                    "előnézet jön: ezeket add tovább a Kommandantnak."),
     },
+    # 12-01: a Trivago nyilvános MCP-je (kulcs nélkül) — szállodaár-metakereső: egy lekérésre több eladó ára (Booking,
+    # Expedia, lastminute, Stayforlong, a szálloda saját ára …). A Kommandant: „ja és hotelek, booking, airbnb,
+    # trivago stb” — a hurghadai próbán a Trivago 279 650 Ft-ot talált ott, ahol a Booking 318 600-at kért.
+    "trivago": {
+        "url_env": "TRIVAGO_MCP_URL", "url": "https://mcp.trivago.com/mcp",
+        "kulcs_env": None,
+        "leiras": ("Trivago — szállodaár-metakereső: egy szálloda vagy egy hely (koordináta + sugár) összes eladójának "
+                   "ára dátumra és létszámra (Booking, Expedia, Hotels.com, lastminute, a szálloda saját ára …), "
+                   "ellátással (all inclusive, reggeli) és lemondási feltétellel; havi ártrend egy úti célra. "
+                   "language: HU_HU, country: HU, currency: HUF. Szállásárnál a Booking (`utazas` szallas) MELLETT "
+                   "ezt is nézd meg: gyakran olcsóbb eladót talál."),
+    },
     # 11-30 (Opus-prompt 12/1): a Kommandant CégTár MCP-je (~/cégtármcp) — cégadat szerződés, számla, megbízás előtt.
     # Élesben még nem fut, ezért alapcím nincs: a címe (`CEGTAR_MCP_URL`) és a kulcsa (`CEGTAR_MCP_KEY`, a szerver
     # kapuja ugyanezt várja) Railway-változó; bármelyik hiányzik, az eszköz nem jelenik meg. A hívás a
