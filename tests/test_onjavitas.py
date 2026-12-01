@@ -128,3 +128,145 @@ def test_atmeneti_szolgaltatoi_idotullepes_nem_faber_kerelem(get_db):
     # a TARTÓS (minden próba bukott) szállítási hiba viszont kódot/konfigot jelezhet → mehet a Fabernek
     lelet2 = dict(lelet, verdict="persistent")
     assert not O.atmeneti_kulso(lelet2)
+
+
+# ── Faber #18 (12-01): a csak hálózati leletet a kör újraméri, mielőtt szólna ─────────────────────────────────────────
+ECHOLOT_HALOZATI = {
+    "verdict": "persistent",
+    "summary": "TARTÓS: a(z) `echolot` MOST IS hibás — 1/1 próba bukott. Első ok: transport: 2/2 kísérlet bukott — "
+               "ConnectTimeout (a TLS-kézfogás akadt el, a TCP felépült): _ssl.c:1018: The handshake operation timed out",
+    "evidence": [{"probe": "api", "ok": False,
+                  "detail": "transport: 2/2 kísérlet bukott — ConnectTimeout (a TLS-kézfogás akadt el, a TCP felépült): "
+                            "_ssl.c:1018: The handshake operation timed out"}]}
+ECHOLOT_ZOLD = {"verdict": "healthy", "summary": "EGÉSZSÉGES: a(z) `echolot` minden mérhető próbája zöld (1/1).",
+                "evidence": [{"probe": "api", "ok": True, "detail": "HTTP 200"}]}
+ECHOLOT_502 = {"verdict": "persistent", "summary": "TARTÓS: a(z) `echolot` MOST IS hibás — 1/1 próba bukott.",
+               "evidence": [{"probe": "api", "ok": False, "detail": "HTTP 502"}]}
+
+
+def _ujramero(*valaszok):
+    """Kitalált újramérő: sorban adja a leleteket (az utolsót ismétli), és jegyzi a hívásokat és a szüneteket."""
+    hivasok, szunetek = [], []
+
+    async def ujramer(komp):
+        hivasok.append(komp)
+        v = valaszok[min(len(hivasok) - 1, len(valaszok) - 1)]
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    async def alszik(s):
+        szunetek.append(s)
+    return hivasok, szunetek, ujramer, alszik
+
+
+def test_halozati_lelet_csak_a_transport_bukas():
+    assert O.halozati_lelet(ECHOLOT_HALOZATI)
+    assert not O.halozati_lelet(SEARX_BUKOTT)                       # HTTP 403: a szerv válaszolt
+    assert not O.halozati_lelet(ECHOLOT_ZOLD)
+    vegyes = dict(ECHOLOT_HALOZATI, evidence=[*ECHOLOT_HALOZATI["evidence"],
+                                              {"probe": "mcp", "ok": False, "detail": "HTTP 500"}])
+    assert not O.halozati_lelet(vegyes)
+
+
+def test_halozati_botlas_ujramerve_zold_nem_faber_kerelem(get_db):
+    """A #18 esete: 2/2 kézfogás-időtúllépés, 3 perc múlva zöld → se Faber-kérelem, se Telegram, se jelölés."""
+    faber, tg, fk, t = _hivasok()
+    hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_ZOLD)
+    out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer, alszik=alszik))
+    assert out == {"faber": [], "ember": [], "kihagyva": ["echolot"]}
+    assert faber == [] and tg == []
+    assert hivasok == ["echolot"] and szunetek == [O.UJRAMERES_S[0]]   # az első zöld után nem mér tovább
+    assert not O._mar_jelezve(get_db, "echolot_kod", 1001.0)          # a következő kör újra mérhet és szólhat
+
+
+def test_tartos_halozati_hiba_az_ujramerések_utan_fabernek(get_db):
+    """Ha minden újraméréskor is hálózati hiba (a 10-18-i IP-tiltás mintája), a kérelem kimegy, az időtartammal."""
+    faber, tg, fk, t = _hivasok()
+    hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_HALOZATI)
+    out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer, szunetek=(180.0, 600.0), alszik=alszik))
+    assert out["faber"] == ["echolot"] and len(faber) == 1
+    assert szunetek == [180.0, 600.0] and hivasok == ["echolot", "echolot"]
+    assert "Tartós HÁLÓZATI hiba" in faber[0] and "3 és 13 perccel" in faber[0]
+    assert "handshake operation timed out" in faber[0] and "próbát" in faber[0]
+    assert any("átadtam a Fabernek" in x for x in tg)
+    assert O._mar_jelezve(get_db, "echolot_kod", 1001.0)
+
+
+def test_http_hiba_nem_varakozik_ujramerere(get_db):
+    """A szerv rossz válasza (HTTP 403) nem hálózati botlás: azonnal megy, újramérés és szünet nélkül."""
+    faber, tg, fk, t = _hivasok()
+    hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_ZOLD)
+    out = _run(O.kor(_diag(searxng=SEARX_BUKOTT), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer, alszik=alszik))
+    assert out["faber"] == ["searxng"] and hivasok == [] and szunetek == []
+    assert "Tartós HÁLÓZATI" not in faber[0]
+
+
+def test_ujrameres_mas_hibat_mutat_a_friss_lelet_megy(get_db):
+    """Ha a szerv újraméréskor már válaszol, de rosszat (HTTP 502), nem mér tovább, és a friss lelet megy a Fabernek."""
+    faber, tg, fk, t = _hivasok()
+    hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_502)
+    out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer, alszik=alszik))
+    assert out["faber"] == ["echolot"] and hivasok == ["echolot"] and len(szunetek) == 1
+    assert "HTTP 502" in faber[0] and "Tartós HÁLÓZATI" not in faber[0]
+
+
+def test_mar_jelzett_szervet_nem_meri_ujra(get_db):
+    faber, tg, fk, t = _hivasok()
+    _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t, memoria_ir=memoria_ir,
+               most=1000.0))                                        # újramérő nélkül: a régi út, azonnal szól
+    hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_HALOZATI)
+    out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0 + 3600, ujramer=ujramer, alszik=alszik))
+    assert out["kihagyva"] == ["echolot"] and hivasok == [] and szunetek == [] and len(faber) == 1
+
+
+def test_az_ujramero_sajat_hibaja_nem_bizonyitek(get_db):
+    """Ha az újramérés maga hasal el, a régi lelet marad: nem nyeli el a jelzést, és nem is talál ki időtartamot."""
+    faber, tg, fk, t = _hivasok()
+    hivasok, szunetek, ujramer, alszik = _ujramero(RuntimeError("szál-hiba"))
+    out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer, alszik=alszik))
+    assert out["faber"] == ["echolot"] and len(szunetek) == len(O.UJRAMERES_S)
+    assert "Tartós HÁLÓZATI" not in faber[0]
+
+
+def test_valodi_probaszoveg_a_selfdiagon_at(get_db):
+    """A lánc a valódi szövegekkel: a server `_proba_bukott`-ja (a próba bukása) → selfdiag-ítélet → az újramérés a
+    server `_onjavito_ujrameres`-én át (szálban, a selfdiag-regiszterből) → zöld → nincs kérelem."""
+    import server
+    allapot = {"el": False}
+
+    def proba():
+        if allapot["el"]:
+            return selfdiag.ProbeResult("api", True, "HTTP 200")
+        return server._proba_bukott("api", ["ConnectTimeout (a TLS-kézfogás akadt el, a TCP felépült): _ssl.c:1018: "
+                                            "The handshake operation timed out"] * 2)
+
+    komp = "echolot_teszt_18"
+    selfdiag.register_probe(komp, "api", proba)
+    try:
+        elso = selfdiag.diagnose(komp).as_dict()
+        assert elso["verdict"] == "persistent" and O.halozati_lelet(elso)
+        allapot["el"] = True
+        faber, tg, fk, t = _hivasok()
+
+        async def alszik(_s):
+            return None
+        out = _run(O.kor(_diag(**{komp: elso}), get_db=get_db, faber_kerelem=fk, telegram=t, memoria_ir=memoria_ir,
+                         most=1000.0, ujramer=server._onjavito_ujrameres, alszik=alszik))
+        assert out["kihagyva"] == [komp] and faber == [] and tg == []
+    finally:
+        selfdiag._PROBES.pop(komp, None)
+        selfdiag._KNOWN_COMPONENTS.discard(komp)
+
+
+def test_a_cron_hatterben_inditja_az_ujramero_kort():
+    """A kör háttérfeladat (a percekig tartó újramérés nem tarthatja fel a percre pontos cront), újramérővel."""
+    forras = open("server.py", encoding="utf-8").read()
+    assert "create_task(_onjavito_kor())" in forras and "_ONJAVITO_FUTO.add(" in forras
+    assert "ujramer=_onjavito_ujrameres" in forras

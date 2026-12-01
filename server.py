@@ -14066,6 +14066,25 @@ def _faber_kerelem_onjavitasbol(kivansag: str, repo: str = "bridge", *, forras: 
         conn.close()
 
 
+_ONJAVITO_FUTO: set = set()
+
+
+async def _onjavito_ujrameres(komp: str) -> dict:
+    """Egy szerv friss lelete az önjavító kör újraméréséhez (a próbák szinkron hálózatot hívnak: szálban)."""
+    return (await asyncio.to_thread(selfdiag.diagnose, komp)).as_dict()
+
+
+async def _onjavito_kor() -> None:
+    """Az önjavító kör háttérfeladatként (a cron-szálból): mérés, a csak hálózati lelet újramérése, jelzés."""
+    try:
+        _diag = await asyncio.to_thread(selfdiag.diagnose_all)
+        await onjavitas.kor(_diag, get_db=get_db, memoria_ir=memoria_ir,
+                            faber_kerelem=_faber_kerelem_onjavitasbol, telegram=_telegram_push,
+                            ujramer=_onjavito_ujrameres)
+    except Exception as e:  # noqa: BLE001 — az önjavítás hibája ne állítsa meg a cront
+        logger.error("Önjavító kör hiba: %s", e)
+
+
 async def _nachtschicht_ejszaka():
     """A NACHTSCHICHT egy éjszakája (nachtschicht.py) a Bridge saját adataival; a jelentés a Telegramra megy, és a
     Feldwebel-előzménybe CSAK-CLAUDE jellel (a tudásbázis-tartalom SiliconFlow-modellhez nem kerül)."""
@@ -14765,15 +14784,14 @@ async def _cron_loop():
             now_dt = datetime.now(timezone.utc)           # UTC for DB timestamps
             now_local = datetime.now(BP_TZ)               # Budapest for cron matching
 
-            # ÖNJAVÍTÁS (2026-11-22): az önvizsgálat leleteiből Faber-kérelem / egy Telegram-mondat (onjavitas.py)
+            # ÖNJAVÍTÁS (2026-11-22): az önvizsgálat leleteiből Faber-kérelem / egy Telegram-mondat (onjavitas.py).
+            # 12-01 (Faber #18): háttérfeladat — a csak hálózati leletet percek múlva újraméri, és ez a várakozás nem
+            # tarthatja fel a percre pontos cront (a receptek pontos percre indulnak)
             if time.time() - _onjavitas_utolso > onjavitas.PERIODUS_S:
                 _onjavitas_utolso = time.time()
-                try:
-                    _diag = await asyncio.to_thread(selfdiag.diagnose_all)
-                    await onjavitas.kor(_diag, get_db=get_db, memoria_ir=memoria_ir,
-                                        faber_kerelem=_faber_kerelem_onjavitasbol, telegram=_telegram_push)
-                except Exception as e:  # noqa: BLE001 — az önjavítás hibája ne állítsa meg a cront
-                    logger.error("Önjavító kör hiba: %s", e)
+                _onjavito_feladat = asyncio.get_running_loop().create_task(_onjavito_kor())
+                _ONJAVITO_FUTO.add(_onjavito_feladat)
+                _onjavito_feladat.add_done_callback(_ONJAVITO_FUTO.discard)
 
             # NACHTSCHICHT (2026-11-22): 05:50-kor (Budapest) naponta egyszer, háttérfeladatként (nachtschicht.py)
             nachtschicht.cron_lepes(now_local, get_db=get_db, memoria_ir=memoria_ir, futtat=_nachtschicht_ejszaka)
