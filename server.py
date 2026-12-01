@@ -8586,6 +8586,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
     `csak_sf`: ezen a hívásan CSAK a SiliconFlow válaszolhat — kiesésnél (vagy kulcs nélkül) hibát ad, és a hívó dönt
     (a vita ügynökei helyett EGY kimondott helyettesítő szól, nem nyolc egyforma Claude).
     """
+    nyom.kontextus(payload)     # 12-01: a bemenet bontása a kör nyomába (rendszer / eszközök / előzmény / eredmény)
     import asyncio as _a, httpx
     notes: list[str] = []
     _koztes: list = []      # a csonkolás miatt újrapróbált (kifizetett) köztes válaszok — a nyomnak (`_sf_koztes_nyom`)

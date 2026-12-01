@@ -359,6 +359,62 @@ def hivas(**kw) -> None:
             logger.warning("nyom.hivas: %s", e)
 
 
+# ── KONTEXTUS-KÖLTSÉG BONTÁSA (12-01, az OpenClaw `system-prompt-report.ts` tanulsága) ────────────────────────────
+# A nyomban eddig csak az összes bemeneti token volt: hogy MI drága (a rendszerszöveg, az eszköz-sémák, az előzmény vagy
+# egy nagy eszközeredmény), azt csak egy teszt becsülte (tests/test_karcsu.py), élesben semmi. Most a kör minden
+# modellhívásának bemenete részenként (karakterben) a nyom `jelek.kontextus` mezőjébe kerül — a kör LEGNAGYOBB hívásáé,
+# mert az a kontextus-plafon és a költség csúcsa. A halasztott eszköz (`defer_loading`) sémáját az API nem rendereli:
+# az csak darabszámként szerepel.
+
+def _szoveg_hossz(content) -> int:
+    if content is None:
+        return 0
+    if isinstance(content, str):
+        return len(content)
+    if isinstance(content, list):
+        return sum(len(str(p.get("text") or "")) if isinstance(p, dict) else len(str(p)) for p in content)
+    return len(str(content))
+
+
+def kontextus_bontas(payload: dict) -> dict:
+    """Egy kérés bemenete részenként, karakterben (`becsult_token` ≈ karakter / 3.5, a magyar szövegre mérve durva)."""
+    import json as _json
+    rendszer = _szoveg_hossz(payload.get("system"))
+    elozmeny = eredmeny = 0
+    for m in payload.get("messages") or []:
+        n = _szoveg_hossz(m.get("content"))
+        szerep = m.get("role")
+        if szerep == "system":
+            rendszer += n
+        elif szerep == "tool":
+            eredmeny += n
+        else:
+            elozmeny += n + sum(len(str((tc.get("function") or {}).get("arguments") or ""))
+                                for tc in m.get("tool_calls") or [])
+    betoltott = [t for t in payload.get("tools") or []
+                 if not (t.get("defer_loading") or (t.get("function") or {}).get("defer_loading"))]
+    eszkozok = len(_json.dumps(betoltott, ensure_ascii=False, default=str)) if betoltott else 0
+    osszes = rendszer + eszkozok + elozmeny + eredmeny
+    return {"rendszer": rendszer, "eszkozok": eszkozok, "eszkoz_db": len(betoltott),
+            "halasztott_db": len(payload.get("tools") or []) - len(betoltott), "elozmeny": elozmeny,
+            "eszkoz_eredmeny": eredmeny, "osszes": osszes, "becsult_token": int(osszes / 3.5)}
+
+
+def kontextus(payload: dict) -> None:
+    """A kérés bontása az aktív kör nyomába (a kör legnagyobb hívásáé marad). Kör nélkül semmit nem tesz; sosem dob."""
+    gy = _AKTIV.get()
+    if gy is None or not isinstance(payload, dict):
+        return
+    try:
+        b = kontextus_bontas(payload)
+        j = gy.nyom.jelek
+        j["kontextus_hivas"] = int(j.get("kontextus_hivas") or 0) + 1
+        if b["osszes"] >= int((j.get("kontextus") or {}).get("osszes") or -1):
+            j["kontextus"] = b
+    except Exception as e:  # noqa: BLE001
+        logger.warning("nyom.kontextus: %s", e)
+
+
 def eszkoz(nev: str, ok: bool = True) -> None:
     gy = _AKTIV.get()
     if gy is not None:

@@ -1448,6 +1448,15 @@ def _tanulo_szint(payload: dict, purpose: str, szint: str, indok: str, notes: li
     return szint, indok
 
 
+def _nyom_kontextus(payload: dict) -> None:
+    """A kérés bemenetének bontása a kör nyomába (`nyom.kontextus`). SOHA nem dob."""
+    try:
+        import nyom
+        nyom.kontextus(payload)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, batch: BatchMenet | None = None
                ) -> tuple[dict | None, dict | None, list[str]]:
     """Anthropic chat OpenAI-szerű payloadra. `(data, error, notes)`, mint a `sf_chat`.
@@ -1464,6 +1473,7 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
     statisztikájában. A válasz alakja ugyanaz; a `koltes_usd` a valóban fizetett (batch-ben fél) ár.
     """
     notes: list[str] = []
+    _nyom_kontextus(payload)    # 12-01: a bemenet bontása (rendszer / eszközök / előzmény / eredmény) a kör nyomába
     if not elerheto():
         return None, {"code": "nincs_kulcs", "message": "nincs ANTHROPIC_API_KEY", "provider": "anthropic"}, notes
     if keret_kimerult():
