@@ -79,6 +79,8 @@ import erintettseg as _erintettseg
 # („heti elszámolás”, „Δlog”) egy hívásból; halasztva, a `memoria` kategóriában, és a rejtett `forraskod` kategóriában,
 # amit a kód tölt elő (`eszkoz_ut.forraskod_szandek`)
 import forraskod as _forraskod
+# FORRÁS-CÍMKE (12-01, Faber #16): a Bridge proaktív üzenetének küldője az előzményben, és a kimenő napló a `forraskod`-ban
+import forras_cimke as _forras_cimke
 # VISSZADOBÁS-ŐR (2026-11-30): a kész válasz nem dobhatja vissza a feladatot a Kommandantnak (egy javító újrafutás)
 from feldwebel import visszadobas as _visszadobas
 # 11-30: a COORDINATOR (az ügygazda): az átadó ágak (faber, ai_task, ugynok, feladat, HOPSZ) ügyet nyitnak, az ígért
@@ -932,6 +934,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             else:
                 tartalom, lepesek = futar_kliens.REJTETT_ELOZMENY, ""
         messages.append({"role": msg["role"], "content": tartalom})
+        if msg["role"] == "assistant":
+            # FORRÁS-CÍMKE (12-01, Faber #16): a Bridge magától küldött üzenete (jelentés, jelzés) mögé rendszer-jegyzet:
+            # nem a Feldwebel írta, és ki a küldője — a „ki küldte? / mi ez?” kérdésre egy szóból felel
+            forras = _forras_cimke.jegyzet(msg.get("agent_id"))
+            if forras:
+                messages.append({"role": "system", "content": forras})
         if lepesek:
             # VÉGREHAJTOTT LÉPÉSEK (11-30): az előző kör sikeres író / kifelé ható eszközhívásai — külön rendszer-
             # jegyzetként (a kapu a következő user-fordulóba fűzi), hogy a modell ne tagadhassa le, és ne utánozza
@@ -2098,7 +2106,12 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"error": str(e)})
 
     if name == _forraskod.ESZKOZ:
-        return await _forraskod.eszkoz(args)
+        # 12-01 (Faber #16): a Bridge kimenő (magától küldött) üzeneteinek naplója is — a csak-Claude sor szövege csak
+        # Claude-modellnek. Cset-szűrő nélkül: a Bridge a Kommandantnak küld, a Leutnant és a Coordinator saját
+        # csetjéből is ezt kell látni.
+        import functools as _ft
+        return await _forraskod.eszkoz(args, naplo=_ft.partial(
+            _forras_cimke.naplo_keres, ctx.get_db, claude=futar_kliens.claude_modell(modell)))
 
     if name == "update_task":
         import feladatlista

@@ -98,7 +98,8 @@ def proaktiv_hozzaad(chat_id: str, szoveg: str, felado: str = "bridge", *, csak_
                               "ORDER BY timestamp DESC, id DESC LIMIT 3", (str(chat_id),)).fetchall():
             if _friss(r["timestamp"], most) and ugyanaz(r["content"], tiszta):
                 return False
-        jel = PROAKTIV_ELOTAG + (re.sub(r"[^a-z0-9_-]", "", str(felado or "bridge").lower()) or "bridge")
+        # 12-01 (Faber #16): a hívási láncból kitalált küldő `modul.fuggveny` alakú (forras_cimke.kitalal) — a pont marad
+        jel = PROAKTIV_ELOTAG + (re.sub(r"[^a-z0-9_.-]", "", str(felado or "bridge").lower())[:80] or "bridge")
         conn.execute("INSERT INTO telegram_history (chat_id, role, agent_id, content, timestamp) VALUES (?, ?, ?, ?, ?)",
                      (str(chat_id), "assistant", jel + (futar_kliens.CLAUDE_CSAK_JEL if csak_claude else ""), tiszta,
                       most.isoformat()))
@@ -193,15 +194,24 @@ def clear_history(chat_id: str):
     logger.info("History cleared for chat %s", chat_id)
 
 
-def trim_history(chat_id: str, max_entries: int = 30):
-    """Delete oldest entries beyond max_entries for a chat."""
+def trim_history(chat_id: str, max_entries: int = 30, *, bridge_megtart: int | None = None):
+    """Delete oldest entries beyond max_entries for a chat.
+
+    12-01 (Faber #16): a Bridge SAJÁT soraiból (proaktív üzenet, Nachtschicht, tanuló, feladat, reggeli nyitó) a
+    legutóbbi `bridge_megtart` (alap: `forras_cimke.MEGTART`) is megmarad — ez a kimenő üzenetek naplója, a `forraskod`
+    keresi (`forras_cimke.naplo_keres`). A Feldwebel ablaka (`get_history`, a legutóbbi sorok) ettől nem nő."""
+    import forras_cimke
     from feldwebel import get_ctx
+    megtart = forras_cimke.MEGTART if bridge_megtart is None else max(0, int(bridge_megtart))
+    feltetel, param = forras_cimke.sql_feltetel()
     conn = get_ctx().get_db()
     conn.execute(
         "DELETE FROM telegram_history WHERE chat_id = ? AND id NOT IN "
         "(SELECT id FROM telegram_history WHERE chat_id = ? "
+        "ORDER BY timestamp DESC LIMIT ?) AND id NOT IN "
+        f"(SELECT id FROM telegram_history WHERE chat_id = ? AND role = 'assistant' AND {feltetel} "
         "ORDER BY timestamp DESC LIMIT ?)",
-        (str(chat_id), str(chat_id), max_entries)
+        (str(chat_id), str(chat_id), max_entries, str(chat_id), *param, megtart)
     )
     conn.commit()
     conn.close()
