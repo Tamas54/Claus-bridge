@@ -26,6 +26,7 @@ from feldwebel import jovahagyas as _jovahagyas
 # BIZALMI KAPU (2026-11-29, bizalom.py): minden nem-olvasó eszköz a kapun át (`_execute_tool`); árnyékban ítél és
 # naplóz, de nem állít meg semmit. A kívülről jött eszköz-eredmény egységes adatblokkban megy a modellhez.
 import bizalom as _bizalom
+import emlekezet as _emlekezet
 # ÜGYINTÉZŐ BÖNGÉSZŐ (2026-11-29, Opus-prompt 03): `bongeszo` + `belepes`; a lépés osztályát a kód adja a kapu előtt
 import ugyintezes as _ugyintezes
 # ELJÁRÁSOK (2026-11-29, Opus-prompt 04): az `eljaras` eszköz (útmutatók + megtanult eljárások), a kör eljárás-állapota,
@@ -940,6 +941,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # PILLANATKÉP (2026-11-23): a változó rész a cache-töréspont MÖGÖTT — egy rendszer-üzenet közvetlenül a Kommandant
     # mostani üzenete ELŐTT (a kapu a user-fordulóba fűzi). A mag és az eszközlista így üzenetről üzenetre bájtra ugyanaz.
     pk = _pillanatkep(ctx, text)
+    # BESZÉLGETÉS-EMLÉKEZET (12-01, emlekezet.py): az ablakból (utolsó 8 üzenet) már kiesett előzmény összefoglalója —
+    # a pillanatkép mellé, a cache-töréspont mögött; tudásbázis-tartalmú összefoglaló csak Claude-körbe
+    if hatter is None:
+        _eb = _emlekezet.blokk(chat_id, claude_kor=claude_kor)
+        if _eb:
+            pk = _eb + (f"\n\n{pk}" if pk else "")
     if pk:
         hely = len(messages) - 1 if len(messages) > 1 and messages[-1]["role"] == "user" else len(messages)
         if hely == 1:
@@ -1370,6 +1377,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     add_message(chat_id, "assistant", final_content + _lepesek_blokk(kor_lepesek),
                 agent_id + (_strat.STRATEGIAI_JEL if strat.aktiv else "")
                 + (futar_kliens.CLAUDE_CSAK_JEL if tudasbazis_kor else ""))
+    # 12-01: ami most kiesett az ablakból, annak a lényege a folyó összefoglalóba (háttérben, a válasz nem vár rá)
+    _emlekezet.frissit_hatterben(chat_id, lambda: get_history(chat_id, limit=200))
 
     # Push to Telegram
     safe_content = html_escape(final_content[:3800])
