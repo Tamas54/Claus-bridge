@@ -146,6 +146,7 @@ FAJLOK = {
     "app.js": "text/javascript; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
     "diktalas.js": "text/javascript; charset=utf-8",
+    "utazas.js": "text/javascript; charset=utf-8",        # 12-01: az Utazás nézet
     "belepes.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
@@ -824,6 +825,33 @@ def _kor_kifele(kor: dict) -> dict:
             "valaszok": valaszok, "eszkozok": eszk, "modell": k.nyom.get("modell"),
             "szolgaltato": k.nyom.get("szolgaltato"), "faber": k.nyom.get("faber"), "indult": kor["indult_iso"],
             "jelezheto": kor["allapot"] == "kesz" and kor["ugynok"] in JELEZHETO_UGYNOKOK}
+
+
+# ══ UTAZÁS (12-01) ════════════════════════════════════════════════════════
+# A Kommandant: „kéne egy jó kis ui is neki” — az `utazas` eszköz (utazas.py) a kabinból: repülő (Google Flights +
+# Ryanair), szállás (Booking), csomag (irodák), földrajzi arbitrázs (Trivago piaconként). Csak olvas: árat kér le
+# nyilvános oldalakról, semmit nem foglal, nem küld. Egy kérés 15–90 mp (böngésző-render).
+UTAZAS_MUVELETEK = frozenset({"repulo", "szallas", "csomag", "arbitrazs"})
+UTAZAS_MEZOK = frozenset({"muvelet", "tipus", "honnan", "hova", "oda", "vissza", "checkin", "checkout", "felnott", "url",
+                          "nev", "ellatas", "ejszaka", "indulas", "piacok"})
+
+
+@_vedett
+async def api_utazas(request: Request):
+    """POST /api/ui/utazas {muvelet, …} → az `utazas` eszköz JSON-válasza (hibánál {error})."""
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "rossz kérés"}, status_code=400)
+    if not isinstance(body, dict) or body.get("muvelet") not in UTAZAS_MUVELETEK:
+        return JSONResponse({"error": "ismeretlen művelet"}, status_code=400)
+    args = {k: (v if isinstance(v, (int, float)) else str(v)[:500]) for k, v in body.items()
+            if k in UTAZAS_MEZOK and v not in (None, "")}
+    import utazas
+    try:
+        return JSONResponse(json.loads(await utazas.vegrehajt(args)))
+    except ValueError:
+        return JSONResponse({"error": "az eszköz nem JSON-t adott"}, status_code=502)
 
 
 @_vedett
@@ -2490,6 +2518,7 @@ API_UTAK = [
     ("/api/ui/ugynok/muvelet", ["POST"], api_ugynok_muvelet),
     ("/api/ui/ugynok/modosit", ["POST"], api_ugynok_modosit),
     ("/api/ui/ugynok/utasitas", ["POST"], api_ugynok_utasitas),
+    ("/api/ui/utazas", ["POST"], api_utazas),
 ]
 
 

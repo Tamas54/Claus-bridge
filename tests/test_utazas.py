@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import utazas as U
+from tests.test_ui_kabin import db  # noqa: F401 — pytest-fixture
 
 ADAT = Path(__file__).parent / "adat" / "utazas"
 
@@ -87,15 +88,20 @@ def test_repulo_tobb_repterrel_es_ryanairrel(monkeypatch):
         return next(v for k, v in lapok.items() if f"from%20{k}" in url), ""
 
     async def ryan(honnan, hova, oda, vissza=""):
-        return {"legitarsasag": "Ryanair (saját árkereső)", "ar_fo_huf": 99_000} if honnan == "VIE" else None
+        return ({"legitarsasag": "Ryanair (saját árkereső)", "ar_fo_huf": 99_000, "oda": {"indul": "06:00"},
+                 "vissza": {"indul": "21:00"}, "forras": "https://www.ryanair.com/x"} if honnan == "VIE" else None)
     monkeypatch.setattr(U, "_render", render)
     monkeypatch.setattr(U, "ryanair", ryan)
     v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "repulo", "honnan": "BUD,VIE", "hova": "HRG",
                                             "oda": "2027-04-20", "vissza": "2027-04-27", "felnott": 2})))
-    assert v["legolcsobb"]["legitarsasag"] == "Wizz Air" and v["legolcsobb"]["ar_osszes_huf"] == 279_360
+    assert v["legolcsobb"]["legitarsasag"] == "Ryanair (saját árkereső)" and v["legolcsobb"]["honnan"] == "VIE"
+    assert v["repterenkent"][0]["jaratok"][0]["legitarsasag"] == "Wizz Air"
+    assert v["repterenkent"][0]["jaratok"][0]["ar_osszes_huf"] == 279_360
     bud, vie = v["repterenkent"]
     assert bud["honnan"] == "BUD" and bud["talalat"] == 3 and "hiba" not in bud
-    assert vie["talalat"] == 0 and "nem volt értelmezhető járat" in vie["hiba"]
+    # 12-01: a Ryanair saját ára a járatok közé kerül (a VIE-lapon a Google nem adott járatot, a Ryanair igen)
+    assert vie["talalat"] == 1 and vie["jaratok"][0]["legitarsasag"] == "Ryanair (saját árkereső)"
+    assert vie["jaratok"][0]["ar_osszes_huf"] == 198_000 and "hiba" not in vie
 
 
 def test_hibas_parameter_kimondva_nem_dob():
@@ -181,3 +187,39 @@ def test_utazasi_uzenet_eloltolti_a_kategoriat(uzenet):
     from feldwebel import eszkoz_ut
     norm = "".join(c for c in unicodedata.normalize("NFKD", uzenet.lower()) if not unicodedata.combining(c))
     assert re.search(eszkoz_ut.KATEGORIAK["web_melyebb"]["minta"], norm)
+
+
+# ══ 4. A KABIN UTAZÁS-NÉZETE ═════════════════════════════════════════════
+# A Kommandant (12-01): „kéne egy jó kis ui is neki”.
+
+def test_kabin_utazas_vegpont_validal_es_az_eszkozt_hivja(db, monkeypatch):
+    import ui_kabin as ui
+    from tests.test_ui_kabin import _app, _keres
+    kapott = []
+
+    async def vegrehajt(args):
+        kapott.append(args)
+        return json.dumps({"muvelet": args["muvelet"], "legolcsobb": {"ar_fo_huf": 139_680}})
+    monkeypatch.setattr(U, "vegrehajt", vegrehajt)
+    app, _ = _app(db)
+    r = asyncio.run(_keres(app, "POST", "/api/ui/utazas", json={
+        "muvelet": "repulo", "honnan": "BUD,VIE", "hova": "HRG", "oda": "2027-04-20", "vissza": "", "felnott": 2,
+        "csempeszett": "x"}))
+    assert r.status_code == 200 and r.json()["legolcsobb"]["ar_fo_huf"] == 139_680
+    assert kapott == [{"muvelet": "repulo", "honnan": "BUD,VIE", "hova": "HRG", "oda": "2027-04-20", "felnott": 2}]
+    assert asyncio.run(_keres(app, "POST", "/api/ui/utazas", json={"muvelet": "foglal"})).status_code == 400
+    assert asyncio.run(_keres(app, "POST", "/api/ui/utazas", json={"muvelet": "repulo"}, suti=False)).status_code == 401
+    assert ui.FAJLOK.get("utazas.js", "").startswith("text/javascript")
+
+
+def test_kabin_bekotes_a_kliensben():
+    js = (Path(__file__).parent.parent / "static" / "app" / "app.js").read_text(encoding="utf-8")
+    modul = (Path(__file__).parent.parent / "static" / "app" / "utazas.js").read_text(encoding="utf-8")
+    assert "import { utazasRajzol } from './utazas.js';" in js
+    assert "'utazas'" in js and "nezetValt({ tipus: 'utazas' })" in js and "utazasRajzol(S.ref.atirat" in js
+    assert "if (v === 'utazas')" in js                                     # a `?nezet=utazas` link
+    assert "export function utazasRajzol" in modul and "/api/ui/utazas" in modul
+    for muvelet in ("'repulo'", "'szallas'", "'arbitrazs'", "'csomag'"):
+        assert muvelet in modul
+    css = (Path(__file__).parent.parent / "static" / "app" / "app.css").read_text(encoding="utf-8")
+    assert ".ut-urlap" in css and ".ut-arb-sor" in css and "@media (max-width: 640px)" in css

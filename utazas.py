@@ -206,17 +206,29 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
 
     async def egy(h):
         url = gflights_url(h, hova, oda, vissza)
-        try:
-            szoveg, _ = await _render(url)
-        except Exception as e:  # noqa: BLE001
-            return {"honnan": h, "forras": url, "hiba": f"{type(e).__name__}: {str(e)[:150]}"}
-        e = jaratok_elemez(szoveg)
-        for j in e["jaratok"]:
+        lap, ryan = await asyncio.gather(_render(url), ryanair(h, hova, oda, vissza), return_exceptions=True)
+        jaratok, hiba, legolcsobb = [], "", None
+        if isinstance(lap, BaseException):
+            hiba = f"{type(lap).__name__}: {str(lap)[:150]}"
+        else:
+            e = jaratok_elemez(lap[0])
+            jaratok, legolcsobb = e["jaratok"], e["legolcsobb_akar_huf"]
+        # 12-01: a Ryanair saját ára is a járatok közé (a Google nem mindig mutatja) — csak ha oda ÉS (ha kell) vissza van
+        if isinstance(ryan, dict) and ryan.get("ar_fo_huf") and (not vissza or ryan.get("vissza")):
+            jaratok.append({"ar_fo_huf": ryan["ar_fo_huf"], "indul": ryan["oda"].get("indul") or "", "erkezik": "",
+                            "honnan": h, "hova": hova, "atszallas": 0, "via": [], "menetido": "",
+                            "legitarsasag": "Ryanair (saját árkereső)", "kezipoggyasz_nincs_benne": True,
+                            "forras": ryan.get("forras")})
+        jaratok.sort(key=lambda j: j["ar_fo_huf"])
+        for j in jaratok:
             j["ar_osszes_huf"] = j["ar_fo_huf"] * felnott
-        return {"honnan": h, "forras": url, "jaratok": e["jaratok"][:MAX_TETEL], "talalat": len(e["jaratok"]),
-                "legolcsobb_akar_huf": e["legolcsobb_akar_huf"],
-                **({} if e["jaratok"] else {"hiba": "a lapon nem volt értelmezhető járat (nincs járat, vagy a "
-                                                    "lap nem töltött be)"})}
+        ki = {"honnan": h, "forras": url, "jaratok": jaratok[:MAX_TETEL], "talalat": len(jaratok),
+              "legolcsobb_akar_huf": legolcsobb}
+        if not jaratok:
+            ki["hiba"] = hiba or "a lapon nem volt értelmezhető járat (nincs járat, vagy a lap nem töltött be)"
+        elif hiba:
+            ki["megjegyzes"] = f"a Google Flights nem töltött be ({hiba}); csak a Ryanair ára"
+        return ki
 
     reszek = await asyncio.gather(*(egy(h) for h in reptek))
     mind = sorted((j for r in reszek for j in r.get("jaratok") or []), key=lambda j: j["ar_fo_huf"])
