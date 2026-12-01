@@ -25,6 +25,7 @@ from feldwebel.history import lepesek_blokk as _lepesek_blokk, lepesek_szetvalas
 from feldwebel import jovahagyas as _jovahagyas
 # BIZALMI KAPU (2026-11-29, bizalom.py): minden nem-olvasó eszköz a kapun át (`_execute_tool`); árnyékban ítél és
 # naplóz, de nem állít meg semmit. A kívülről jött eszköz-eredmény egységes adatblokkban megy a modellhez.
+import bejovo as _bejovo
 import bizalom as _bizalom
 import emlekezet as _emlekezet
 # ÜGYINTÉZŐ BÖNGÉSZŐ (2026-11-29, Opus-prompt 03): `bongeszo` + `belepes`; a lépés osztályát a kód adja a kapu előtt
@@ -1095,6 +1096,15 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # háttérkörben a kész adatblokkal (FACTUAL CONTEXT) érkező feladat sem kényszerít eszközt az első körben
     kotetlen = van_melleklet(text) or _lk.tanacs_keres(text) or (hatter is not None and "FACTUAL CONTEXT" in text)
     for round_num in range(MAX_KOR):
+        # BEJÖVŐ SÁV (12-01, bejovo.py): a Kommandant futás közben írt üzenete a következő eszközhatáron a körbe kerül
+        # (az első kör előtt nincs mit; háttérkör nem vesz ki semmit) — az előzménybe is, hogy a következő kör lássa
+        if round_num and hatter is None:
+            _kozben = _bejovo.kivesz()
+            if _kozben:
+                messages.append({"role": "user", "content": _bejovo.beillesztes(_kozben)})
+                for _t in _kozben:
+                    add_message(chat_id, "user", _t)
+                text = text + "\n\n" + "\n\n".join(_kozben)       # a HOPSZ, a nyom és a stratégiai napló is lássa
         if round_num == MAX_KOR - 1 and _nyom is not None:
             # KÖRPLAFON (nyom): eddig minden kör eszközt hívott, ez az utolsó már eszköz nélkül megy — jel a kör nyomán
             gy = _nyom.aktiv()

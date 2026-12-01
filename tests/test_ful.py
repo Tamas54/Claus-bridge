@@ -584,7 +584,8 @@ def test_a_poll_hurok_a_ful_hangot_a_fulnek_adja():
 
     import server
     forras = inspect.getsource(server)
-    i_ful, i_hang = forras.index("if ful.telegram_ful(msg):"), forras.index("await _hang_fogad(msg, chat_id)")
+    i_ful, i_hang = (forras.index("if ful.telegram_ful(msg):"),
+                     forras.index("functools.partial(_sav_feladat, _hang_fogad, msg, chat_id)"))   # 12-01: a sávban
     assert i_ful < i_hang                                         # a Fül-felirat előbb dönt, mint a diktálás
     assert "ful.cron_lepes(now_local)" in forras and "ful.beallit(get_db=get_db" in forras
 

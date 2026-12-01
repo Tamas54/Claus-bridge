@@ -111,6 +111,7 @@ import automatizmus
 import elokeszites
 # FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
 import feladat_fokonyv
+import bejovo
 import ai_task_or
 # FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszélése → átirat → teendő-javaslat → tudásbázis
 import ful
@@ -12734,6 +12735,24 @@ async def _gomb_kezel(cq: dict) -> str:
     return "relay"
 
 
+async def _sav_szoveg(chat_id: str, szoveg: str):
+    """A bejövő sáv szöveges munkája: a régi út (`_handle_telegram_message`)."""
+    await _handle_telegram_message(szoveg, chat_id)
+
+
+async def _sav_feladat(fogado, msg: dict, chat_id: str):
+    """A bejövő sáv nem szöveges munkája (hang, fül, melléklet), a Kommandant üzenetére adott válaszként."""
+    with _kommandant_uzenete():
+        await fogado(msg, chat_id)
+
+
+def _sav_kulon_ut(szoveg: str) -> bool:
+    """Saját, LLM nélküli úton menő kérés: nem a futó Feldwebel-körbe való (Faber-parancs, melléklet-jel, kifejezett
+    tweet-jóváhagyás, HOG-kérés)."""
+    return bool(faber_relay.parancs_e(szoveg) or melleklet.van_melleklet(szoveg)
+                or twitter_poszt.kifejezett(szoveg) is not None or hog.szandek(szoveg))
+
+
 async def _telegram_poll_loop():
     """Poll Telegram Bot API for incoming messages from Kommandant."""
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -12788,25 +12807,29 @@ async def _telegram_poll_loop():
                     # begépelt üzenetként megy tovább (hang.py). Eddig ezeket a poll-hurok NÉMÁN eldobta.
                     # FÜL (2026-11-30, 12/7): a felvett megbeszélés („fül”, „megbeszélés”, „hívás” felirat; öt percnél
                     # hosszabb hang; hangfájl dokumentumként) → átirat → teendő-javaslat (ful.py). A rövid diktálás marad.
+                    # BEJÖVŐ SÁV (2026-12-01, bejovo.py): a munka beszélgetésenként SORBAN fut, de a hurok nem vár rá —
+                    # a gombnyomás és a közben írt üzenet azonnal beérkezik; a sima szöveg a futó körbe kerül.
                     if ful.telegram_ful(msg):
-                        with _kommandant_uzenete():
-                            await _ful_fogad(msg, chat_id)
+                        await bejovo.feladat(chat_id, functools.partial(_sav_feladat, _ful_fogad, msg, chat_id),
+                                             functools.partial(_sav_szoveg, chat_id))
                         continue
                     if msg.get("voice") or msg.get("audio") or msg.get("video_note"):
-                        with _kommandant_uzenete():
-                            await _hang_fogad(msg, chat_id)
+                        await bejovo.feladat(chat_id, functools.partial(_sav_feladat, _hang_fogad, msg, chat_id),
+                                             functools.partial(_sav_szoveg, chat_id))
                         continue
 
                     # MELLÉKLET (2026-11-22): fénykép, dokumentum, album → Studio + átirat → a Feldwebel (melleklet.py).
                     # A régi út (Kimi-képleírás, a Feldwebel nélkül) nem emlékezett a képre és nem kérdezett vissza;
                     # a dokumentumot (PDF, Word) pedig némán eldobta.
                     if msg.get("photo") or msg.get("document"):
-                        with _kommandant_uzenete():
-                            await _melleklet_fogad(msg, chat_id)
+                        await bejovo.feladat(chat_id, functools.partial(_sav_feladat, _melleklet_fogad, msg, chat_id),
+                                             functools.partial(_sav_szoveg, chat_id))
                         continue
 
                     if text:
-                        await _handle_telegram_message(_valasz_idezettel(msg, text), chat_id)
+                        await bejovo.uzenet(chat_id, _valasz_idezettel(msg, text),
+                                            functools.partial(_sav_szoveg, chat_id), nyugta=_telegram_push,
+                                            cimzett_fv=cimzett.cimzett, kulon_ut=_sav_kulon_ut)
 
         except Exception as e:
             logger.error("Telegram poll error: %s", e)

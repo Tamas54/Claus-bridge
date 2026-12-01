@@ -328,9 +328,11 @@ def test_a_hang_es_a_melleklet_nyugtaja_nem_proaktiv(szerver):
     kesobb.run(lambda: _run(server._telegram_push("🎧 A megbeszélés átirata kész: 3 teendő.")))
     assert _sorok(get_db)[elotte:] == [("assistant", "proaktiv/bridge:claude-csak",
                                         "🎧 A megbeszélés átirata kész: 3 teendő.")]
+    # 12-01 (bejovo.py): a munka a beszélgetés sávjában fut — a nyugta-jelző a sáv-feladatban (`_sav_feladat`) áll be
     src = inspect.getsource(server._telegram_poll_loop)
     for fv in ("_ful_fogad", "_hang_fogad", "_melleklet_fogad"):
-        assert f"with _kommandant_uzenete():\n                            await {fv}(msg, chat_id)" in src, fv
+        assert f"functools.partial(_sav_feladat, {fv}, msg, chat_id)" in src, fv
+    assert "with _kommandant_uzenete():\n        await fogado(msg, chat_id)" in inspect.getsource(server._sav_feladat)
 
 
 def test_a_nyilvanos_kuldo_jel_nelkul_a_szemelyes_jel_mindig_csak_claude(szerver):
