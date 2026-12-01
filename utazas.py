@@ -1183,4 +1183,6 @@ async def vegrehajt(args: dict) -> str:
     except Exception as e:  # noqa: BLE001
         logger.warning("utazas %s: %s", m, e, exc_info=True)
         return json.dumps({"error": f"{type(e).__name__}: {str(e)[:200]}"}, ensure_ascii=False)
+    if isinstance(ki, dict):  # web-Claus #3308 C3: minden árnál látsszon, mikor kérdeztük le
+        ki.setdefault("as_of", datetime.now(timezone.utc).isoformat(timespec="seconds"))
     return json.dumps(ki, ensure_ascii=False, default=str)
