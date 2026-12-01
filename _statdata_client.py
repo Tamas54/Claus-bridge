@@ -455,6 +455,35 @@ DATA_DIRECTIVE = (
 )
 
 
+#: A `get_macro_indicator` válaszából ennyi kell a modellnek (12-01, web-Claus #3137: `ai_query` + `hu_macro` +
+#: `inflation_focus` = 119 ezer tokenes prompt, a no_tools hívás 230 mp után időtúllépés). Egy válasz ~2,5–3 ezer
+#: karakter, nagyobb része AUDITNYOM (fallback_chain, all_attempts, agent_instruction, methodology_note…); a `hu_macro`
+#: ~38 hívás. A szám, egység, időszak, státusz, forrás és a két mérték (CPI / HICP) marad — adat nem vész el.
+MAKRO_MEZOK = ("country", "indicator", "value", "unit", "unit_kind", "period", "status", "source_used", "source_url",
+               "confidence", "measure", "measures_note", "decision_date", "last_change")
+MAKRO_MERTEK_MEZOK = ("value", "period", "status", "measure", "source_used", "unit")
+
+
+def tomor_makro(result: Any) -> Any:
+    """A `get_macro_indicator` JSON-válasza az auditnyom nélkül (str be → str ki); minden más változatlan."""
+    d = result
+    if isinstance(result, str):
+        try:
+            d = _json.loads(result)
+        except (TypeError, ValueError):
+            return result
+    if not isinstance(d, dict) or "value" not in d or "error" in d:
+        return result
+    ki = {k: d[k] for k in MAKRO_MEZOK if d.get(k) is not None}
+    mertekek = d.get("measures")
+    if isinstance(mertekek, dict):
+        ki["measures"] = {n: {k: m[k] for k in MAKRO_MERTEK_MEZOK if isinstance(m, dict) and m.get(k) is not None}
+                          for n, m in mertekek.items()}
+    if d.get("status") == "stale":
+        ki["figyelem"] = "ELAVULT adat — ne idézd frissként"
+    return _json.dumps(ki, ensure_ascii=False)
+
+
 def format_data_block(entries: list[dict], label: str = "") -> str:
     """Return a Markdown data block ready to append to a system_prompt."""
     if not entries:
@@ -474,6 +503,8 @@ def format_data_block(entries: list[dict], label: str = "") -> str:
                 lines.append(f"- `{tool}({args_str})` HIBA: {it['error']}")
                 continue
             result = it.get("result", "")
+            if tool == "get_macro_indicator":
+                result = tomor_makro(result)
             if not isinstance(result, str):
                 result = _json.dumps(result, ensure_ascii=False, default=str)
             # 2000→8000: the prior 2KB limit cut Eurostat HICP at month 6 of

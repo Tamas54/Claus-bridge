@@ -3523,6 +3523,21 @@ async def statdata_flash(query: str = "", source: str = "all", limit: int = 15,
     })
 
 
+#: Az ai_query szintézis-körének záró kérése (12-01): az eszközök lefutottak, most a válasz jön — szövegben.
+AI_QUERY_SZINTEZIS_KERES = ("Az eszközök lefutottak, az eredményük fent van. Most írd meg a végső választ szövegben, "
+                            "az eredmények alapján, forrással. Eszközt ne hívj, és eszközhívást se írj szövegként.")
+_ESZKOZHIVAS_SZOVEG = _re_module.compile(r"^\s*\[Eszközhívás: [^\n]*\]\s*$", _re_module.M)
+
+
+def _eszkozhivas_szoveg_ki(szoveg: str) -> tuple[str, int]:
+    """A kapu szöveges eszközhívás-jelölőjét (`[Eszközhívás: név({…})]`, llm_kapu) utánzó sorok nélkül a szöveg, és a
+    kivett sorok száma. Ezek végre nem hajtott hívások — a válaszban nincs helyük."""
+    if not szoveg or "[Eszközhívás:" not in szoveg:
+        return szoveg or "", 0
+    n = len(_ESZKOZHIVAS_SZOVEG.findall(szoveg))
+    return _ESZKOZHIVAS_SZOVEG.sub("", szoveg).strip(), n
+
+
 @mcp.tool()
 async def ai_query(model: str, prompt: str, system_prompt: str = "", temperature: float = 0.7,
                    max_tokens: int = 20000, caller: str = "",
@@ -3863,11 +3878,18 @@ async def ai_query(model: str, prompt: str, system_prompt: str = "", temperature
             # Re-call without tools to force a synthesis response
             payload2 = {
                 "model": model_id,
-                "messages": messages,
+                "messages": messages + [{"role": "user", "content": AI_QUERY_SZINTEZIS_KERES}],
                 "temperature": temperature,
                 "max_tokens": max_tokens,
                 **agent_extra,
             }
+            # 12-01 (web-Claus #3137): a DeepSeek-hívást az Anthropic-tartalék (Opus) szolgálta ki, és a második kör
+            # eszközlista nélkül ment — a kapu ilyenkor az előző eszközhívásokat „[Eszközhívás: …]” SZÖVEGKÉNT adja
+            # át, a modell pedig ezt a mintát folytatta: válasz helyett újabb, végre nem hajtott hívás-szöveget írt.
+            # Claude-on ezért az eszközlista marad, de hívni nem lehet (`tool_choice: none`, mint a Nachtschicht záró
+            # köre) — így az előzmény valódi tool_use / tool_result blokk marad.
+            if str(_kiszolgalo or "").startswith("claude-") and payload.get("tools"):
+                payload2["tools"], payload2["tool_choice"] = payload["tools"], "none"
             # A MASODIK KOR IS A VEDETT UTON. Ez a hivas allitja elo a VEGSO
             # valaszt a tool-eredmenyekbol — vagyis eppen ez a leghosszabb
             # kimenet, es a legvaloszinubb csonkolas-jelolt. 2026-08-30-ig
@@ -3939,6 +3961,15 @@ async def ai_query(model: str, prompt: str, system_prompt: str = "", temperature
                     usage3 = data3.get("usage", {})
                     if usage3:
                         usage = usage3
+
+        # A végre nem hajtott, szövegként írt eszközhívás nem válasz (12-01, web-Claus #3137): kiszedjük, és kimondjuk
+        content, _hivas_szoveg = _eszkozhivas_szoveg_ki(content)
+        if _hivas_szoveg:
+            _n3 = list(_n3) + [f"a válaszból {_hivas_szoveg} végre nem hajtott, szövegként írt eszközhívás kimaradt"]
+            if not content.strip():
+                return json.dumps({"error": "a modell válasz helyett csak eszközhívás-szöveget írt (a szintézis-kör "
+                                            "nem adott választ)", "model": model_id, "served_by": _kiszolgalo,
+                                   "sf_notes": list(_sf_notes) + list(_n2) + list(_n3)}, ensure_ascii=False)
 
         # Pyramid governance: store result in RAG / shared memory
         if PYRAMID_ENABLED and model in PYRAMID_AGENTS and content:
