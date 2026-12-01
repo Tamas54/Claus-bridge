@@ -276,28 +276,43 @@ def test_hibalap_nelkul_a_render_nem_szur(hamis_server):
     assert srv.hivas == 1 and "Hoppá" in szoveg
 
 
-def test_booking_kereso_nem_foglalhato_szallas(monkeypatch):
-    """12-01: a Trivago az Apartment Andromedára 134 699 Ft-os Booking-árat adott, a Booking kártyája szerint
-    „a megadott időszakban nem foglalható” — ezt a `szallas` kimondja, és nem nyit még egy lapot."""
-    md = _olvas("booking_kereso_nem_foglalhato_1201.md")
+def test_booking_kereso_kartyaja_nem_dont_a_szallodaoldal_igen(monkeypatch):
+    """12-01 este: a Booking névkeresőjének kártyáján „a megadott időszakban nem foglalható” állt a Hotel Moderno és a
+    The Nicolaus mellett is — a szállodaoldaluk ugyanarra a napra árat adott (183 435 és 229 985 Ft). A kereső csak a
+    címet adja; a foglalhatóságot a szállodaoldal dönti el."""
+    kereso = _olvas("booking_kereso_nem_foglalhato_1201.md")
     andromeda = "https://www.booking.com/hotel/it/apartment-andromeda-bari.hu.html"
-    assert U.nem_foglalhato(md, andromeda)
-    assert not U.nem_foglalhato(md, "https://www.booking.com/hotel/it/nincs-ilyen.hu.html")
+    assert U.nem_foglalhato(kereso, andromeda)            # a kártya ezt mondja…
     hivasok = []
 
     async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
         hivasok.append(url)
-        return "", md
+        return "", (kereso if "searchresults" in url else _olvas("booking_nicolaus_0305.md"))
     monkeypatch.setattr(U, "_render", render)
     v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "szallas", "nev": "Apartment Andromeda Bari",
-                                            "checkin": "2027-03-05", "checkout": "2027-03-10", "felnott": 2})))
-    assert v["elerheto"] is False and "nem foglalható" in v["hiba"] and len(hivasok) == 1
+                                            "checkin": "2027-03-05", "checkout": "2027-03-09", "felnott": 2})))
+    assert len(hivasok) == 2 and hivasok[1].startswith(andromeda) and "checkin=2027-03-05" in hivasok[1]
+    assert v.get("elerheto") is not False and v["legolcsobb"]["osszesen_huf"] > 0     # …a szállodaoldal dönt
+
+
+def test_booking_ar_kedvezmeny_nelkul_es_a_reggeli_felar():
+    """The Nicolaus: csak „Ár HUF 229 985” (nincs „Összesen”/„Jelenlegi ár”), és „Rendkívüli reggeli HUF 5 545-ért”
+    felár — nem „reggelivel”. Hotel Moderno: 183 435 Ft „reggelivel az árban” (a Trivago 183 431-et mutatott)."""
+    nic = sorted((t for t in U.szobak_elemez(_olvas("booking_nicolaus_0305.md")) if t["max_fo"] >= 2),
+                 key=lambda t: t["osszesen_huf"])
+    assert (nic[0]["osszesen_huf"], nic[0]["ellatas"]) == (229_985, "reggeli felárért")
+    assert any(t["ellatas"] == "reggeli az árban" for t in nic)
+    mod = sorted((t for t in U.szobak_elemez(_olvas("booking_moderno_0305.md")) if t["max_fo"] >= 2),
+                 key=lambda t: t["osszesen_huf"])
+    assert (mod[0]["osszesen_huf"], mod[0]["ellatas"]) == (183_435, "reggeli az árban")
+    gr = U.szobak_elemez(_olvas("booking_grand_resort_0409.md"))
+    assert gr and all(t["ellatas"] for t in gr) and any(t["ellatas"] == "All-inclusive" for t in gr)
 
 
 def test_az_ugynok_tudja_hogy_a_trivago_arat_ellenorizni_kell():
     import feladat_ugynok
     assert "gyorsítótár" in U.UTAZAS_DEF["function"]["description"]
-    assert "Trivago" in feladat_ugynok.SZABALYOK and "nem foglalható" in feladat_ugynok.SZABALYOK
+    assert "Trivago" in feladat_ugynok.SZABALYOK and "`utazas` szallasok" in feladat_ugynok.SZABALYOK
 
 
 
@@ -341,3 +356,139 @@ def test_rugalmas_az_ugynok_szabalyaban_es_a_kabinban():
     assert "rugalmas" in U.UTAZAS_DEF["function"]["parameters"]["properties"]["muvelet"]["enum"]
     assert "`utazas` rugalmas" in feladat_ugynok.SZABALYOK
     assert "rugalmas" in ui_kabin.UTAZAS_MUVELETEK and {"tol", "ig", "min_ej", "max_ej"} <= ui_kabin.UTAZAS_MEZOK
+
+
+# ══ SZÁLLÁSKERESÉS BOOKING-ELLENŐRZÉSSEL (12-01 este) ══════════════════════
+
+@pytest.mark.parametrize("nev,url,ok", [
+    ("Apartment Andromeda", "https://www.booking.com/hotel/it/apartment-andromeda-bari.hu.html", True),
+    ("Barirooms - Crisanzio Suites", "https://www.booking.com/hotel/it/barirooms-crisanzio-suites.hu.html", True),
+    ("Suite Dante 108", "https://www.booking.com/hotel/it/palazzo-calo.hu.html", False),
+    ("JR Hotels Oriente Bari", "https://www.booking.com/hotel/it/oriente.hu.html", True),
+    ("Hotel Moderno", "https://www.booking.com/hotel/it/residence-moderno.hu.html", True),
+    ("Grand Hotel Leon d'Oro", "https://www.booking.com/hotel/it/hotel-boston-bari.hu.html", False),
+    ("Don Carlos", "https://www.booking.com/hotel/ar/don-edmundo-bariloche-centro.hu.html", False),
+    ("Hi Hotel Bari", "https://www.booking.com/hotel/it/movenpick-hotel-bari.hu.html", False),
+    ("Hi Hotel Bari", "https://www.booking.com/hotel/it/hi-hotel-bari.hu.html", True),
+    ("The Nicolaus Hotel", "https://www.booking.com/hotel/it/nicolaus-bari.hu.html", True)])
+def test_booking_talalat_nev_egyezes(nev, url, ok):
+    assert U.nev_egyezik(nev, url, "Bari") is ok
+
+
+def test_szallasok_trivago_jeloltek_booking_ellenorzessel(monkeypatch):
+    """Bari, márc. 5–10.: a Trivago jelöltjei közül a nem foglalható (Andromeda) kiesik, a csak Airbnb-s
+    „nem ellenőrizhető”, a foglalható a Booking valódi árával megy előre."""
+    sc = json.loads(_olvas("trivago_bari_0305.json"))
+    kapott = {}
+
+    async def trivago(args):
+        kapott.update(args)
+        return sc
+    andromeda = _olvas("booking_kereso_nem_foglalhato_1201.md")
+    hotel = _olvas("booking_grand_resort_0409.md")
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
+        if "searchresults" in url:
+            if "Andromeda" in url:
+                return "", andromeda
+            if "Barirooms+Piccinni" in url:
+                return "", "[x](https://www.booking.com/hotel/it/barirooms-piccinni.hu.html?aid=1)"
+            return "", "[más](https://www.booking.com/hotel/it/valami-mas.hu.html)"
+        return "", hotel
+    monkeypatch.setattr(U, "_trivago", trivago)
+    monkeypatch.setattr(U, "_render", render)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "szallasok", "hely": "Bari", "checkin": "2027-03-05",
+                                            "checkout": "2027-03-10", "felnott": 2, "ellenoriz": 6})))
+    assert kapott["review_rating"] == {"rating85": True} and kapott["query"] == "Bari"
+    assert v["ejszaka"] == 5 and "error" not in v
+    jeloltek = v["foglalhato"] + v["nem_ellenorizheto"] + v["kiesett_nem_foglalhato"]
+    # csak egy foglalható volt az első 6-ban → a következő körrel folytatta, összesen 12-ig
+    assert v["ellenorizve"] == 12 and len(jeloltek) == 12
+    assert all(j["ertekeles"] >= 8.5 and j["ertekelesek_szama"] >= 30 for j in jeloltek)
+    arak = [j["trivago_ar_huf"] for j in sorted(jeloltek, key=lambda j: j["trivago_ar_huf"])]
+    assert arak == sorted(arak) and all(j["kep"].startswith("https://imgcy.trivago.com/") for j in jeloltek)
+    assert [j["nev"] for j in v["foglalhato"]] == ["Barirooms Piccinni"]
+    assert v["foglalhato"][0]["booking_ellenorzes"]["booking_ar_huf"] > 0
+    assert all(j["booking_ellenorzes"]["allapot"] == "nincs_a_bookingon" for j in v["nem_ellenorizheto"])
+    assert "NE ajánld" in v["megjegyzes"]
+
+
+def test_szallasok_ami_a_szallodaoldalon_nem_foglalhato_kiesik(monkeypatch):
+    sc = {"accommodations": [{"accommodation_name": "Apartment Andromeda", "review_rating": "9.7",
+                              "review_count": "738", "distance": "Bari, 0,1 km", "main_image": "https://imgcy.trivago.com/x",
+                              "deals": [{"advertiser": "Booking.com", "price_per_stay": "134 699 Ft",
+                                         "deal_url": "https://www.trivago.hu/x", "price_attributes": []}]}]}
+
+    async def trivago(args):
+        return sc
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
+        if "searchresults" in url:
+            return "", _olvas("booking_kereso_nem_foglalhato_1201.md")
+        return "", "# Apartment Andromeda\nEz a szállás a megadott időszakban nem foglalható az oldalunkon."
+    monkeypatch.setattr(U, "_trivago", trivago)
+    monkeypatch.setattr(U, "_render", render)
+    v = asyncio.run(U.szallasok("Bari", "2027-03-05", "2027-03-10"))
+    assert v["foglalhato"] == [] and v["kiesett_nem_foglalhato"][0]["nev"] == "Apartment Andromeda"
+
+
+def test_szallasok_hibas_parameter():
+    assert "error" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "szallasok", "hely": "Bari"})))
+    assert "error" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "szallasok", "hely": "Bari", "checkin": "2027-03-10",
+                                                          "checkout": "2027-03-05"})))
+
+
+def test_szallasok_addig_ellenoriz_amig_ket_foglalhato_nincs(monkeypatch):
+    """Élő Bari-próba: az 5 legolcsóbb jelölt közül egy sem volt foglalható — a következő körrel folytatja."""
+    sc = json.loads(_olvas("trivago_bari_0305.json"))
+
+    async def trivago(args):
+        return sc
+    hotel = _olvas("booking_grand_resort_0409.md")
+    nezett = []
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
+        if "searchresults" in url:
+            nezett.append(url)
+            if len(nezett) in (7, 9):         # csak a 2. kör két jelöltje foglalható
+                nev = url.split("ss=")[1].split("&")[0].replace("+", " ").lower().replace(" bari", "")
+                return "", f"[x](https://www.booking.com/hotel/it/{nev.replace(' ', '-')}.hu.html)"
+            return "", "[más](https://www.booking.com/hotel/it/valami-mas.hu.html)"
+        return "", hotel
+    monkeypatch.setattr(U, "_trivago", trivago)
+    monkeypatch.setattr(U, "_render", render)
+    v = asyncio.run(U.szallasok("Bari", "2027-03-05", "2027-03-10", ellenoriz=5))
+    assert len(nezett) == 10 and v["ellenorizve"] == 10
+
+
+def test_ryanair_link_datummal_es_letszammal():
+    """A Kommandant képernyőképe (12-01): az ügynök Ryanair-linkje „2–7 éjszaka január”-t mutatott — a dátum nélküli
+    fare-finder cím. Minden Ryanair-link a pontos dátummal és létszámmal megy."""
+    u = U.ryanair_url("BUD", "BRI", "2027-03-05", "2027-03-09", 2)
+    assert u.startswith("https://www.ryanair.com/hu/hu/trip/flights/select?")
+    for d in ("dateOut=2027-03-05", "dateIn=2027-03-09", "adults=2", "originIata=BUD", "destinationIata=BRI",
+              "isReturn=true", "tpStartDate=2027-03-05", "tpEndDate=2027-03-09"):
+        assert d in u
+    assert "isReturn=false" in U.ryanair_url("BUD", "BRI", "2027-03-05") and "fare-finder" not in u
+    import inspect
+    assert "fare-finder" not in inspect.getsource(U)
+
+
+def test_rugalmas_minden_utnak_datumos_foglalasi_linkje_van(monkeypatch):
+    async def honap(honnan, hova, h):
+        return ({"2027-03-05": {"ar_fo_huf": 7397, "indul": "18:25"}} if honnan == "BUD"
+                else {"2027-03-09": {"ar_fo_huf": 10358, "indul": "15:40"}})
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    v = asyncio.run(U.rugalmas("BUD", "BRI", "2027-03-01", "2027-03-31", 3, 6, felnott=2))
+    f = v["legjobb"][0]["foglalas"]
+    assert "dateOut=2027-03-05" in f and "dateIn=2027-03-09" in f and "adults=2" in f
+
+
+def test_booking_kartya_cime_alapjan_a_regi_slugu_szalloda_is_meglesz():
+    """Hi Hotel Bari: a Booking-címe a régi „hilton-garden-inn-bari”, a találati kártya címe „Hi Hotel Bari”."""
+    md = _olvas("booking_kereso_hi_hotel_0305.md")
+    assert U._legjobb_booking_url("Hi Hotel Bari", md, "Bari").endswith("/hilton-garden-inn-bari.hu.html")
+    assert not U.nev_egyezik("Hi Hotel Bari", "https://www.booking.com/hotel/it/hilton-garden-inn-bari.hu.html", "Bari")
+    assert U.nev_egyezik("Hi Hotel Bari", "https://www.booking.com/hotel/it/hilton-garden-inn-bari.hu.html", "Bari",
+                         cim="Hi Hotel Bari")
+    assert U._legjobb_booking_url("Don Carlos", md, "Bari") == ""

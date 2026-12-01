@@ -343,8 +343,8 @@ def trivago_tomor(sc: dict, max_kar: int = TRIVAGO_MAX_KAR) -> str:
                            **({"link": _trivago_link(d["deal_url"])} if i == 0 and d.get("deal_url") else {})}
                           for i, d in enumerate(ajanlatok)]})
     fej = {"forras": "trivago (metakereső)", "talalat": len(sorok),
-           "megjegyzes": "Ár a teljes tartózkodásra. A Trivago ára gyorsítótárból is jöhet: a JAVASOLT szállást az "
-                         "`utazas` szallas-szal (Booking) ellenőrizd. A jelentésben a szállás KÉPPEL menjen: "
+           "megjegyzes": "Ár a teljes tartózkodásra. A Trivago ára gyorsítótárból is jöhet (a Bookingon gyakran már nem foglalható): "
+                         "szállást az `utazas` szallasok-kal ajánlj (Booking-ellenőrzéssel). A jelentésben a szállás KÉPPEL menjen: "
                          "[![név · értékelés (db) · ár](kep)](link) — a kabin és a Telegram ebből mutatja."}
     ki = {**fej, "szallasok": sorok}
     szoveg = json.dumps(ki, ensure_ascii=False)

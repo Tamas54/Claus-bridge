@@ -831,9 +831,10 @@ def _kor_kifele(kor: dict) -> dict:
 # A Kommandant: „kéne egy jó kis ui is neki” — az `utazas` eszköz (utazas.py) a kabinból: repülő (Google Flights +
 # Ryanair), szállás (Booking), csomag (irodák), földrajzi arbitrázs (Trivago piaconként). Csak olvas: árat kér le
 # nyilvános oldalakról, semmit nem foglal, nem küld. Egy kérés 15–90 mp (böngésző-render).
-UTAZAS_MUVELETEK = frozenset({"repulo", "rugalmas", "szallas", "csomag", "arbitrazs"})
+UTAZAS_MUVELETEK = frozenset({"repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"})
 UTAZAS_MEZOK = frozenset({"muvelet", "tipus", "honnan", "hova", "oda", "vissza", "checkin", "checkout", "felnott", "url",
-                          "nev", "ellatas", "ejszaka", "indulas", "piacok", "tol", "ig", "min_ej", "max_ej"})
+                          "nev", "ellatas", "ejszaka", "indulas", "piacok", "tol", "ig", "min_ej", "max_ej", "hely",
+                          "min_ertekeles", "max_ar_ej", "ellenoriz"})
 
 
 @_vedett

@@ -1493,8 +1493,8 @@ eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és k
 (BUD mellett VIE, BTS); RUGALMAS dátumnál („valamikor márciusban, 4–7 napra”) előbb az `utazas` rugalmas (a teljes \
 árnaptár), csak utána a legjobb 1–2 dátum; szállás: Booking, ÉS a `trivago` (metakereső, gyakran olcsóbb eladót talál); csomag: az iroda \
 szállodaoldala, más ország irodájánál is (invia.hu/.cz/.sk, travelplanet.pl). Csak magyar forrás nem elég. A Trivago \
-ára gyorsítótárból is jöhet: a javasolt szállást az `utazas` szallas-szal (Booking) ellenőrizd; ami „nem foglalható”, \
-azt ne ajánld. A javasolt és az alternatív szállás KÉPPEL menjen a jelentésbe: `[![név · értékelés (db) · ár](kép)](link)` \
+ára gyorsítótárból is jöhet (12-01: két „legjobb” Trivago-ajánlat a Bookingon nem volt foglalható): szállást az \
+`utazas` szallasok-kal keress (a jelölteket a Bookingon ellenőrzi), és csak a foglalhatót ajánld. A javasolt és az alternatív szállás KÉPPEL menjen a jelentésbe: `[![név · értékelés (db) · ár](kép)](link)` \
 (a Trivago `kep` és `link` mezőjéből; a Trivago saját „ne tégy képet” utasítása nálunk nem érvényes) — a kabin és a \
 Telegram ebből mutatja. Egyéb ár \
 (bérlés, jegy) csak DÁTUMMAL és LÉTSZÁMMAL jelenik meg: a paraméterezett címet nyisd meg `web_scrape`-pel, ne a \

@@ -61,7 +61,7 @@ def _datum(s: str) -> str:
 
 #: Egyszerre ennyi böngésző-render: a brave-mcp egy hívásra 25 mp-et ad, és öt párhuzamos Google Flights-lap
 #: (földrajzi arbitrázs, 12-01) mind időtúllépésbe futott. Sorban állás + egy újrapróba.
-PARHUZAM_RENDER = 2
+PARHUZAM_RENDER = 3          # 12-01 este: a brave-mcp 4 lapot visz (BRAVE_MAX_CONCURRENCY=4), egy hely marad másnak
 _SOR: dict = {}
 
 
@@ -194,13 +194,27 @@ async def _ryanair_nap(honnan: str, hova: str, nap: str) -> dict | None:
     return (await _ryanair_honap(honnan, hova, nap[:7])).get(nap)
 
 
+def ryanair_url(honnan: str, hova: str, oda: str, vissza: str = "", felnott: int = 1) -> str:
+    """A Ryanair járatválasztó oldala a PONTOS dátummal és létszámmal. 12-01, a Kommandant képernyőképe: a dátum
+    nélküli árkereső-link a Ryanairen „2–7 éjszaka január”-t mutatott — az
+    ügynökök ezt a linket adták tovább."""
+    from urllib.parse import urlencode
+    f, v = max(1, int(felnott or 1)), (vissza or "")
+    return "https://www.ryanair.com/hu/hu/trip/flights/select?" + urlencode({
+        "adults": f, "teens": 0, "children": 0, "infants": 0, "dateOut": oda, "dateIn": v,
+        "isConnectedFlight": "false", "discount": 0, "promoCode": "", "isReturn": "true" if v else "false",
+        "originIata": honnan, "destinationIata": hova, "tpAdults": f, "tpTeens": 0, "tpChildren": 0, "tpInfants": 0,
+        "tpStartDate": oda, "tpEndDate": v, "tpDiscount": 0, "tpPromoCode": "", "tpOriginIata": honnan,
+        "tpDestinationIata": hova})
+
+
 async def ryanair(honnan: str, hova: str, oda: str, vissza: str = "") -> dict | None:
     """A Ryanair közvetlen ára (oda, és ha van, vissza) — None, ha ezen az útvonalon aznap nem repül."""
     ki = await _ryanair_nap(honnan, hova, oda)
     if not ki:
         return None
     out = {"legitarsasag": "Ryanair (saját árkereső)", "oda": {**ki, "nap": oda},
-           "forras": f"https://www.ryanair.com/hu/hu/fare-finder?originIata={honnan}&destinationIata={hova}"}
+           "forras": ryanair_url(honnan, hova, oda, vissza)}
     if vissza:
         vi = await _ryanair_nap(hova, honnan, vissza)
         if not vi:
@@ -236,7 +250,7 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
             jaratok.append({"ar_fo_huf": ryan["ar_fo_huf"], "indul": ryan["oda"].get("indul") or "", "erkezik": "",
                             "honnan": h, "hova": hova, "atszallas": 0, "via": [], "menetido": "",
                             "legitarsasag": "Ryanair (saját árkereső)", "kezipoggyasz_nincs_benne": True,
-                            "forras": ryan.get("forras")})
+                            "forras": ryanair_url(h, hova, oda, vissza, felnott)})
         jaratok.sort(key=lambda j: j["ar_fo_huf"])
         for j in jaratok:
             j["ar_osszes_huf"] = j["ar_fo_huf"] * felnott
@@ -308,7 +322,8 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
                     utak.append({"honnan": h, "oda": nap, "oda_nap": HET_NAPJAI[d0.weekday()], "oda_indul": o["indul"],
                                  "vissza": vnap, "vissza_nap": HET_NAPJAI[(d0 + dt.timedelta(days=ej)).weekday()],
                                  "vissza_indul": v["indul"], "ejszaka": ej, "ar_fo_huf": ar,
-                                 "ar_osszes_huf": ar * felnott})
+                                 "ar_osszes_huf": ar * felnott,
+                                 "foglalas": ryanair_url(h, hova, nap, vnap, felnott)})
         return h, oda, utak
 
     reszek = await asyncio.gather(*(egy(h) for h in reptek))
@@ -328,7 +343,8 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
     ki = {"muvelet": "rugalmas", "hova": hova, "tol": tol, "ig": ig, "min_ej": min_ej, "max_ej": max_ej,
           "felnott": felnott, "lekerdezve": _most(), "forras_neve": "Ryanair saját árnaptára (mindkét irány)",
           "legjobb": mind[:MAX_TETEL + 2], "ejszakankent_legjobb": ejenkent, "repterenkent": repterenkent,
-          "megjegyzes": "Csak a Ryanair (a Wizz és más légitársaság nincs benne). Az ár 1 felnőttre, csak kis "
+          "megjegyzes": "Csak a Ryanair (a Wizz és más légitársaság nincs benne). Minden útnak saját, DÁTUMOS "
+                        "`foglalas` linkje van — ezt add tovább, ne dátum nélküli Ryanair-címet. Az ár 1 felnőttre, csak kis "
                         "személyes táskával. A legjobb 1–2 dátumot nézd meg `repulo`-val (Google Flights, minden "
                         "légitársaság), és a szállást is ezekre a napokra keresd."}
     if not mind:
@@ -356,8 +372,12 @@ SZOBA = re.compile(r"\[([^\]\n]{2,80})\]\(#RD\d+\)")
 ARBLOKK = re.compile(r"Vendégek maximális száma:\s*(?P<fo>\d+)")
 OSSZESEN = re.compile(rf"Összesen\s+HUF[\s ]*(?P<ar>{_SZAM})")
 JELENLEGI = re.compile(rf"Jelenlegi ár HUF[\s ]*(?P<ar>{_SZAM})")
+#: kedvezmény nélküli ajánlat (12-01, The Nicolaus): csak „Ár HUF 229 985” — nincs „Összesen”, nincs „Jelenlegi ár”
+AR_ALAP = re.compile(rf"(?<![\wáéíóöőúüű])Ár HUF[\s ]*(?P<ar>{_SZAM})")
 ELLATAS = re.compile(r"All-inclusive|All inclusive|Félpanzió|Teljes ellátás|Reggeli(?: az árban| benne)?|"
                      r"Kiváló reggeli|Önellátás", re.I)
+REGGELI_ARBAN = re.compile(r"reggelivel az árban|reggeli az árban|reggeli benne van", re.I)
+REGGELI_FELAR = re.compile(r"reggeli[^\n]{0,10}HUF[^\n]{0,25}-ért", re.I)
 LEMONDAS = re.compile(r"\*\*Ingyenes lemondás\*\*\s*([^\n]{0,40})|\*\*Vissza nem térítendő\*\*")
 
 
@@ -370,14 +390,20 @@ def szobak_elemez(md: str) -> list[dict]:
     for i, b in enumerate(blokkok):
         veg = blokkok[i + 1].start() if i + 1 < len(blokkok) else len(md)
         resz = md[b.start():veg]
-        ar = OSSZESEN.search(resz) or JELENLEGI.search(resz)
+        ar = OSSZESEN.search(resz) or JELENLEGI.search(resz) or AR_ALAP.search(resz)
         if not ar:
             continue
         szoba = next((n for pos, n in reversed(szobak) if pos < b.start()), "")
         ell = ELLATAS.search(resz)
         lem = LEMONDAS.search(resz)
+        ellatas = ell.group(0) if ell else ""
+        # 12-01: „Rendkívüli reggeli HUF 5 545-ért” FELÁR, nem árban foglalt reggeli (The Nicolaus)
+        if REGGELI_ARBAN.search(resz):
+            ellatas = "reggeli az árban"
+        elif REGGELI_FELAR.search(resz):
+            ellatas = "reggeli felárért"
         ki.append({"szoba": szoba, "max_fo": int(b["fo"]), "osszesen_huf": _int(ar["ar"]),
-                   "ellatas": ell.group(0) if ell else "",
+                   "ellatas": ellatas,
                    "lemondas": ("ingyenes " + lem.group(1).strip()).strip() if lem and lem.group(1) is not None
                    else ("vissza nem térítendő" if lem else "")})
     return ki
@@ -388,8 +414,10 @@ NEM_FOGLALHATO = re.compile(r"nem foglalható az oldalunkon|nem elérhető oldal
 
 
 def nem_foglalhato(md: str, url: str) -> bool:
-    """A Booking-kereső kártyáján a szálloda „a megadott időszakban nem foglalható” — a kártya az első saját linkjétől
-    a következő MÁSIK szálloda linkjéig tart (12-01: a Trivago 135 ezres Booking-ára egy ilyen szállásra szólt)."""
+    """A Booking-KERESŐ kártyáján „a megadott időszakban nem foglalható” áll-e (a kártya az első saját linkjétől a
+    következő MÁSIK szálloda linkjéig tart). ⚠ 12-01 este mérve: ez a jelzés a névre keresésnél HAMIS lehet (a Hotel
+    Moderno és a The Nicolaus kártyáján ott állt, a szállodaoldaluk ugyanarra a napra árat adott) — döntést csak a
+    szállodaoldal hoz; ez csak napló-jel."""
     sajat = url.split("?")[0]
     i = md.find(sajat)
     if i < 0:
@@ -415,13 +443,7 @@ async def szallas(checkin: str, checkout: str, felnott: int = 2, url: str = "", 
         if not m:
             return {"muvelet": "szallas", "forras": kereso, "lekerdezve": _most(),
                     "hiba": "a Booking keresője nem adott szállodát erre a névre"}
-        url = m.group(0)
-        if nem_foglalhato(md, url):
-            return {"muvelet": "szallas", "forras": kereso, "szalloda": url, "lekerdezve": _most(),
-                    "checkin": _datum(checkin), "checkout": _datum(checkout), "felnott": int(felnott),
-                    "elerheto": False, "forras_neve": "Booking.com",
-                    "hiba": "a Booking szerint ezekre a napokra nem foglalható (ha más oldal — pl. a Trivago — erre ad "
-                            "árat, az gyorsítótárból jön: ne ajánld, nézz másik szállást vagy dátumot)"}
+        url = _legjobb_booking_url(nev, md) or m.group(0)
     cel = booking_url(url, checkin, checkout, felnott)
     _, md = await _render(cel)
     tetelek = szobak_elemez(md)
@@ -442,6 +464,160 @@ async def szallas(checkin: str, checkout: str, felnott: int = 2, url: str = "", 
         if nincs:
             ki["elerheto"] = False
     return ki
+
+
+# ══ SZÁLLÁSKERESÉS BOOKING-ELLENŐRZÉSSEL ══════════════════════════════════
+
+#: 12-01 este, Bari: a Trivago két „legjobb” ajánlata (Apartment Andromeda 134 699 Ft, Barirooms – Crisanzio Suites
+#: 117 503 Ft) a Bookingon „a megadott időszakban nem foglalható” volt — az ügynökök a szabály ellenére nem
+#: ellenőriztek. Itt az eszköz ellenőriz: a Trivago jól értékelt, legolcsóbb jelöltjei a Booking keresőjén és
+#: szállodaoldalán; ami nem foglalható, kiesik, a foglalhatónál a valódi Booking-ár.
+MIN_ERTEKELES_DB = 30
+MAX_ELLENORIZ = 6            # egy körben ennyit néz meg párhuzamosan
+MAX_ELLENORIZ_OSSZES = 12    # összesen legfeljebb ennyit (élő Bari-próba: az 5 legolcsóbb közül egy sem volt foglalható)
+CEL_FOGLALHATO = 2           # addig ellenőriz, amíg ennyi foglalható nincs
+_ALTALANOS_SZO = {"hotel", "hotels", "apartment", "apartments", "apartman", "suite", "suites", "rooms", "room", "the",
+                  "and", "b&b", "bed", "breakfast", "luxury", "house", "home", "casa", "dimora", "stays", "city",
+                  "center", "centre", "centro", "old", "town", "with", "near", "residence"}
+
+
+def _szavak(s: str) -> set[str]:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(s or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return {w for w in re.findall(r"[a-z0-9]+", t) if len(w) >= 3}
+
+
+def _tokenek(s: str, min_hossz: int = 3) -> set[str]:
+    import unicodedata
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(s or "").lower()) if not unicodedata.combining(c))
+    return {w for w in re.findall(r"[a-z0-9]+", t) if len(w) >= min_hossz}
+
+
+def nev_egyezik(nev: str, booking_url: str, hely: str = "", cim: str = "") -> bool:
+    """A Booking-találat ugyanaz a szállás-e: a név MINDEN jellegzetes szava benne van a cím slugjában VAGY a
+    találati kártya címében (12-01: a laza egyeztetés a „Don Carlos”-t egy bariloche-i szállással, a „Hi Hotel Bari”-t
+    a Mövenpickkel párosította; a Hi Hotel Bari slugja viszont a régi „hilton-garden-inn-bari” — a kártya címe a
+    jó név). Ha a névnek nincs jellegzetes szava, a teljes név minden, legalább kétbetűs szava kell."""
+    slug = booking_url.split("?")[0].rsplit("/", 1)[-1].split(".")[0]
+    van = _tokenek(slug.replace("-", " "), 2) | _tokenek(cim, 2)
+    jel = _szavak(nev) - _ALTALANOS_SZO - _szavak(hely)
+    if jel:
+        return jel <= van
+    teljes = _tokenek(nev, 2)
+    return bool(teljes) and teljes <= van
+
+
+_BOOKING_HOTEL = re.compile(r"https://www\.booking\.com/hotel/[a-z]{2}/[\w\-]+(?:\.[a-z\-]+)?\.html")
+#: a találati kártya: [![CÍM](kép)](szálloda-cím)
+_BOOKING_KARTYA = re.compile(r"\[!\[(?P<cim>[^\]\n]{1,200})\]\([^)\s]*\)\]\((?P<url>https://www\.booking\.com/hotel/"
+                             r"[a-z]{2}/[\w\-]+(?:\.[a-z\-]+)?\.html)")
+
+
+def _legjobb_booking_url(nev: str, md: str, hely: str = "") -> str:
+    """A kereső találatai (kártyacím + cím) közül az, amelyik a névvel egyezik, és a legjobban fedi (Jaccard)."""
+    cimek: dict[str, str] = {}
+    for m in _BOOKING_KARTYA.finditer(md or ""):
+        cimek.setdefault(m.group("url"), m.group("cim"))
+    for m in _BOOKING_HOTEL.finditer(md or ""):
+        cimek.setdefault(m.group(0), "")
+    cel = _tokenek(nev, 2) | _tokenek(hely, 2)
+    legjobb, pont = "", -1.0
+    for u, cim in cimek.items():
+        if not nev_egyezik(nev, u, hely, cim):
+            continue
+        van = _tokenek(cim, 2) or _tokenek(u.rsplit("/", 1)[-1].split(".")[0].replace("-", " "), 2)
+        p = len(cel & van) / max(1, len(cel | van))
+        if p > pont:
+            legjobb, pont = u, p
+    return legjobb
+
+
+async def booking_ellenoriz(nev: str, hely: str, checkin: str, checkout: str, felnott: int = 2) -> dict:
+    """Egy szállás a Bookingon: {allapot: foglalhato | nem_foglalhato | nincs_a_bookingon | hiba, …}. A kereső csak a
+    szálloda CÍMÉT adja (szigorú név-egyezéssel); hogy foglalható-e, azt a SZÁLLODAOLDAL dönti el, a dátummal (a
+    kereső „nem foglalható” kártyája 12-01-én hamisnak bizonyult)."""
+    kereso = booking_kereso_url(f"{nev} {hely}".strip(), checkin, checkout, felnott)
+    try:
+        _, md = await _render(kereso)
+    except Exception as e:  # noqa: BLE001
+        return {"allapot": "hiba", "hiba": f"{type(e).__name__}: {str(e)[:120]}", "kereso": kereso}
+    url = _legjobb_booking_url(nev, md, hely)
+    if not url:
+        return {"allapot": "nincs_a_bookingon", "kereso": kereso}
+    cel = booking_url(url, checkin, checkout, felnott)
+    try:
+        _, md2 = await _render(cel)
+    except Exception as e:  # noqa: BLE001
+        return {"allapot": "hiba", "hiba": f"{type(e).__name__}: {str(e)[:120]}", "booking": cel}
+    tetelek = sorted((t for t in szobak_elemez(md2) if t["max_fo"] >= int(felnott)), key=lambda t: t["osszesen_huf"])
+    if not tetelek:
+        nincs = bool(re.search(r"nem foglalható|nem elérhető|[Nn]incs szabad", md2))
+        return {"allapot": "nem_foglalhato" if nincs else "hiba", "booking": cel,
+                **({} if nincs else {"hiba": "a szállodaoldalon nem volt ár (a lap nem töltött be?)"})}
+    t = tetelek[0]
+    return {"allapot": "foglalhato", "booking": cel, "booking_ar_huf": t["osszesen_huf"], "szoba": t["szoba"],
+            "ellatas": t["ellatas"], "lemondas": t["lemondas"]}
+
+
+async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, min_ertekeles: float = 8.5,
+                    max_ar_ej: int = 0, ellenoriz: int = 4) -> dict:
+    """Jól értékelt, olcsó szállások egy helyen (Trivago), a legolcsóbb `ellenoriz` darab a Bookingon ellenőrizve."""
+    import datetime as dt
+    ci, co = _datum(checkin), _datum(checkout)
+    ej = (dt.date.fromisoformat(co) - dt.date.fromisoformat(ci)).days
+    if ej <= 0:
+        raise ValueError("a checkout a checkin utáni nap legyen")
+    felnott, ellenoriz = max(1, int(felnott or 2)), max(0, min(int(ellenoriz), MAX_ELLENORIZ))
+    args = {"query": str(hely), "arrival": ci, "departure": co, "adults": felnott, "rooms": 1, "currency": "HUF",
+            "language": "HU_HU", "country": "HU"}
+    if min_ertekeles >= 8.5:
+        args["review_rating"] = {"rating85": True}
+    elif min_ertekeles >= 8:
+        args["review_rating"] = {"rating80": True}
+    if max_ar_ej:
+        args["price_range"] = {"budgetType": "PRICE_PER_NIGHT", "maxPrice": int(max_ar_ej)}
+    sc = await _trivago(args)
+    jeloltek = []
+    for a in sc.get("accommodations") or []:
+        d = _legjobb_deal(a)
+        try:
+            ert, db = float(str(a.get("review_rating") or 0).replace(",", ".")), _int(str(a.get("review_count") or 0))
+        except ValueError:
+            continue
+        if not d or ert < min_ertekeles or db < MIN_ERTEKELES_DB:
+            continue
+        jeloltek.append({"nev": a.get("accommodation_name"), "ertekeles": ert, "ertekelesek_szama": db,
+                         "csillag": a.get("hotel_rating") or None, "fekves": a.get("distance"),
+                         "kep": str(a.get("main_image") or "").replace("h_267,q_40,w_400", "h_533,q_70,w_800") or None,
+                         "trivago_ar_huf": d["ar_huf"], "trivago_elado": d["elado"],
+                         "trivago_feltetelek": d["feltetelek"], "trivago_link": d["link"]})
+    jeloltek.sort(key=lambda j: j["trivago_ar_huf"])
+    # ár szerint, körönként `ellenoriz` darab, amíg CEL_FOGLALHATO foglalható nincs (legfeljebb MAX_ELLENORIZ_OSSZES)
+    nezett = 0
+    while ellenoriz and nezett < min(len(jeloltek), MAX_ELLENORIZ_OSSZES):
+        kor = jeloltek[nezett:min(nezett + ellenoriz, MAX_ELLENORIZ_OSSZES)]
+        ell = await asyncio.gather(*(booking_ellenoriz(j["nev"], hely, ci, co, felnott) for j in kor))
+        for j, e in zip(kor, ell):
+            j["booking_ellenorzes"] = e
+        nezett += len(kor)
+        if sum(1 for j in jeloltek[:nezett] if j["booking_ellenorzes"]["allapot"] == "foglalhato") >= CEL_FOGLALHATO:
+            break
+    ellenoriz = nezett
+    foglalhato = sorted((j for j in jeloltek[:ellenoriz] if j["booking_ellenorzes"]["allapot"] == "foglalhato"),
+                        key=lambda j: j["booking_ellenorzes"]["booking_ar_huf"])
+    kiesett = [j for j in jeloltek[:ellenoriz] if j["booking_ellenorzes"]["allapot"] == "nem_foglalhato"]
+    nem_ell = [j for j in jeloltek[:ellenoriz] if j["booking_ellenorzes"]["allapot"] in ("nincs_a_bookingon", "hiba")]
+    return {"muvelet": "szallasok", "hely": hely, "checkin": ci, "checkout": co, "ejszaka": ej, "felnott": felnott,
+            "lekerdezve": _most(), "forras_neve": "Trivago (jelöltek) + Booking.com (ellenőrzés)",
+            "ellenorizve": ellenoriz,
+            "foglalhato": foglalhato, "nem_ellenorizheto": nem_ell, "kiesett_nem_foglalhato": kiesett,
+            "tovabbi_jeloltek": jeloltek[ellenoriz:ellenoriz + 8],
+            "megjegyzes": "A `foglalhato` lista a Bookingon ellenőrzött, valódi végösszeggel (teljes tartózkodás, "
+                          "adóval) — ajánlani ebből. A `nem_ellenorizheto` (pl. csak Airbnb) a Trivago ára, "
+                          "ellenőrzés nélkül: így is mondd ki. A `kiesett_nem_foglalhato` a Bookingon nem "
+                          "foglalható: NE ajánld. A szállás képpel menjen a jelentésbe: [![név · értékelés (db) · "
+                          "ár](kep)](booking vagy trivago_link)."}
 
 
 # ══ CSOMAG: UTAZÁSKÖZVETÍTŐ SZÁLLODAOLDALA ═══════════════════════════════
@@ -643,7 +819,11 @@ UTAZAS_DEF = {"type": "function", "function": {
         "indulás `tol`–`ig` napja, `min_ej`–`max_ej` ÉJSZAKA (a „4–7 napos út” 3–6 éjszaka: N nap = N−1 éj); "
         "másodpercek alatt, böngésző nélkül. Rugalmas kérésnél "
         "EZZEL kezdj, ne egy kiválasztott nappal; utána a legjobb 1–2 dátumot `repulo`-val (Google Flights, a Wizz és "
-        "a többi légitársaság is) nézd meg, és a szállást ezekre a napokra keresd. muvelet=szallas: Booking — szálloda `url` vagy `nev`, "
+        "a többi légitársaság is) nézd meg, és a szállást ezekre a napokra keresd. muvelet=szallasok (SZÁLLÁSAJÁNLÁSHOZ EZT "
+        "használd): `hely` (pl. \"Bari\"), `checkin`/`checkout`, `felnott`, opcionális `min_ertekeles` (alap 8,5), "
+        "`max_ar_ej` (Ft/éj), `ellenoriz` (hány jelöltet nézzen meg a Bookingon, alap 4): a Trivago jól értékelt, "
+        "legolcsóbb szállásai KÉPPEL, a legolcsóbbak a Bookingon ellenőrizve — ami ott nem foglalható, kiesik, a "
+        "foglalhatónál a valódi Booking-végösszeg (~1–2 perc). muvelet=szallas: Booking — szálloda `url` vagy `nev`, "
         "`checkin`/`checkout`, `felnott`, opcionális `ellatas` (pl. \"all inclusive\"); szobánként végösszeg, "
         "lemondási feltétel. muvelet=csomag: utazásközvetítő szállodaoldala (`url`; az Invia-hálózatnál — invia.hu, "
         "invia.cz, invia.sk, travelplanet.pl — `oda`, `ejszaka`, `felnott`, `indulas` repülőtér is): „-tól” ár, havi "
@@ -658,7 +838,7 @@ UTAZAS_DEF = {"type": "function", "function": {
         "gyorsítótárból is jöhet: a JAVASOLT szállást muvelet=szallas-szal (Booking, `nev` + dátumok) ellenőrizd, "
         "mielőtt végösszeget mondasz — ha „nem foglalható”, azt ne ajánld."),
     "parameters": {"type": "object", "properties": {
-        "muvelet": {"type": "string", "enum": ["repulo", "rugalmas", "szallas", "csomag", "arbitrazs"]},
+        "muvelet": {"type": "string", "enum": ["repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"]},
         "tipus": {"type": "string", "enum": ["szallas", "repulo"], "description": "arbitrazs: szállás vagy repülő"},
         "piacok": {"type": "string", "description": "arbitrazs: ország-kódok vesszővel (üres = alap lista)"},
         "honnan": {"type": "string", "description": "repulo: indulási IATA-kód(ok), vesszővel (pl. \"BUD,VIE,BTS\")"},
@@ -669,6 +849,10 @@ UTAZAS_DEF = {"type": "function", "function": {
         "ig": {"type": "string", "description": "rugalmas: az indulás legkésőbbi napja (legfeljebb 92 nappal később)"},
         "min_ej": {"type": "integer", "description": "rugalmas: legkevesebb éjszaka (alap 3)"},
         "max_ej": {"type": "integer", "description": "rugalmas: legtöbb éjszaka (alap 7)"},
+        "hely": {"type": "string", "description": "szallasok: város vagy környék (pl. \"Bari\")"},
+        "min_ertekeles": {"type": "number", "description": "szallasok: legkisebb vendégértékelés (alap 8,5)"},
+        "max_ar_ej": {"type": "integer", "description": "szallasok: legfeljebb ennyi Ft/éj (üres = nincs korlát)"},
+        "ellenoriz": {"type": "integer", "description": "szallasok: ennyi jelöltet ellenőriz a Bookingon (0–6, alap 4)"},
         "checkin": {"type": "string", "description": "szallas: érkezés, ÉÉÉÉ-HH-NN"},
         "checkout": {"type": "string", "description": "szallas: távozás, ÉÉÉÉ-HH-NN"},
         "felnott": {"type": "integer", "description": "felnőttek száma (alap: repulo 1, szallas/csomag 2)"},
@@ -696,6 +880,13 @@ async def vegrehajt(args: dict) -> str:
                                             "legkésőbbi napja, ÉÉÉÉ-HH-NN)"}, ensure_ascii=False)
             ki = await rugalmas(a.get("honnan") or "BUD", a["hova"], a["tol"], a["ig"], int(a.get("min_ej") or 3),
                                 int(a.get("max_ej") or 7), int(a.get("felnott") or 1))
+        elif m == "szallasok":
+            if not a.get("hely") or not a.get("checkin") or not a.get("checkout"):
+                return json.dumps({"error": "szallasok: kell `hely` (város/környék), `checkin` és `checkout`"},
+                                  ensure_ascii=False)
+            ki = await szallasok(str(a["hely"]), a["checkin"], a["checkout"], int(a.get("felnott") or 2),
+                                 float(a.get("min_ertekeles") or 8.5), int(a.get("max_ar_ej") or 0),
+                                 int(a.get("ellenoriz") if a.get("ellenoriz") not in (None, "") else 4))
         elif m == "szallas":
             if not a.get("checkin") or not a.get("checkout"):
                 return json.dumps({"error": "szallas: kell `checkin` és `checkout`"}, ensure_ascii=False)
@@ -718,7 +909,7 @@ async def vegrehajt(args: dict) -> str:
                 ki = await arbitrazs_szallas(str(a["nev"]), a["checkin"], a["checkout"], int(a.get("felnott") or 2),
                                              piacok)
         else:
-            return json.dumps({"error": "ismeretlen muvelet (repulo | rugalmas | szallas | csomag | arbitrazs)"},
+            return json.dumps({"error": "ismeretlen muvelet (repulo | rugalmas | szallasok | szallas | csomag | arbitrazs)"},
                               ensure_ascii=False)
     except ValueError as e:
         return json.dumps({"error": f"hibás paraméter: {e}"}, ensure_ascii=False)
