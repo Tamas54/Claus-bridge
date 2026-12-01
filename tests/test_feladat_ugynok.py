@@ -1228,12 +1228,42 @@ def test_hiany_or_utokor_nem_vonhat_vissza_forras_nelkul_es_nem_irhatja_ujra(db,
     assert "igazolt hiány" in e["eredmeny"] and "1931 (https://archiv.example.hu/50.html)" in e["eredmeny"]
     assert "visszavontam" not in e["eredmeny"] and "Torda" not in e["eredmeny"]      # forrás nélkül kimarad
     assert any("2 forrás nélküli" in n for n in e["notes"])
-    # ha az utókör a TELJES jelentést írja újra, az nem megy át: az első jelentés marad, kiegészítés nélkül
+    # 12-01: ha az utókör a TELJES jelentést írja újra, az első jelentés akkor is VÁLTOZATLAN, és az újraírásból csak
+    # az ÚJ sorok mennek kiegészítésként — itt az egyetlen új sor forrás nélküli visszavonás, az kimarad
     rid2 = _letrehoz(db, nev="Másik")
     kapu2 = Kapu([_zaro(eredmeny=elso), _zaro(eredmeny="TELJESEN ÚJ JELENTÉS, visszavonva minden.")])
     e2, _, _ = _futtat(db, rid2, kapu2)
     assert e2["eredmeny"] == elso and e2["kiegeszites"] is False
-    assert any("nem adott kiegészítést" in n for n in e2["notes"])
+    assert any("a teljes jelentést írta újra" in n for n in e2["notes"])
+    assert any("1 forrás nélküli" in n for n in e2["notes"])
+
+
+def test_hiany_or_az_ujrairt_jelentes_uj_sorai_kiegeszitesbe_mennek(db, kulcs):
+    """A Kommandant (12-01): „a hiány-őr kiegészítése továbbra is elvész, ha az ügynök a teljes jelentést írja újra —
+    ezt meg oldjuk meg”. A #26 (Raiffeisen) és a #30 (Hurghada) futásban is így veszett el a megtalált adat."""
+    rid = _letrehoz(db)
+    elso = ("## Eredmény\n**A csomag az olcsóbb.**\n| | Csomag | Külön |\n|---|---|---|\n"
+            "| Szállás | benne | 279 650 Ft (Trivago) |\n| Repülő | benne | adat hiányzik, nem javaslom |\n"
+            "### Hiányzik\n- Booking: a böngésző nem adott választ, nem találtam árat.")
+    ujrairt = ("## Eredmény\n**A csomag az olcsóbb.**\n| | Csomag | Külön |\n|---|---|---|\n"
+               "| Szállás | benne | 279 650 Ft (Trivago) |\n"
+               "| Repülő | benne | 139 680 Ft/fő, Wizz Air közvetlen (https://www.google.com/travel/flights) |\n"
+               "### Hiányzik\n- Booking: 318 600 Ft, Deluxe, all inclusive (https://www.booking.com/hotel/eg/x)")
+    kapu = Kapu([_zaro(eredmeny=elso), _zaro(eredmeny=ujrairt)])
+    e, _, _ = _futtat(db, rid, kapu)
+    assert e["eredmeny"].startswith(elso) and e["kiegeszites"] is True          # az első jelentés változatlan
+    kieg = e["eredmeny"][len(elso):]
+    assert "## Kiegészítés" in kieg and "139 680 Ft/fő, Wizz Air" in kieg and "318 600 Ft" in kieg
+    assert "| | Csomag | Külön |" in kieg                                       # a táblázat fejléce viszi a sort
+    assert "279 650" not in kieg and "A csomag az olcsóbb" not in kieg          # ami megvolt, nem ismétlődik
+    assert any("a teljes jelentést írta újra" in n for n in e["notes"])
+
+
+def test_uj_sorok_fejezetcimmel_es_tablazatfejlec_nelkul_ismetles():
+    elso = "# A\n- régi sor, ami megvolt\n| x | y |\n|---|---|\n| a | 1 |"
+    uj = "# A\n- régi sor, ami megvolt\n- új sor, forrással (https://x.hu)\n| x | y |\n|---|---|\n| a | 1 |\n| b | 2222222222222 |"
+    assert F.uj_sorok(uj, elso) == "# A\n- új sor, forrással (https://x.hu)\n| x | y |\n|---|---|\n| b | 2222222222222 |"
+    assert F.uj_sorok(elso, elso) == ""
 
 
 def test_hiany_or_tartalek_a_keretbol_es_a_hivasi_keretbol(db, kulcs, monkeypatch):

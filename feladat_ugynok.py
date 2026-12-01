@@ -1573,8 +1573,49 @@ def hiany_sorok(szoveg: str) -> list[str]:
     return ki[:8]
 
 
-def kiegeszites_ki(szoveg: str) -> str | None:
-    """Az utókör válaszából a `kiegeszites`. Ha a modell a teljes jelentést írta újra (`eredmeny`), az NEM megy át."""
+def _sor_kulcs(sor: str) -> str:
+    """Egy jelentés-sor összevetési kulcsa: jelölés, szóköz, kis-nagybetű nélkül."""
+    t = re.sub(r"^[\s>*\-•#\d.)]+", "", sor or "").replace("**", "").replace("`", "")
+    return " ".join(t.split()).lower()
+
+
+def uj_sorok(uj: str, elso: str) -> str:
+    """Az újraírt jelentés sorai, amelyek az első jelentésben NINCSENEK meg — a fejezetcímmel és a táblázat fejlécével,
+    hogy olvasható maradjon. A 12-01-i hiány-őr-javítás magja: az újraírás sem veszhet el egészben."""
+    regi = {_sor_kulcs(x) for x in (elso or "").splitlines() if _sor_kulcs(x)}
+    ki, cim, cim_kiirva, tabla_fej, fej_kiirva = [], "", False, [], False
+    for sor in (uj or "").splitlines():
+        k = _sor_kulcs(sor)
+        if not k:
+            continue
+        if sor.lstrip().startswith("#"):
+            cim, cim_kiirva, tabla_fej, fej_kiirva = sor.strip(), False, [], False
+            continue
+        tabla = sor.lstrip().startswith("|")
+        if tabla and (len(tabla_fej) < 2 and (not tabla_fej or re.fullmatch(r"[\s|:\-]+", sor))):
+            tabla_fej.append(sor.rstrip())
+            if re.fullmatch(r"[\s|:\-]+", sor) or len(tabla_fej) == 1:
+                continue
+        if not tabla:
+            tabla_fej, fej_kiirva = [], False
+        if k in regi or len(k) < 12:
+            continue
+        if cim and not cim_kiirva:
+            ki.append(cim)
+            cim_kiirva = True
+        if tabla and tabla_fej and not fej_kiirva:
+            ki.extend(tabla_fej)
+            fej_kiirva = True
+        ki.append(sor.rstrip())
+    return "\n".join(ki).strip()
+
+
+def kiegeszites_ki(szoveg: str, elso: str = "") -> str | None:
+    """Az utókör válaszából a `kiegeszites`. Ha a modell a teljes jelentést írta újra (`eredmeny`), 12-01 óta NEM vész
+    el: az újraírásból az első jelentéshez képest ÚJ sorok mennek kiegészítésként (`uj_sorok`; az első jelentés így is
+    változatlan, és a forrás nélküli visszavonást utána a `kiegeszites_szur` szűri). A Kommandant (12-01): „a hiány-őr
+    kiegészítése továbbra is elvész, ha az ügynök a teljes jelentést írja újra — ezt meg oldjuk meg”. Kétszer veszett
+    el így munka aznap: a #26 Raiffeisen- és a #30 hurghadai futásban."""
     s, dek = szoveg or "", json.JSONDecoder()
     for m in re.finditer(r"\{", s):
         try:
@@ -1585,7 +1626,7 @@ def kiegeszites_ki(szoveg: str) -> str | None:
             if "kiegeszites" in d:
                 return str(d.get("kiegeszites") or "").strip() or None
             if {"eredmeny", "osszegzes"} & set(d):
-                return None
+                return uj_sorok(str(d.get("eredmeny") or d.get("osszegzes") or ""), elso) or None if elso else None
     t = s.strip()
     return t if t and not t.startswith("{") else None
 
@@ -2560,10 +2601,14 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                         szamla.notes.append(f"a kiegészítő kör nem fejeződött be ({type(ex).__name__}); az első jelentés "
                                             f"változatlanul megy")
                         break
-                    nyers = kiegeszites_ki(ki)
+                    elso_szoveg = str(elso.get("eredmeny") or szoveg_ki)
+                    nyers = kiegeszites_ki(ki, elso_szoveg)
                     if nyers is None:
-                        szamla.notes.append("a kiegészítő kör nem adott kiegészítést (a teljes jelentés újraírása nem megy át)")
+                        szamla.notes.append("a kiegészítő kör nem adott kiegészítést (az újraírásban sem volt új sor)")
                         break
+                    if kiegeszites_ki(ki) is None:      # a modell a teljes jelentést írta újra: az új sorai mennek
+                        szamla.notes.append("a kiegészítő kör a teljes jelentést írta újra; az első jelentéshez képest "
+                                            "új sorai kerültek a kiegészítésbe")
                     kieg, kihagyva = kiegeszites_szur(nyers)
                     if kihagyva:
                         szamla.notes.append(f"a kiegészítésből {kihagyva} forrás nélküli visszavonás/helyesbítés kimaradt")
