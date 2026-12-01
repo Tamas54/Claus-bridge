@@ -137,7 +137,8 @@ FORRASKOD_DEF = {"type": "function", "function": {
     "description": ("A Bridge SAJÁT forráskódjában keres, csak olvasásra (*.py, *.md): egy szó vagy kifejezés → fájl:sor, "
                     "pár sor környezettel. A Bridge saját szavára (amit egy jelentése, jelzése vagy ügynöke használ, pl. "
                     "„heti elszámolás”, „Δlog”, „árnyék-PnL”, „HOPSZ”) ELŐSZÖR ezt hívd — a memória és a tudásbázis "
-                    "ezeket nem ismeri. Titkot, .env-et nem lát."),
+                    "ezeket nem ismeri. A Bridge magától küldött üzeneteinek naplóját is nézi: mikor, ki küldte. "
+                    "Titkot, .env-et nem lát."),
     "parameters": {"type": "object", "properties": {
         "kifejezes": {"type": "string", "description": "a keresett szó vagy kifejezés (kis- és nagybetű, ékezet nem "
                                                        "számít)"},
@@ -146,18 +147,24 @@ FORRASKOD_DEF = {"type": "function", "function": {
 
 
 def tartalom(nev: str, eredmeny) -> bool:
-    """A kör a Bridge forrásából kapott szöveget (találatot): onnantól csak Claude-dal megy (mint a `sajat_adat`)."""
+    """A kör a Bridge forrásából vagy a kimenő naplójából kapott szöveget (találatot): onnantól csak Claude-dal megy
+    (mint a `sajat_adat`)."""
     if nev != ESZKOZ:
         return False
     try:
         import json
-        return int(json.loads(eredmeny).get("osszes") or 0) > 0
+        e = json.loads(eredmeny)
+        return int(e.get("osszes") or 0) > 0 or int(e.get("kimeno_talalat") or 0) > 0
     except (ValueError, TypeError, AttributeError):
         return False
 
 
-async def eszkoz(args: dict) -> str:
-    """A Feldwebel eszköze: a keresés szálon (fájlolvasás), JSON-szöveg."""
+async def eszkoz(args: dict, *, naplo=None) -> str:
+    """A Feldwebel eszköze: a keresés szálon (fájlolvasás), JSON-szöveg.
+
+    `naplo` (12-01, Faber #16): `kifejezes → {"talalat", "szoveg"}` — a Bridge kimenő (magától küldött) üzeneteinek
+    naplója (`forras_cimke.naplo_keres`): mikor és ki küldte. A találat a `kimeno` mezőbe kerül; a hibája a forrás-
+    keresést nem állítja meg."""
     import asyncio
     import json
     a = args if isinstance(args, dict) else {}
@@ -165,5 +172,13 @@ async def eszkoz(args: dict) -> str:
                                 max_talalat=a.get("max_talalat") or TALALAT_MAX)
     if "error" in r:
         return json.dumps(r, ensure_ascii=False)
-    return json.dumps({"kifejezes": r["kifejezes"], "osszes": r["osszes"], "fajlok": r["fajlok"],
-                       "eredmeny": r["szoveg"]}, ensure_ascii=False)
+    ki = {"kifejezes": r["kifejezes"], "osszes": r["osszes"], "fajlok": r["fajlok"], "eredmeny": r["szoveg"]}
+    if naplo is not None:
+        try:
+            n = await asyncio.to_thread(naplo, r["kifejezes"])
+        except Exception as e:  # noqa: BLE001
+            n = {"talalat": 0, "hiba": f"a kimenő napló nem olvasható: {str(e)[:200]}"}
+        if (n or {}).get("talalat"):
+            ki["kimeno_talalat"] = int(n["talalat"])
+            ki["kimeno"] = _takar(str(n.get("szoveg") or ""))
+    return json.dumps(ki, ensure_ascii=False)

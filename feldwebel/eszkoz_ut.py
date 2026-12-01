@@ -514,7 +514,8 @@ címét” → title; „zárd le”, „kész” → status="completed"; „tö
 nincs, a sor megmarad); jegyzet → note (a leírás végére kerül). A válaszban az előtte–utána cím és állapot."""
 #: 11-30: a Bridge saját forrásának keresője (`forraskod`, forraskod.py) — a Bridge saját szavára a kód tölti elő
 U_FORRASKOD = """FORRÁSKÓD (`forraskod`): a Bridge saját szavát (jelentés, jelzés, ügynök szava) a Bridge kódjában keresd: a \
-`fájl:sor` és a környezete megmondja, mi ez és mit mér. Röviden, egyszerűen magyarázd el; ne mondd, hogy nem ismered."""
+`fájl:sor` és a környezete megmondja, mi ez és mit mér; a `kimeno` mező, hogy mikor és ki küldte. Röviden, egyszerűen \
+magyarázd el; ne mondd, hogy nem ismered."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
     "forraskod": {"leiras": "a Bridge saját forráskódja", "eszkozok": ("forraskod",), "utmutato": U_FORRASKOD},
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
@@ -607,8 +608,9 @@ def feladat_modositas_szandek(szoveg: str, elozo: str = "") -> bool:
 
 #: 11-30 („FITNESZ? / mi az a heti fitnesz?”): a jelentés-szóra visszakérdezés — „mi az a/az …”, „mit jelent”, „az meg
 #: mi (a macska)?” —, vagy egy Bridge-szó (fogalomtar.py). A „mi a helyzet?” nem ilyen.
+#: 12-01 (Faber #16): „ki küldte ezt?”, „honnan jött ez az üzenet?” — a Bridge saját üzenetének küldője (a kimenő napló)
 _MI_AZ_A = re.compile(r"\bmi\s+az\s+az?\b|\bmit\s+jelent|\baz\s+meg\s+mi\b|\bmi\s+a\s+macska|\bmi\s+(is\s+)?ez\s+a\b|"
-                      r"\bmi\s+ez\s+az?\b")
+                      r"\bmi\s+ez\s+az?\b|\bki\s+kuldte\b|\bhonnan\s+jott\b")
 
 
 def forraskod_szandek(szoveg: str) -> bool:

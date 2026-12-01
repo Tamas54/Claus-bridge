@@ -68,6 +68,8 @@ import llm_kapu
 import szolgaltato
 # Bridge UI v2 (2026-11-22): csatornafüggetlen kimenet — a webes kör válasza a webre megy, nem a Telegramra.
 import kimenet
+# 12-01 (Faber #16): a proaktív üzenet küldője a Feldwebel-előzményben (ki küldte?) és a kimenő napló
+import forras_cimke
 import selfdiag
 
 # S-006 — a jelenlét a MUNKA mellékhatása, nem külön bejelentés.
@@ -11273,8 +11275,10 @@ def _proaktiv_elozmenybe(szoveg) -> bool:
         p = _PROAKTIV.get() or {}
         from feldwebel.history import proaktiv_hozzaad
         csak_claude = not p.get("nyilvanos") or llm_kapu.SZEMELYES_JEL in str(szoveg)
-        return proaktiv_hozzaad(TELEGRAM_CHAT_ID or "web", str(szoveg), p.get("felado") or "bridge",
-                                csak_claude=csak_claude)
+        # 12-01 (Faber #16): ha a küldő nem nevezte meg magát (`proaktiv_kuldo`), a hívási láncból jön a neve (modul +
+        # függvény) — a Feldwebel így megmondja, ki küldte (forras_cimke.jegyzet)
+        return proaktiv_hozzaad(TELEGRAM_CHAT_ID or "web", str(szoveg),
+                                p.get("felado") or forras_cimke.kitalal() or "bridge", csak_claude=csak_claude)
     except Exception as e:  # noqa: BLE001 — az előzmény hibája a küldést nem állíthatja meg
         logger.warning("proaktív üzenet: nem került a Feldwebel-előzménybe: %s", e)
         return False
