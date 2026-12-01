@@ -800,7 +800,7 @@ def leallit(conn, row, ki: str = "kommandant", ok: str = "", *, megszakitas: boo
     m = _meta(row)
     m["allapot"], m["ok"] = "leallitva", ok
     _meta_ir(conn, rid, m, cron_enabled=0)
-    megallt = megszakit(rid) if megszakitas else False
+    megallt = megszakit(rid, ki) if megszakitas else False
     _esemeny(conn, rid, "leallit", "Leállítva" + (f" ({ki})" if ki else "") + (f": {ok}" if ok else "")
              + (" — a futó munkát megszakítottam" if megallt else ""), ki)
     return {"ok": True, "ugynok": nezet(_sor(conn, rid), nevek=_nevek(conn)), "futas_megszakitva": megallt}
@@ -825,7 +825,7 @@ def megszuntet(conn, row, ki: str = "kommandant") -> dict:
     """Végleg: a recept törlődik (a napló marad), és a többi ügynök partner-listájáról is lekerül."""
     rid = int(row["id"])
     nev = _meta(row).get("nev") or row["name"]
-    megallt = megszakit(rid)
+    megallt = megszakit(rid, ki)
     conn.execute("DELETE FROM pyramid_recipes WHERE id = ?", (rid,))
     a = azonosito(rid)
     for r in _sorok(conn):
@@ -1980,12 +1980,35 @@ def fut_e(rid: int) -> bool:
     return bool(lt and not lt[1].done())
 
 
-def megszakit(rid: int) -> bool:
-    """A futó munka megszakítása (szálbiztos: a futás másik szál eseményhurkán is lehet)."""
+#: ÚJRAINDULÁS-ŐR (12-01). A megszakítás KÉRŐJE futásonként (`leallit` / `megszuntet` → `megszakit`). Ha a futás úgy
+#: szakad meg, hogy senki nem kérte, az újraindulás (élesítés) vitte el — nem a Kommandant. Eddig minden megszakítás
+#: „a Kommandant megállította” címkét kapott, és a munka elveszett: a Faber 09:01-es élesítése a Kommandant kabinból
+#: adott Raiffeisen-utasítását (#26) így zárta le. Most a félbeszakadt futás az új folyamatban EGYSZER újra fut.
+_MEGALLITOTTA: dict[int, str] = {}
+ALLAPOT_UJRAINDULAS = "ujraindulas"
+UJRAINDULAS_HIBA = "újraindulás (élesítés) szakította meg — újraindulás után magától újra fut"
+UJRAINDULAS_FELADVA = ("újraindulás (élesítés) szakította meg másodszor is — nem futtatom harmadszor; "
+                       "indítsd újra a kabinban, vagy szólj")
+UJRAINDULAS_ABLAK_S = 3 * 3600
+#: a 12-01 előtti címke (akkor minden megszakítás ez volt): a még friss ilyen futás is újra fut, ha az ügynök nem áll
+REGI_MEGSZAKITAS_HIBA = "a Kommandant megállította futás közben"
+_UJRAINDULAS_KEZELT: set[int] = set()
+MEGSZAKADT = ("megszakitva", ALLAPOT_UJRAINDULAS)
+
+
+def _megallito(ki: str) -> str:
+    k = str(ki or "").strip()
+    return "a Kommandant" if k.lower() in ("", "kommandant", "kabin", "web", "telegram") else k
+
+
+def megszakit(rid: int, ki: str = "kommandant") -> bool:
+    """A futó munka megszakítása (szálbiztos: a futás másik szál eseményhurkán is lehet). `ki`: a kérő — a futás
+    ebből tudja, hogy leállították, és nem az újraindulás vitte el."""
     with _FUTO_ZAR:
         lt = _FUTO.get(int(rid))
     if not lt or lt[1].done():
         return False
+    _MEGALLITOTTA[int(rid)] = _megallito(ki)
     loop, task = lt
     try:
         if loop is asyncio.get_running_loop():
@@ -1998,7 +2021,7 @@ def megszakit(rid: int) -> bool:
 
 
 def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple = (), bemenet_vedett: bool = False,
-              kuldo: str = "", utasitas: bool = False) -> dict:
+              kuldo: str = "", utasitas: bool = False, ujrafuttatas: bool = False) -> dict:
     """Egy futás háttérfeladatként, ÚJ kontextusban (egy webes körből indítva se a kör kimenetébe szóljon).
     → {indult: True} vagy {indult: False, hiba}. Egy ügynöknek egyszerre egy futása lehet (a lánc-őr második öve)."""
     rid = int(rid)
@@ -2013,7 +2036,8 @@ def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple
         except RuntimeError:
             return {"indult": False, "hiba": "nincs futó eseményhurok"}
         task = loop.create_task(futas(rid, trigger=trigger, bemenet=bemenet, lanc=tuple(lanc),
-                                      bemenet_vedett=bemenet_vedett, kuldo=kuldo, utasitas=utasitas, **_DEPS),
+                                      bemenet_vedett=bemenet_vedett, kuldo=kuldo, utasitas=utasitas,
+                                      ujrafuttatas=ujrafuttatas, **_DEPS),
                                 context=contextvars.Context())
         _FUTO[rid] = (loop, task)
 
@@ -2023,6 +2047,88 @@ def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple
                 del _FUTO[rid]
     task.add_done_callback(_vege)
     return {"indult": True}
+
+
+def ujrainditando(get_db, *, most: datetime | None = None) -> list[dict]:
+    """Az újraindulás szakította, még újra nem futtatott futások (ügynökönként a LEGUTÓBBI futás, ha
+    `UJRAINDULAS_ABLAK_S`-en belüli). → [{rid, mid, e, feladva}] — `feladva`: maga is újrafuttatás volt (nem pörög).
+    A régi címkéjű (12-01 előtti) megszakítás is ide tartozik, ha az ügynök nem áll (a leállítás `leallitva`-ra tesz)."""
+    most = most or _most()
+    hatar = _iso(most - timedelta(seconds=UJRAINDULAS_ABLAK_S))
+    conn = get_db()
+    try:
+        utolso = {}                 # ügynökönként az ablakon belüli LEGUTÓBBI futás (újabb az ablakon kívül nem lehet)
+        for r in conn.execute("SELECT id, sender, message FROM messages WHERE subject = ? AND timestamp >= ? "
+                              "AND sender = recipient ORDER BY id", (TARGY_FUTAS, hatar)).fetchall():
+            utolso[str(r["sender"] or "")] = r
+        out = []
+        for r in utolso.values():
+            mid, a = int(r["id"]), str(r["sender"] or "")
+            try:
+                e, rid = json.loads(r["message"]), int(a.split(":", 1)[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            regi = e.get("allapot") == "megszakitva" and e.get("hiba") == REGI_MEGSZAKITAS_HIBA
+            if e.get("allapot") != ALLAPOT_UJRAINDULAS and not regi:
+                continue
+            if mid in _UJRAINDULAS_KEZELT or fut_e(rid):
+                continue
+            if conn.execute("SELECT 1 FROM messages WHERE sender = ? AND recipient = ? AND subject = ? AND id > ? "
+                            "AND message LIKE ?", (a, a, TARGY_ESEMENY, mid, '%"esemeny": "ujraindulas"%')).fetchone():
+                continue
+            row = _sor(conn, rid)
+            if row is None or (regi and _meta(row).get("allapot") == "leallitva"):
+                continue
+            out.append({"rid": rid, "mid": mid, "e": e, "feladva": bool(e.get("ujrafuttatas")),
+                        "nev": str(_meta(row).get("nev") or row["name"])})
+        return out
+    finally:
+        conn.close()
+
+
+async def ujraindulas_utan(get_db=None, telegram: Callable | None = None) -> list[dict]:
+    """A cron-lépés: az újraindulás szakította futások újra (EGYSZER, ugyanazzal a bemenettel és küldővel); a
+    másodszor is megszakadtról egy kimondott üzenet. Sosem dob. → a kezeltek."""
+    get_db = get_db or _DEPS.get("get_db")
+    telegram = telegram or _DEPS.get("telegram")
+    if get_db is None:
+        return []
+    try:
+        jeloltek = await asyncio.to_thread(ujrainditando, get_db)
+    except Exception as ex:  # noqa: BLE001
+        logger.error("újraindulás-őr: a lekérdezés bukott: %s", ex)
+        return []
+    kezelt = []
+    for j in jeloltek:
+        rid, e = j["rid"], j["e"]
+        _UJRAINDULAS_KEZELT.add(j["mid"])
+        if j["feladva"]:
+            r, szoveg = {"indult": False, "hiba": "másodszor"}, UJRAINDULAS_FELADVA
+        else:
+            r = hatterben(rid, trigger=str(e.get("trigger") or "kezi"), bemenet=str(e.get("bemenet") or ""),
+                          lanc=tuple(e.get("lanc") or ()), kuldo=str(e.get("kuldo") or ""),
+                          # a régi sor nem tárolta: bemenettel óvatosan védett (csak Claude-nyom, kínai-őr)
+                          bemenet_vedett=bool(e.get("bemenet_vedett", bool(e.get("bemenet")))),
+                          utasitas=bool(e.get("utasitas")), ujrafuttatas=True)
+            szoveg = ("újraindulás (élesítés) szakította meg — újra fut" if r.get("indult")
+                      else f"újraindulás szakította meg, és most sem indult: {r.get('hiba')}")
+        try:
+            conn = get_db()
+            try:
+                _esemeny(conn, rid, ALLAPOT_UJRAINDULAS, szoveg, "rendszer")
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception as ex:  # noqa: BLE001
+            logger.error("újraindulás-őr #%d: az esemény nem íródott: %s", rid, ex)
+        logger.warning("újraindulás-őr #%d: %s", rid, szoveg)
+        if not r.get("indult") and telegram is not None:
+            try:
+                await telegram(f"{FEJLEC.format(nev=html.escape(j['nev']))}\n\n⚠ {html.escape(szoveg)}")
+            except Exception as ex:  # noqa: BLE001
+                logger.warning("újraindulás-őr #%d: az üzenet nem ment ki: %s", rid, ex)
+        kezelt.append({**j, "indult": bool(r.get("indult")), "szoveg": szoveg})
+    return kezelt
 
 
 # ══ WORD-DOKUMENTUM ═══════════════════════════════════════════════════════
@@ -2272,7 +2378,7 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                 bemenet: str = "", lanc: tuple = (), bemenet_vedett: bool = False, kuldo: str = "",
                 idokeret_s: float = IDOKERET_S, most: datetime | None = None,
                 docx_tarol: Callable | None = None, utasitas: bool = False,
-                letolt_tarol: Callable | None = None) -> dict:
+                letolt_tarol: Callable | None = None, ujrafuttatas: bool = False) -> dict:
     """EGY futás a választott modellen (`chat_modellel`): Claude a közvetlen Anthropic-kapun, SiliconFlow a közös kapun.
     A `chat` (Claude) és az `sf_kapu` (SF) a tesztek hamis kapuja; alapból `llm_kapu.chat` / `llm_kapu.kapun`."""
     most = most or _most()
@@ -2434,7 +2540,12 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
             except asyncio.TimeoutError:
                 allapot, hiba = "idotullepes", f"időtúllépés ({int(idokeret_s // 60)} perc)"
             except asyncio.CancelledError:
-                allapot, hiba = "megszakitva", "a Kommandant megállította futás közben"
+                megallito = _MEGALLITOTTA.pop(rid, None)
+                if megallito:
+                    allapot, hiba = "megszakitva", f"{megallito} állította meg futás közben"
+                else:   # senki nem kérte: az újraindulás (élesítés) vitte el — az új folyamat újra futtatja
+                    allapot = ALLAPOT_UJRAINDULAS
+                    hiba = UJRAINDULAS_FELADVA if ujrafuttatas else UJRAINDULAS_HIBA
             except Exception as ex:  # noqa: BLE001 — a futás hibája is jelentés, nem csend
                 logger.error("feladat-ügynök #%d: váratlan hiba: %s", rid, ex, exc_info=True)
                 allapot, hiba = "hiba", f"elakadtam ({type(ex).__name__})"
@@ -2475,7 +2586,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
              "koltes_becsult": szamla.becsult, "hivasok": szamla.hivasok, "kert_modell": kert, "modell": modell,
              "eszkozok": t.eszkozok, "elutasitva": t.elutasitva, "tudasbazis": nyom.tudasbazis,
              "mp": round(time.monotonic() - t0, 1), "bemenet": bemenet[:BEMENET_MAX], "kuldo": kuldo, "lanc": list(lanc),
-             "utasitas": bool(utasitas and bemenet),
+             "utasitas": bool(utasitas and bemenet), "bemenet_vedett": bool(bemenet_vedett),
+             "ujrafuttatas": bool(ujrafuttatas),
              "dokumentumok": [{k: d[k] for k in DOK_KULCSOK if d.get(k) is not None} for d in t.dokumentumok],
              "tervezetek": [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")} for x in t.tervezetek],
              "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok, "pyramid": nyom.pyramid,
@@ -2484,17 +2596,17 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
         conn = get_db()
         try:
             naplo(conn, rid, TARGY_FUTAS, e)
-            u2 = _konyvel(conn, rid, e, egyszeri_vege=u["egyszeri"] and allapot != "megszakitva")
+            u2 = _konyvel(conn, rid, e, egyszeri_vege=u["egyszeri"] and allapot not in MEGSZAKADT)
             conn.commit()
         finally:
             conn.close()
         logger.info("feladat-ügynök #%d %s: %s, %s, $%.4f / $%.2f, %d hívás, jelzés=%s", rid, nev, allapot, modell or kert,
                     szamla.usd, keret, szamla.hivasok, e["jelzes"])
         await asyncio.to_thread(feladat_fokonyv.ugynok_futas, rid, nev, fokonyv_kulcs,
-                                allapot="leallitva" if allapot == "megszakitva" else "kesz", feladat=u["feladat"],
+                                allapot="leallitva" if allapot in MEGSZAKADT else "kesz", feladat=u["feladat"],
                                 eredmeny=osszegzes if allapot == "kesz" else "", koltes_usd=szamla.usd,
                                 modell=modell or kert, hiba=hiba)
-        if allapot == "megszakitva":
+        if allapot in MEGSZAKADT:
             raise asyncio.CancelledError()
         # HOPSZ: ha a futásban képesség-hiány volt (eszköz-kivétel, túl széles tiltás, „nincs eszközöm”), EGY kérelem a
         # Fabernek — determinisztikusan, a hopsz-kapun át (kapcsoló, duplikáció, napi plafon); sosem dob

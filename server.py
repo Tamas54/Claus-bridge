@@ -14448,6 +14448,9 @@ async def _cron_loop():
                 except Exception as e:  # noqa: BLE001
                     logger.error("ai_task-őr: az induláskori értesítés bukott: %s", e)
             await ai_task_or.cron_lepes(get_db, csatorna_bekotes.ertesit)
+            # ÚJRAINDULÁS-ŐR (2026-12-01, feladat_ugynok.ujraindulas_utan): az élesítés szakította feladat-ügynök futás
+            # EGYSZER újra fut, ugyanazzal a bemenettel (eddig „a Kommandant megállította” címkével elveszett)
+            await feladat_ugynok.ujraindulas_utan()
             # COORDINATOR (2026-11-30): a szálból jött jelzések (ai_task vége) — az ügyek a főkönyv lépésén mennek
             coordinator.cron_lepes()
             # ÜGYVIVŐ (2026-11-30, 14): a postafiók óránként (modell nélkül köti az ügyhöz), a válasz értékelése utána, a

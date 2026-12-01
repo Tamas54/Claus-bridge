@@ -32,7 +32,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -710,7 +710,9 @@ def test_leallitas_a_futo_munkat_megszakitja(db, kulcs):
     _run(fo())
     futasok = [d for _, d in _naplo(db, rid, F.TARGY_FUTAS)]
     assert [d["allapot"] for d in futasok] == ["megszakitva"]
+    assert futasok[0]["hiba"] == "a Kommandant állította meg futás közben"
     assert json.loads(_sor(db, rid)["description"])["allapot"] == "leallitva" and szolt == []
+    assert F.ujrainditando(db) == []                    # a valódi leállítás nem fut újra
 
 
 def test_egyszeri_ugynok_a_futas_utan_kesz(db, kulcs):
@@ -1744,3 +1746,98 @@ def test_a_nachtschicht_forrasa_tovabbra_is_csak_az_adatszervereket_keri(monkeyp
     import nachtschicht as N
     _run(N.BridgeForras(None, None).kulso_definiciok())
     assert sorted(kert) == sorted(N.KULSO_ENGEDETT)
+
+
+# ── 12-01: ÚJRAINDULÁS-ŐR — az élesítés szakította futás nem „a Kommandant megállította”, és újra fut ─────
+# (a Faber 09:01-es élesítése a #26-os ügynök kabinból adott Raiffeisen-utasítását így vitte el)
+
+def _elakad_es_megszakad(db, rid, **kw):
+    """Egy futás, amit senki nem állít le, de a feladata megszakad (mint újraindulásnál a folyamat leállása)."""
+    async def fo():
+        bent = asyncio.Event()
+
+        async def vegtelen(payload, *, purpose="", **_):
+            bent.set()
+            await asyncio.sleep(3600)
+        F.beallit(get_db=db, forras=lambda: Forras(), chat=vegtelen, telegram=None, elozmeny=None)
+        assert F.hatterben(rid, **kw) == {"indult": True}
+        await asyncio.wait_for(bent.wait(), 5)
+        _, task = F._FUTO[rid]
+        task.cancel()                                   # nincs `megszakit`: senki nem kérte
+        for _ in range(200):
+            if task.done():
+                break
+            await asyncio.sleep(0.01)
+    _run(fo())
+    return [d for _, d in _naplo(db, rid, F.TARGY_FUTAS)]
+
+
+def test_az_ujraindulas_szakitotta_futas_nem_a_kommandant_megallitasa(db, kulcs):
+    rid = _letrehoz(db)
+    futasok = _elakad_es_megszakad(db, rid, trigger="kabin", bemenet="Nézd meg a Raiffeisen termékeit", utasitas=True,
+                                   kuldo="a Kommandant")
+    e = futasok[-1]
+    assert e["allapot"] == F.ALLAPOT_UJRAINDULAS and e["hiba"] == F.UJRAINDULAS_HIBA
+    assert "Kommandant" not in e["hiba"] and e["ujrafuttatas"] is False
+    assert json.loads(_sor(db, rid)["description"])["allapot"] != "leallitva"
+    j = F.ujrainditando(db)
+    assert [x["rid"] for x in j] == [rid] and j[0]["feladva"] is False
+
+
+def test_az_ujraindulas_utan_egyszer_ujra_fut_ugyanazzal_a_bemenettel(db, kulcs, monkeypatch):
+    rid = _letrehoz(db)
+    _elakad_es_megszakad(db, rid, trigger="kabin", bemenet="Nézd meg a Raiffeisen termékeit", utasitas=True,
+                         kuldo="a Kommandant")
+    hivasok = []
+    monkeypatch.setattr(F, "hatterben", lambda r, **kw: hivasok.append((r, kw)) or {"indult": True})
+    F._UJRAINDULAS_KEZELT.clear()
+    k = _run(F.ujraindulas_utan(db, telegram=None))
+    assert [x["indult"] for x in k] == [True]
+    r, kw = hivasok[0]
+    assert r == rid and kw["bemenet"] == "Nézd meg a Raiffeisen termékeit" and kw["trigger"] == "kabin"
+    assert kw["utasitas"] is True and kw["kuldo"] == "a Kommandant" and kw["ujrafuttatas"] is True
+    # egyszer: a második lépés (és egy új folyamat is — az esemény a DB-ben van) már nem indítja
+    assert _run(F.ujraindulas_utan(db, telegram=None)) == []
+    F._UJRAINDULAS_KEZELT.clear()
+    assert _run(F.ujraindulas_utan(db, telegram=None)) == [] and len(hivasok) == 1
+
+
+def test_masodszor_is_megszakadt_ujrafuttatas_nem_porog_hanem_szol(db, kulcs, monkeypatch):
+    rid = _letrehoz(db)
+    e = _elakad_es_megszakad(db, rid, trigger="kabin", bemenet="x", ujrafuttatas=True)[-1]
+    assert e["allapot"] == F.ALLAPOT_UJRAINDULAS and e["hiba"] == F.UJRAINDULAS_FELADVA and e["ujrafuttatas"] is True
+    monkeypatch.setattr(F, "hatterben", lambda r, **kw: pytest.fail("nem indulhat harmadszor"))
+    szolt = []
+
+    async def tg(s):
+        szolt.append(s)
+    F._UJRAINDULAS_KEZELT.clear()
+    k = _run(F.ujraindulas_utan(db, telegram=tg))
+    assert [x["indult"] for x in k] == [False] and len(szolt) == 1 and "másodszor" in szolt[0]
+
+
+def test_a_regi_cimkeju_megszakitas_is_ujra_fut_ha_az_ugynok_nem_all(db, kulcs):
+    rid, rid2 = _letrehoz(db), _letrehoz(db, nev="Másik")
+    conn = db()
+    for r in (rid, rid2):
+        F.naplo(conn, r, F.TARGY_FUTAS, {"esemeny": "futas", "trigger": "kabin", "allapot": "megszakitva",
+                                         "hiba": F.REGI_MEGSZAKITAS_HIBA, "bemenet": "kérés", "kuldo": "a Kommandant"})
+    conn.commit()
+    F.leallit(conn, F._sor(conn, rid2), "kabin")         # a másikat a Kommandant tényleg leállította
+    conn.commit()
+    conn.close()
+    F._UJRAINDULAS_KEZELT.clear()
+    assert [x["rid"] for x in F.ujrainditando(db)] == [rid]
+
+
+def test_az_ablakon_kivuli_megszakadt_futas_nem_indul_ujra(db, kulcs):
+    rid = _letrehoz(db)
+    _elakad_es_megszakad(db, rid, trigger="kabin", bemenet="x")
+    kesobb = F._most() + timedelta(seconds=F.UJRAINDULAS_ABLAK_S + 60)
+    assert F.ujrainditando(db, most=kesobb) == []
+
+
+def test_a_cron_szal_hivja_az_ujraindulas_ort():
+    forras = (GYOKER / "server.py").read_text(encoding="utf-8")
+    hurok = forras[forras.index("async def _cron_loop"):]
+    assert "await feladat_ugynok.ujraindulas_utan()" in hurok
