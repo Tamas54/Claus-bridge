@@ -1484,6 +1484,12 @@ nyitott kérdések), a végén a források listája linkkel; dokumentumnál a St
   5. Ami a neten nyilvánosan elérhető, az NYILVÁNOS adat (a Kommandant, 11-24): kutasd, olvasd, idézd forrással — ehhez nem kell engedély.
   6. ELŐRE DOLGOZOL: ha marad keret, csináld meg azt is, amit a Kommandant a feladat után várhatóan kér (például a \
 dokumentumot, a következő ellenőrzést); ami kifelé hat, az csak tervezet.
+  7. SOHA ne küldd a Kommandantot, hogy ő nézze meg, ő keresse ki vagy ő csinálja meg — nincs „Mit tegyél” lista. Ami \
+eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és kimondod, milyen eszköz hiányzik hozzá.
+- ÁR (szállás, repülőjegy, bérlés, csomagút) csak DÁTUMMAL és LÉTSZÁMMAL jelenik meg: a foglaló- vagy irodaoldal \
+paraméterezett címét nyisd meg `web_scrape`-pel, ne a dátum nélküli főoldalt. Booking-minta: \
+`https://www.booking.com/hotel/<ország>/<szálloda>.hu.html?checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&group_adults=2&\
+no_rooms=1&selected_currency=HUF` (a szobaárak a lap szövegében, „HUF …”). Az utazási irodánál a turnus saját oldala.
 - NINCS „nem találtam” kibúvó, amíg van kör és keret (házi szabály): minden hiányra legalább két MÁSIK úton keress — \
 más keresőkifejezés, a hivatalos forrás (NJT, MNB, KSH, a cég hirdetménye/díjtáblázata/ÁSZF-je), és ha egy oldalt a \
 `web_fetch` nem nyit meg, próbáld `web_scrape`-pel, majd az `echolot` `scrape_url`-jét (`robust: true`: 7 szintű \
@@ -1513,8 +1519,13 @@ a találat, vagy a feladat eredményt kér); false, ha nincs semmi új."""
 #: megerősített” szakaszáról: „na itten probléma vagyon. Kapott eszközt a kereséshez?” — kapott, de 10 körből 5 után,
 #: a keret negyedénél feladta). Ha ilyen van, és maradt keret, a futás MAGÁTÓL visszamegy keresni — egyszer, és csak a
 #: hiányokra (`KIEGESZITO_KOR`).
+#: 12-01: + az AJÁNLÁSI SZABÁLY kifejezései. A #30-as Utazás-összevető „**adat hiányzik**, nem javaslom”, „egyik
+#: oldalról sem tudtam kiolvasni”, „nem igazolt” sorokkal a keret 37%-ánál leállt — a minta ezeket nem ismerte, így a
+#: hiány-őr kiegészítő köre el sem indult.
 HIANY_MINTA = re.compile(r"nem\s+tal[áa]l|nem\s+siker[üu]lt|nem\s+meger[őo]s[íi]tett|nem\s+[ée]rhet[őo]\s+el|"
-                         r"nincs\s+adat|nem\s+tudtam|nem\s+azonos[íi]tottam", re.IGNORECASE)
+                         r"nincs\s+adat|nem\s+tudtam|nem\s+azonos[íi]tottam|"
+                         r"adat\s+hi[áa]nyzik|hi[áa]nyzik:|nem\s+igazolt|nincs\s+igazolt|sem\s+tudtam|"
+                         r"nem\s+sz[áa]molhat[óo]|nem\s+tudom\s+megmondani", re.IGNORECASE)
 KIEGESZITO_KOR = """KIEGÉSZÍTŐ KÖR (a hiány-őr). Az első jelentésed KÉSZ, és VÁLTOZATLANUL megy a Kommandantnak. Ezek a \
 tételek maradtak benne nyitva:
 {hianyok}
