@@ -1703,3 +1703,44 @@ def test_ugynok_forras_pyramid_megvarja_es_a_valodi_arat_adja(monkeypatch):
         conn.execute("DELETE FROM ai_tasks WHERE id = ?", (tid,))
         conn.commit()
         conn.close()
+
+
+# ── 12-01: a VALÓDI forrás adja-e a Studiót, az Echolotot és az Engine-t ─────
+# A fenti hamis `Forras` mind a hat szervert visszaadta, az éles (`nachtschicht.BridgeForras`) csak a három
+# adatszervert kérte le — a Studio (pptx_build, wordcraft) 11-23 óta egyszer sem jutott el a feladat-ügynökhöz.
+
+def _kulso_mcp_hamis(monkeypatch):
+    import types
+
+    import kulso_mcp
+    kert = []
+    eszkozok = {"studio": ["pptx_build", "wordcraft", "files"], "echolot": ["search_news"], "engine": ["engine_search"],
+                "lexonomics": ["jogszabaly"], "medical": ["pubmed"], "makronom": ["get_macro_indicator"]}
+
+    async def _lista(nev, friss=False):
+        kert.append(nev)
+        return [types.SimpleNamespace(name=n, description=n, inputSchema={"type": "object"})
+                for n in eszkozok.get(nev, ["x"])], ""
+    monkeypatch.setattr(kulso_mcp, "_lista", _lista)
+    monkeypatch.setattr(kulso_mcp, "bekotott", lambda n: True)
+    return kert
+
+
+@pytest.mark.parametrize("sf", [False, True])
+def test_a_valodi_forras_a_studiot_az_echolotot_es_az_engine_t_is_adja(monkeypatch, sf):
+    kert = _kulso_mcp_hamis(monkeypatch)
+    import futar_kliens
+    monkeypatch.setattr(futar_kliens, "bekotve", lambda: False)
+    defs = _run(F.eszkoz_definiciok(F.UgynokForras(None, None), sf=sf))
+    nevek = {d["function"]["name"] for d in defs}
+    assert {"studio", "echolot", "engine", "lexonomics", "medical", "makronom"} <= nevek
+    studio = next(d for d in defs if d["function"]["name"] == "studio")
+    assert {"pptx_build", "wordcraft"} <= set(studio["function"]["parameters"]["properties"]["eszkoz"]["enum"])
+    assert sorted(kert) == sorted(F.KULSO_ENGEDETT | F.STUDIO | F.ECHOLOT_ENGINE)
+
+
+def test_a_nachtschicht_forrasa_tovabbra_is_csak_az_adatszervereket_keri(monkeypatch):
+    kert = _kulso_mcp_hamis(monkeypatch)
+    import nachtschicht as N
+    _run(N.BridgeForras(None, None).kulso_definiciok())
+    assert sorted(kert) == sorted(N.KULSO_ENGEDETT)

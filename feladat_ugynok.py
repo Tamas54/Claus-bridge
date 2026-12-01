@@ -1287,6 +1287,12 @@ class UgynokForras(ns.BridgeForras):
     """A Nachtschicht forrása, plusz a SiliconFlow-ügynökök a meglévő `ai_query` úton (a vitához). A tudásbázis-szabályt
     a HÍVÓ ellenőrzi (`vegrehajto`): ide csak nem érintett futás kérdése jut."""
 
+    async def kulso_definiciok(self) -> list:
+        """A Studio, az Echolot és az Engine is (12-01, a Kommandant: „az ügynök nem érte el a toolunkat”). A Nachtschicht
+        betöltője csak a három adatszervert kéri le, így az engedélylistán álló Studio (`pptx_build`, `wordcraft`) a
+        feladat-ügynökhöz 11-23 óta SOHA nem jutott el: a teszt hamis forrása adta, az éles nem."""
+        return await super().kulso_definiciok(KULSO_ENGEDETT | STUDIO | ECHOLOT_ENGINE)
+
     async def sf_ugynok(self, partner: str, kerdes: str) -> str:
         from feldwebel.responder import _execute_tool
         return await _execute_tool("ai_query", {"model": partner, "prompt": kerdes}, self.ctx, vedett=False)

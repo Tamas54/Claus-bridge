@@ -1651,10 +1651,11 @@ class BridgeForras:
         import futar_kliens
         return futar_kliens.bekotve()
 
-    async def kulso_definiciok(self) -> list:
-        """Csak az engedett külső szerverek eszközlistája — a többit (Echolot, Engine, Studio) meg sem szólítja."""
+    async def kulso_definiciok(self, szerverek: frozenset | None = None) -> list:
+        """Csak az engedett külső szerverek eszközlistája — a többit meg sem szólítja. Alapból a Nachtschichté
+        (`KULSO_ENGEDETT`: Echolot, Engine, Studio nélkül); a feladat-ügynök a szélesebb listáját adja át."""
         import kulso_mcp
-        nevek = [n for n in sorted(KULSO_ENGEDETT) if kulso_mcp.bekotott(n)]
+        nevek = [n for n in sorted(szerverek or KULSO_ENGEDETT) if kulso_mcp.bekotott(n)]
         listak = await asyncio.gather(*(kulso_mcp._lista(n) for n in nevek))
         return [kulso_mcp.eszkoz_definicio(n, l[0]) for n, l in zip(nevek, listak) if l and l[0]]
 
