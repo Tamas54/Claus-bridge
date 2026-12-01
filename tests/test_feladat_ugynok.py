@@ -1595,3 +1595,111 @@ def test_kimenet_letoltheto_a_bridge_tarolojabol():
     _run(F.letolthetove(br, None))
     assert br["letoltes_url"] == br["edit_url"]
     assert ui._dok_md(br) == "📄 **y.docx** — [⬇ Letöltés](https://bridge.example/api/uploads/5/download)"
+
+
+# ══ 12-01: PYRAMID A FELADAT-ÜGYNÖKNEK, A SAJÁT KERETÉBŐL ═════════════════════
+
+class ForrasPyramid(Forras):
+    def __init__(self, *, valos_usd=0.07, hiba=None, **kw):
+        super().__init__(**kw)
+        self.valos_usd, self.hiba = valos_usd, hiba
+
+    async def pyramid(self, cim, cel, feladatok, *, kiado):
+        self.hivasok.append(("pyramid", cel, dict(feladatok), kiado))
+        if self.hiba:
+            return {"error": self.hiba, "task_id": 9}
+        return {"task_id": 9, "status": "completed", "hibakod": "", "koltes_usd": self.valos_usd,
+                "eredmeny": "## szintézis (Koordinátori összefoglaló)\nA három nézőpont szerint a kamat marad.",
+                "agentek": sorted(feladatok) or ["deepseek", "glm5", "kimi"]}
+
+
+def test_pyramid_kulon_feladatokkal_a_sajat_keretbol(db, kulcs):
+    rid = _letrehoz(db, keret_usd=0.50)
+    f = ForrasPyramid(valos_usd=0.07)
+    kapu = Kapu([_valasz(hivasok=[("pyramid", {"cel": "A decemberi MNB-döntés", "feladatok": {
+        "kimi": "gyűjtsd a forrásokat", "glm5": "írd meg a táblázatot"}})]), _zaro()])
+    e, _, _ = _futtat(db, rid, kapu, forras=f)
+    assert ("pyramid", "A decemberi MNB-döntés", {"kimi": "gyűjtsd a forrásokat", "glm5": "írd meg a táblázatot"},
+            F.azonosito(rid)) in f.hivasok
+    p = e["pyramid"][0]
+    assert p["task_id"] == 9 and p["allapot"] == "completed" and p["koltes_usd"] == pytest.approx(0.07)
+    assert e["koltes_usd"] >= 0.07 and e["koltes_becsult"] is True               # a valódi ár a futás költésében
+    tool = [m for m in kapu.hivasok[1][1]["messages"] if m.get("role") == "tool"][-1]
+    assert "a kamat marad" in _tartalom(tool["content"])
+
+
+def test_pyramid_mindharom_feladatok_nelkul_es_a_keret_elott_megall(db, kulcs):
+    rid = _letrehoz(db, keret_usd=0.10)                                       # 3 agent + szintézis becslése > 0,10
+    f = ForrasPyramid()
+    kapu = Kapu([_valasz(hivasok=[("pyramid", {"cel": "Elemezzétek a forint mai gyengülését"})]), _zaro()])
+    e, _, _ = _futtat(db, rid, kapu, forras=f)
+    assert not [h for h in f.hivasok if h[0] == "pyramid"], "a keret fölött is elindult"
+    tool = [m for m in kapu.hivasok[1][1]["messages"] if m.get("role") == "tool"][-1]
+    assert "túllépné a futás keretét" in _tartalom(tool["content"])
+
+
+def test_pyramid_tudasbazis_tartalmu_futasbol_nem_indul(db, kulcs):
+    rid = _letrehoz(db)
+    f = ForrasPyramid(tudasbazis="TITKOS-KB-777")
+    kapu = Kapu([_valasz(hivasok=[("tudasbazis", {"kerdes": "mit mondtam?"})]),
+                 _valasz(hivasok=[("pyramid", {"cel": "TITKOS-KB-777 — elemezzétek"})]), _zaro()])
+    e, _, _ = _futtat(db, rid, kapu, forras=f)
+    assert not [h for h in f.hivasok if h[0] == "pyramid"] and e["pyramid"] == []
+    tool = [m for m in kapu.hivasok[2][1]["messages"] if m.get("role") == "tool"][-1]
+    assert json.loads(_tartalom(tool["content"]))["error"] == F.SF_PARTNER_HIBA
+
+
+def test_pyramid_ismeretlen_agent_es_futasonkenti_plafon(db, kulcs):
+    rid = _letrehoz(db, keret_usd=2.0)
+    f = ForrasPyramid()
+    hiv = [("pyramid", {"cel": "x", "feladatok": {"gpt": "y"}})] + [("pyramid", {"cel": f"c{i}"}) for i in range(3)]
+    kapu = Kapu([_valasz(hivasok=[h]) for h in hiv] + [_zaro()])
+    e, _, _ = _futtat(db, rid, kapu, forras=f)
+    assert len([h for h in f.hivasok if h[0] == "pyramid"]) == F.PYRAMID_MAX
+    assert len(e["pyramid"]) == F.PYRAMID_MAX
+
+
+def test_pyramid_az_eszkozlistaban_es_a_kapu_ismeri():
+    import bizalom
+    import asyncio as _a
+    for sf in (False, True):
+        nevek = {t["function"]["name"] for t in _a.run(F.eszkoz_definiciok(Forras(), sf=sf))}
+        assert "pyramid" in nevek
+    assert bizalom.osztaly("pyramid", {}) == "tervezet" and F.engedett("pyramid", {}) is None
+    assert "ai_task" in F.TILTOTT, "a nyers ai_task a keret megkerülése lenne — az marad tiltva"
+
+
+def test_ugynok_forras_pyramid_megvarja_es_a_valodi_arat_adja(monkeypatch):
+    import server as S
+    conn = S.get_db()
+    cur = conn.execute("INSERT INTO ai_tasks (title, description, assigned_by, status, created_at) "
+                       "VALUES ('py-teszt', 'd', 'ugynok:1', 'completed', ?)", (S.now(),))
+    tid = cur.lastrowid
+    conn.execute("UPDATE ai_tasks SET koltes_usd = 0.042 WHERE id = ?", (tid,))
+    conn.execute("INSERT INTO ai_task_results (task_id, agent, role, content, timestamp) VALUES (?, 'kimi', 'kutató', "
+                 "'Kimi eredménye', ?)", (tid, S.now()))
+    conn.execute("INSERT INTO ai_task_results (task_id, agent, role, content, timestamp) VALUES (?, 'szintézis', "
+                 "'Koordinátori összefoglaló', 'A SZINTÉZIS', ?)", (tid, S.now()))
+    conn.commit()
+    conn.close()
+    kapott = []
+
+    async def indito(**kw):
+        kapott.append(kw)
+        return json.dumps({"task_id": tid})
+
+    class Ctx:
+        capture_state = {"_ai_task_func": indito}
+    try:
+        r = _run(F.UgynokForras(Ctx(), S.get_db).pyramid("cím", "a cél", {"kimi": "kutass"}, kiado="ugynok:1"))
+        assert r["status"] == "completed" and r["koltes_usd"] == pytest.approx(0.042)
+        assert "A SZINTÉZIS" in r["eredmeny"] and "Kimi eredménye" not in r["eredmeny"] and r["agentek"] == ["kimi"]
+        at = json.loads(kapott[0]["agent_tasks"])
+        assert "KÖZÖS CÉL: a cél" in at["kimi"]["prompt"] and "A TE FELADATOD: kutass" in at["kimi"]["prompt"]
+        assert kapott[0]["assigned_by"] == "ugynok:1"
+    finally:
+        conn = S.get_db()
+        conn.execute("DELETE FROM ai_task_results WHERE task_id = ?", (tid,))
+        conn.execute("DELETE FROM ai_tasks WHERE id = ?", (tid,))
+        conn.commit()
+        conn.close()

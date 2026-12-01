@@ -143,6 +143,7 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "tweet_tervezet": "tervezet", "hog_keszit": "tervezet",
     "create_task": "ir", "list_tasks": "olvas",
     "ai_query": "olvas", "ai_task": "tervezet", "read_task_results": "olvas",   # belső konzultáció (a kínai-őr külön)
+    "pyramid": "tervezet",                  # 12-01: a feladat-ügynök Pyramid-feladata (ai_task a saját keretéből)
     "web_fetch": "olvas", "web_search": "olvas", "web_scrape": "olvas", "magyar_kozlony": "olvas",
     "echolot_query": "olvas", "read_memory": "olvas", "search_memory": "olvas", "search_discussions": "olvas",
     "list_recipes": "olvas", "execute_recipe": "ir", "create_recipe": "beallit", "schedule_recipe": "beallit",

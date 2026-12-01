@@ -1076,6 +1076,28 @@ SAJAT_NS = ns.SAJAT
 JAVASLAT = frozenset({"calendar_create", "tweet_tervezet"})
 #: Együttműködés: a végrehajtó a Kommandant által adott jogosultság szerint dönt (`vitapartnerek`, `utasithat`).
 EGYUTT = frozenset({"megvitat", "utasit"})
+#: PYRAMID (12-01, a Kommandant: „használhassák a pyramidot … az agenteknek el kell érniük a toolokat”): a három
+#: rizsrakéta EGY feladaton — ugyanazon (mind a három) vagy agentenként MÁS feladattal, egyszerre, eszközökkel, a végén
+#: szintézissel. A SAJÁT keretből: indítás előtt a becslés foglal, a végén a valódi ár (`ai_tasks.koltes_usd`) könyvel.
+#: Tudásbázis-tartalmú futásból nem indul (kínai modellek). Futásonként legfeljebb PYRAMID_MAX.
+PYRAMID = frozenset({"pyramid"})
+PYRAMID_AGENSEK = ("kimi", "deepseek", "glm5")
+PYRAMID_MAX = 2
+PYRAMID_AGENS_BECSLES_USD = 0.06        # egy agent eszközös köre (Venice, mérve 11-30: 0,01–0,05 $)
+PYRAMID_SZINTEZIS_BECSLES_USD = 0.03
+PYRAMID_VAR_S = 600.0
+PYRAMID_EREDMENY_MAX = 12_000
+PYRAMID_DEF = {"type": "function", "function": {
+    "name": "pyramid",
+    "description": ("A PYRAMID: Kimi, DeepSeek és GLM egyszerre dolgozik (web, böngésző, Echolot, StatData, jog, Engine), "
+                    "a végén szintézissel; megvárja az eredményt. Mind ugyanazon (`feladatok` nélkül), vagy agentenként "
+                    "MÁS feladattal (`feladatok`: csak a megnevezettek dolgoznak). Nagyobb kutatáshoz, több szempontú "
+                    "elemzéshez; a saját keretedből megy. Tudásbázis-tartalmú futásból nem indítható."),
+    "parameters": {"type": "object", "properties": {
+        "cel": {"type": "string", "description": "a közös cél és háttér, önállóan (az agentek nem látják a futásodat)"},
+        "feladatok": {"type": "object", "description": "{kimi|deepseek|glm5: saját feladat} — elhagyva mind a "
+                                                      "három a `cel`-en dolgozik"},
+    }, "required": ["cel"]}}}
 #: A Studio (a Kommandant saját dokumentum-motorja) — 11-23, a Kommandant: „HASZNÁLHATÓ LEGYEN AZ ESZKÖZ”. A gépi
 #: műveletek (Word-szerkesztő `wordcraft`, átalakítás, diasor kész diákból, ellenőrzés, fájlok) mindig mennek; az
 #: AI-lépései (DeepSeek a SiliconFlow-n) nem — azt a szöveget az ügynök maga írja (`futar_kliens.studio_ai_lepes`).
@@ -1093,7 +1115,7 @@ ELJARAS = frozenset({"eljaras"})
 #: ügynöknek; hálózatos futtatást feladat-ügynök nem kér (kifelé hat: csak a Kommandant körében, éles kapuval)
 GEP = frozenset({"python_futtatas"})
 ENGEDETT = (FELDWEBEL_ENGEDETT | KULSO_ENGEDETT | SAJAT_NS | JAVASLAT | EGYUTT | ns.BELSO | STUDIO | ECHOLOT_ENGINE
-            | ELJARAS | GEP)
+            | ELJARAS | GEP | PYRAMID)
 #: Kimondottan tiltott (a teszt egyenként ellenőrzi; az engedélylista miatt amúgy sem futnának).
 TILTOTT = frozenset({
     "send_email", "send_message", "send_file_email", "export_task", "create_calendar_event",   # küldés, naptárírás
@@ -1195,6 +1217,7 @@ async def eszkoz_definiciok(forras, *, sf: bool = False, ugynok: dict | None = N
     defs += [t for t in await forras.kulso_definiciok() if t["function"]["name"] in KULSO_ENGEDETT | STUDIO | ECHOLOT_ENGINE]
     defs += ns.SAJAT_DEFS
     defs += _egyutt_defs(ugynok or {})
+    defs.append(PYRAMID_DEF)
     if not sf and not any(t["function"]["name"] == "eljaras" for t in defs):
         import eljaras_bekotes
         defs.append(eljaras_bekotes.ELJARAS_DEF)
@@ -1267,6 +1290,44 @@ class UgynokForras(ns.BridgeForras):
     async def sf_ugynok(self, partner: str, kerdes: str) -> str:
         from feldwebel.responder import _execute_tool
         return await _execute_tool("ai_query", {"model": partner, "prompt": kerdes}, self.ctx, vedett=False)
+
+    async def pyramid(self, cim: str, cel: str, feladatok: dict, *, kiado: str, var_s: float = PYRAMID_VAR_S) -> dict:
+        """Pyramid-feladat (a szerver `ai_task`-ja: broadcast vagy dispatch), MEGVÁRVA. → {task_id, status, eredmeny,
+        koltes_usd} vagy {error}. A szerver `ai_task`-ja háttérben fut; itt az `ai_tasks` sorát nézzük."""
+        indito = (getattr(self.ctx, "capture_state", None) or {}).get("_ai_task_func")
+        if indito is None:
+            return {"error": "a Pyramid most nem érhető el (ai_task nincs bekötve)"}
+        hivas = {"title": cim[:120], "description": cel, "assigned_by": kiado}
+        if feladatok:
+            hivas["agent_tasks"] = json.dumps({k: {"prompt": f"KÖZÖS CÉL: {cel}\n\nA TE FELADATOD: {v}"}
+                                               for k, v in feladatok.items()}, ensure_ascii=False)
+        r = json.loads(await indito(**hivas))
+        tid = r.get("task_id")
+        if not tid:
+            return {"error": f"a Pyramid nem indult: {str(r.get('error') or r)[:300]}"}
+        hatar = time.monotonic() + var_s
+        while True:
+            conn = self.get_db()
+            try:
+                sor = conn.execute("SELECT status, COALESCE(error_code, '') AS error_code, "
+                                   "COALESCE(koltes_usd, 0) AS koltes_usd FROM ai_tasks WHERE id = ?", (tid,)).fetchone()
+                eredm = []
+                if sor is not None and sor["status"] in ("completed", "failed"):
+                    eredm = conn.execute("SELECT agent, role, content FROM ai_task_results WHERE task_id = ? "
+                                         "ORDER BY id", (tid,)).fetchall()
+            finally:
+                conn.close()
+            if sor is not None and sor["status"] in ("completed", "failed"):
+                break
+            if time.monotonic() > hatar:
+                return {"error": f"a Pyramid #{tid} {int(var_s // 60)} perc alatt nem végzett — az eredményt később a "
+                                 f"kabinban látod", "task_id": tid}
+            await asyncio.sleep(3)
+        szint = [x for x in eredm if str(x["agent"]) == "szintézis"]
+        szoveg = "\n\n".join(f"## {x['agent']} ({x['role']})\n{x['content']}" for x in (szint or eredm))
+        return {"task_id": tid, "status": sor["status"], "hibakod": sor["error_code"],
+                "koltes_usd": float(sor["koltes_usd"] or 0.0), "eredmeny": szoveg[:PYRAMID_EREDMENY_MAX],
+                "agentek": [str(x["agent"]) for x in eredm if str(x["agent"]) != "szintézis"]}
 
 
 # ══ A FUTÁS ════════════════════════════════════════════════════════════════
@@ -1628,6 +1689,7 @@ class Nyom:
     javaslatok: list = field(default_factory=list)
     vitak: list = field(default_factory=list)
     utasitasok: list = field(default_factory=list)
+    pyramid: list = field(default_factory=list)          # 12-01: a futás Pyramid-feladatai (task_id, cél, ár)
     tudasbazis: bool = False            # a futás tudásbázis-tartalmú (olvasott, érintett bemenet, érintett partner)
     #: HOPSZ (11-23, hopsz.py): a futás eszközhívásai és hibái — a végén a képesség-hiányból Faber-kérelem lesz
     hopsz_kor: object = None
@@ -1656,6 +1718,43 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
 
     def _vedett() -> bool:
         return nyom.tudasbazis or u["tudasbazis_erintett"]
+
+    async def _pyramid(args: dict) -> str:
+        """12-01: Pyramid-feladat a futás SAJÁT keretéből (lásd PYRAMID_DEF)."""
+        if _vedett():
+            return ns._hiba(SF_PARTNER_HIBA)
+        cel_ = str(args.get("cel") or "").strip()[:VITA_KERDES_MAX]
+        if not cel_:
+            return ns._hiba("üres cél — írd le önállóan, min dolgozzanak")
+        fk = args.get("feladatok") or {}
+        if isinstance(fk, str):
+            try:
+                fk = json.loads(fk)
+            except ValueError:
+                fk = {}
+        fk = {str(k): str(v).strip()[:VITA_KERDES_MAX] for k, v in (fk if isinstance(fk, dict) else {}).items()
+              if str(v or "").strip()}
+        rossz = sorted(k for k in fk if k not in PYRAMID_AGENSEK)
+        if rossz:
+            return ns._hiba(f"ismeretlen agent: {', '.join(rossz)} — csak {', '.join(PYRAMID_AGENSEK)}")
+        if len(nyom.pyramid) >= PYRAMID_MAX:
+            return ns._hiba(f"ebben a futásban elfogyott a Pyramid-keret ({PYRAMID_MAX} feladat) — dolgozz az "
+                            f"eredményekből")
+        becsles = (len(fk) or len(PYRAMID_AGENSEK)) * PYRAMID_AGENS_BECSLES_USD + PYRAMID_SZINTEZIS_BECSLES_USD
+        szamla.foglal(becsles, "a Pyramid-feladat")
+        szamla.usd += becsles               # előre könyvelve: ha a futás közben megszakad, a keret akkor is látja
+        szamla.becsult = True
+        r = await forras.pyramid(f"{nev}: {cel_[:80]}", cel_, fk, kiado=sajat_azon)
+        valos = float(r.get("koltes_usd") or 0.0)
+        if valos > 0:
+            szamla.usd += valos - becsles   # a valódi ár (ai_tasks.koltes_usd) a becslés helyett
+        nyom.pyramid.append({"task_id": r.get("task_id"), "cel": cel_, "feladatok": fk,
+                             "allapot": r.get("status") or "hiba", "koltes_usd": round(valos or becsles, 6)})
+        if r.get("error"):
+            return ns._hiba(str(r["error"]))
+        return json.dumps({"task_id": r["task_id"], "allapot": r["status"], "hibakod": r.get("hibakod") or "",
+                           "agentek": r.get("agentek") or [], "koltes_usd": round(valos or becsles, 4),
+                           "eredmeny": r["eredmeny"]}, ensure_ascii=False)
 
     async def _megvitat(args: dict) -> str:
         pid, kerdes = str(args.get("partner") or ""), str(args.get("kerdes") or "").strip()[:VITA_KERDES_MAX]
@@ -1840,6 +1939,8 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
                 e = json.dumps(r, ensure_ascii=False)
             elif eszkoz == "megvitat":
                 e = await _megvitat(args)
+            elif eszkoz == "pyramid":
+                e = await _pyramid(args)
             elif eszkoz == "utasit":
                 e = await _utasit(args)
             elif eszkoz in ELJARAS:
@@ -2371,7 +2472,7 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
              "utasitas": bool(utasitas and bemenet),
              "dokumentumok": [{k: d[k] for k in DOK_KULCSOK if d.get(k) is not None} for d in t.dokumentumok],
              "tervezetek": [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")} for x in t.tervezetek],
-             "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok,
+             "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok, "pyramid": nyom.pyramid,
              "notes": notes[:8],
              "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek}
         conn = get_db()

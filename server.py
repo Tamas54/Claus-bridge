@@ -523,6 +523,9 @@ def init_db():
     # bizonyítja, hogy hibátlanok voltak, csak azt, hogy nem mértük.
     _ensure_column(conn, "ai_task_results", "error_code", "TEXT DEFAULT ''")
     _ensure_column(conn, "ai_tasks", "error_code", "TEXT DEFAULT ''")
+    # 12-01: a feladat valódi költsége (a hívás-számla végösszege) — a feladat-ügynök Pyramid-hívása ezt terheli a
+    # saját keretére (feladat_ugynok `pyramid`), és a Kommandant is látja, mibe került
+    _ensure_column(conn, "ai_tasks", "koltes_usd", "REAL DEFAULT 0")
 
     # S-002: a kihagyás-ledger bootkor jöjjön létre, hogy a `get_status`
     # forró útján az OLVASÓ ne futtasson DDL-t minden hívásra.
@@ -9763,7 +9766,22 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
     conn.execute("UPDATE ai_tasks SET status = 'completed', completed_at = ? WHERE id = ?", (now(), task_id))
     conn.commit()
     conn.close()
+    _ai_task_koltes_ir(task_id, _feladat_szamla)
     logger.info("AI task #%d completed", task_id)
+
+
+def _ai_task_koltes_ir(task_id: int, szamla) -> None:
+    """A feladat hívás-számlájának végösszege az `ai_tasks.koltes_usd`-be (12-01). Sosem dob."""
+    try:
+        conn = get_db()
+        try:
+            conn.execute("UPDATE ai_tasks SET koltes_usd = ? WHERE id = ?",
+                         (round(float(getattr(szamla, "usd", 0.0) or 0.0), 6), task_id))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("AI task #%s: a költség nem íródott be: %s", task_id, e)
 
 
 @mcp.tool()
@@ -10327,6 +10345,7 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                 conn2.close()
                 logger.info("AI task #%d dispatch completed: %s", task_id, list(results.keys()))
             finally:
+                _ai_task_koltes_ir(task_id, _feladat_szamla)      # a bukott futás költsége is (12-01)
                 loop.close()
 
         _run_dispatch = _ai_task_kor(_run_dispatch, "ai_task/dispatch", task_id, title, description)   # a NYOM köre (01)
