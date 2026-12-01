@@ -63,7 +63,7 @@ def test_kodhiba_fabernek_emberi_teendo_telegramra(get_db):
                            echolot={"verdict": "healthy", "summary": "EGÉSZSÉGES"},
                            siliconflow={"verdict": "transient", "summary": "ÁTMENETI"}),
                      get_db=get_db, faber_kerelem=fk, telegram=t, memoria_ir=memoria_ir, most=1000.0))
-    assert out == {"faber": ["searxng"], "ember": ["google"], "kihagyva": []}
+    assert out == {"faber": ["searxng"], "ember": ["google"], "kihagyva": [], "mulo": [], "csatlakozott": []}
     assert len(faber) == 1 and "`searxng`" in faber[0] and "HTTP 403" in faber[0] and "próbát" in faber[0]
     assert any("Gmail és a Naptár" in x and "Publish app" in x for x in tg)
     assert any("átadtam a Fabernek" in x for x in tg)
@@ -175,7 +175,7 @@ def test_halozati_botlas_ujramerve_zold_nem_faber_kerelem(get_db):
     hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_ZOLD)
     out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
                      memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer, alszik=alszik))
-    assert out == {"faber": [], "ember": [], "kihagyva": ["echolot"]}
+    assert out == {"faber": [], "ember": [], "kihagyva": ["echolot"], "mulo": [], "csatlakozott": []}
     assert faber == [] and tg == []
     assert hivasok == ["echolot"] and szunetek == [O.UJRAMERES_S[0]]   # az első zöld után nem mér tovább
     assert not O._mar_jelezve(get_db, "echolot_kod", 1001.0)          # a következő kör újra mérhet és szólhat
@@ -270,3 +270,65 @@ def test_a_cron_hatterben_inditja_az_ujramero_kort():
     forras = open("server.py", encoding="utf-8").read()
     assert "create_task(_onjavito_kor())" in forras and "_ONJAVITO_FUTO.add(" in forras
     assert "ujramer=_onjavito_ujrameres" in forras
+
+
+# ── web-Claus #3326 (12-01): a múló hibák számlálója és szervenként egy függő újramérés ──
+
+def test_a_mulo_halozati_hibak_a_harmadiknal_egy_osszesitett_jelzest_adnak(get_db, monkeypatch):
+    """Egyenként csak naplósor; 24 órán belül a 3. esetnél EGY Telegram-jelzés időpontokkal és a hiba fajtájával, és
+    24 órán belül nem ismétlődik. Faber-kérelem nincs (a hálózat nem kódhiba)."""
+    monkeypatch.delenv("ONJAVITAS_MULO_KUSZOB", raising=False)
+    faber, tg, fk, t = _hivasok()
+    outok = []
+    for i, most in enumerate((1000.0, 1000.0 + 6 * 3600, 1000.0 + 12 * 3600, 1000.0 + 18 * 3600)):
+        hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_ZOLD)
+        outok.append(_run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                                memoria_ir=memoria_ir, most=most, ujramer=ujramer, alszik=alszik)))
+    assert [o["mulo"] for o in outok] == [[], [], ["echolot"], []]
+    assert faber == [] and len(tg) == 1
+    assert "3-szor" in tg[0] and "handshake operation timed out" in tg[0] and "UTC" in tg[0]
+    assert tg[0].count("• ") == 3
+
+
+def test_a_mulo_hibak_24_oran_tul_kiesnek_es_a_kuszob_allithato(get_db, monkeypatch):
+    faber, tg, fk, t = _hivasok()
+    for most in (1000.0, 1000.0 + O.MULO_ABLAK_S + 10):
+        hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_ZOLD)
+        _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                   memoria_ir=memoria_ir, most=most, ujramer=ujramer, alszik=alszik))
+    assert tg == []                                                    # az első kiesett az ablakból: 1 eset
+    monkeypatch.setenv("ONJAVITAS_MULO_KUSZOB", "2")
+    hivasok, szunetek, ujramer, alszik = _ujramero(ECHOLOT_ZOLD)
+    out = _run(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                     memoria_ir=memoria_ir, most=1000.0 + O.MULO_ABLAK_S + 20, ujramer=ujramer, alszik=alszik))
+    assert out["mulo"] == ["echolot"] and "2-szor" in tg[0]
+
+
+def test_szervenkent_egy_fuggo_ujrameres_a_masodik_kor_csatlakozik(get_db):
+    """Amíg egy kör várakozva méri az echolotot, a második kör ugyanarra a lelete nem indít újat: csatlakozik."""
+    faber, tg, fk, t = _hivasok()
+    hivasok = []
+
+    async def menet():
+        kapu = asyncio.Event()
+
+        async def lassu_alszik(s):
+            await kapu.wait()
+
+        async def ujramer(komp):
+            hivasok.append(komp)
+            return ECHOLOT_ZOLD
+
+        elso = asyncio.create_task(O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk,
+                                         telegram=t, memoria_ir=memoria_ir, most=1000.0, ujramer=ujramer,
+                                         alszik=lassu_alszik))
+        await asyncio.sleep(0)
+        assert "echolot" in O._FUGGO
+        masodik = await O.kor(_diag(echolot=ECHOLOT_HALOZATI), get_db=get_db, faber_kerelem=fk, telegram=t,
+                              memoria_ir=memoria_ir, most=1060.0, ujramer=ujramer, alszik=lassu_alszik)
+        kapu.set()
+        return await elso, masodik
+    elso, masodik = _run(menet())
+    assert masodik["csatlakozott"] == ["echolot"] and masodik["faber"] == [] and masodik["kihagyva"] == []
+    assert elso["kihagyva"] == ["echolot"] and hivasok == ["echolot"]  # egyetlen újramérés futott
+    assert O._FUGGO == set() and faber == [] and tg == []

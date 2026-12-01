@@ -1766,11 +1766,15 @@ async def get_status(caller: str = "") -> str:
     total_memory = conn.execute("SELECT COUNT(*) as c FROM shared_memory").fetchone()["c"]
 
     last_session = conn.execute("SELECT instance, summary, timestamp FROM session_logs ORDER BY timestamp DESC LIMIT 2").fetchall()
+    # #3339/3: a darabszám mellé a legrégebbi olvasatlan kora — egy 26 órás olvasatlan levél hiba, egy kétperces nem
+    import postajelzo
+    unread_kor = {p: postajelzo.legregebbi_olvasatlan_ora(conn, p) for p in ("cli-claus", "web-claus", "kommandant")}
 
     conn.close()
     return json.dumps({
         "instances": _presence_view(heartbeats_rows),
         "unread": {"cli-claus": unread_cli, "web-claus": unread_web, "kommandant": unread_kmd},
+        "unread_legregebbi_ora": unread_kor,
         "open_tasks": open_tasks,
         "open_discussions": open_discussions,
         "total_messages": total_messages,
@@ -13433,6 +13437,14 @@ try:
     logger.info("Presence middleware registered (throttle=%ds)", presence.throttle_seconds())
 except Exception as _pres_e:  # noqa: BLE001 — a jelenlét sosem akadályozhatja a bootot
     logger.error("Presence middleware NOT registered: %s", _pres_e)
+
+# POSTAJELZŐ (web-Claus #3339, 2026-12-02): a hívó olvasatlan postája minden eszközválaszban (`_posta`), hogy a webes
+# Claude is lássa, mi vár rá — eddig a Kommandant volt a futár a két Claus között.
+try:
+    import postajelzo
+    mcp.add_middleware(postajelzo.build_middleware(get_db))
+except Exception as _posta_e:  # noqa: BLE001 — a jelző sosem akadályozhatja a bootot
+    logger.error("Postajelző middleware NOT registered: %s", _posta_e)
 
 _init_google_services_with_timeout()
 _start_capture_background()

@@ -15,6 +15,10 @@ A KÖR (a cron-szálból, `PERIODUS_S`-enként)
 4. A CSAK HÁLÓZATI leletet (minden bukott próba `transport:` — a szerv nem válaszolt, nem rosszat válaszolt) a kör
    `UJRAMERES_S` szünetekkel újraméri, és csak akkor szól, ha akkor is hibás (Faber #18, 12-01). Ezért a kör a
    cron-szálból háttérfeladatként indul: a percekig tartó várakozás nem tarthatja fel a percre pontos cront.
+5. A magától elmúló hálózati hibát szervenként számolja (24 óra, shared_memory); a küszöbnél (ONJAVITAS_MULO_KUSZOB,
+   alap 3) EGY összesített Telegram-jelzés megy időpontokkal és a hiba fajtájával (web-Claus #3326/1, 12-02).
+6. Szervenként legfeljebb egy függő újramérés: ha egy kör épp várakozva méri, a következő kör lelete ahhoz
+   csatlakozik, nem indít másodikat (#3326/2).
 
 Szándékosan NEM javít magától élesben: a kód a Faber munkafájában készül, és a Kommandant [Mehet]-je nélkül nem
 kerül ki. „Javaslat követett változásként, az ember felel.”
@@ -22,8 +26,10 @@ kerül ki. „Javaslat követett változásként, az ember felel.”
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
+import os
 import time
 from typing import Awaitable, Callable
 
@@ -41,6 +47,26 @@ KULCS_ELOTAG = "onjavitas_jelzes_"
 # A tartós hálózati hiba viszont valódi (10-16…19: a GCP-kimenet IP-szinten tiltotta az Echolotot, napokig): ha a hiba
 # az újramérésekkor is megvan, a kérelem kimegy, és megmondja, mennyi ideig tartott.
 UJRAMERES_S: tuple[float, ...] = (180.0, 600.0)   # az újramérések előtti szünetek (3 és további 10 perc)
+
+# A MÚLÓ HÁLÓZATI HIBA IS ADAT (web-Claus #3326/1, 12-01). Ami az újraméréskor magához tér, abból nincs kérelem — de ha
+# egy szervnél 24 órán belül többször megtörténik, az mintázat (pl. a TLS-kézfogás akadozása a szerver oldalán), és
+# egyenként senki nem látná: „a csend és a jó egészség nem ugyanaz”. Ezért szervenként számoljuk (shared_memory, így
+# újraindulás után is), és a küszöbnél EGY összesített jelzés megy, időpontokkal és a hiba fajtájával.
+MULO_ABLAK_S = 24 * 3600
+MULO_KULCS_ELOTAG = "onjavitas_mulo_"
+MULO_KUSZOB_ALAP = 3
+
+#: szervenként legfeljebb EGY függő újramérés (web-Claus #3326/2): ha egy kör épp várakozva méri a szervet, a következő
+#: kör ugyanarra a szervre talált lelete ahhoz csatlakozik (az a kör dönt és szól), nem indít második várakozást.
+_FUGGO: set[str] = set()
+
+
+def mulo_kuszob() -> int:
+    """Hány múló hálózati hiba 24 órán belül, amire összesített jelzés megy (ONJAVITAS_MULO_KUSZOB, alap 3)."""
+    try:
+        return max(1, int(os.environ.get("ONJAVITAS_MULO_KUSZOB", MULO_KUSZOB_ALAP)))
+    except ValueError:
+        return MULO_KUSZOB_ALAP
 
 #: (komponens, jel a leletben, az EGY emberi lépés) — ezeket kód nem javítja meg.
 EMBERI = (
@@ -118,12 +144,37 @@ def _hibas(lelet: dict) -> bool:
 
 async def _ujramer_halozatiakat(jeloltek: list[tuple[str, dict]], ujramer: Callable[[str], Awaitable[dict]],
                                 szunetek: tuple[float, ...], alszik: Callable[[float], Awaitable],
-                                kihagyva: list[str]) -> list[tuple[str, dict]]:
-    """A csak hálózati leletű szerveket a szünetek után újraméri. Ami közben magához tér, az kimarad (`kihagyva`);
-    ami hálózatin kívüli hibára vált (a szerv már válaszol, de rosszat), az a friss lelettel megy tovább; ami végig
-    hálózati hibás, az `ujramerve_perc`-cel (hány perccel az első mérés után bukott újra). → a szólandó leletek."""
+                                kihagyva: list[str], helyreallt: list[tuple[str, dict]] | None = None,
+                                csatlakozott: list[str] | None = None) -> list[tuple[str, dict]]:
+    """A csak hálózati leletű szerveket a szünetek után újraméri. Ami közben magához tér, az kimarad (`kihagyva`, és
+    az eredeti lelettel a `helyreallt`-ba — a múló hibák számlálójához); ami hálózatin kívüli hibára vált (a szerv már
+    válaszol, de rosszat), az a friss lelettel megy tovább; ami végig hálózati hibás, az `ujramerve_perc`-cel (hány
+    perccel az első mérés után bukott újra). Amit egy MÁSIK kör már épp újramér, az ahhoz csatlakozik
+    (`csatlakozott`): itt nem mérjük, és nem szólunk róla. → a szólandó leletek."""
     allas = dict(jeloltek)
-    figyelt = [k for k, lelet in jeloltek if halozati_lelet(lelet)]
+    eredeti = dict(jeloltek)
+    figyelt = []
+    for k, lelet in jeloltek:
+        if not halozati_lelet(lelet):
+            continue
+        if k in _FUGGO:
+            allas.pop(k)
+            if csatlakozott is not None:
+                csatlakozott.append(k)
+            logger.info("onjavitas: `%s` újramérése már fut egy korábbi körben — ahhoz csatlakozik", k)
+            continue
+        figyelt.append(k)
+    sajat = set(figyelt)
+    _FUGGO.update(sajat)
+    try:
+        return await _ujramer_ciklus(jeloltek, allas, eredeti, figyelt, ujramer, szunetek, alszik, kihagyva,
+                                     helyreallt)
+    finally:
+        _FUGGO.difference_update(sajat)
+
+
+async def _ujramer_ciklus(jeloltek, allas, eredeti, figyelt, ujramer, szunetek, alszik, kihagyva,
+                          helyreallt) -> list[tuple[str, dict]]:
     eltelt = 0.0
     for szunet in szunetek:
         if not figyelt:
@@ -142,6 +193,8 @@ async def _ujramer_halozatiakat(jeloltek: list[tuple[str, dict]], ujramer: Calla
                 figyelt.remove(komp)
                 allas.pop(komp)
                 kihagyva.append(komp)
+                if helyreallt is not None:
+                    helyreallt.append((komp, eredeti[komp]))
             elif not halozati_lelet(uj):
                 figyelt.remove(komp)
                 allas[komp] = uj
@@ -181,6 +234,45 @@ def _megjegyez(get_db, memoria_ir, kulcs: str, most: float, osszegzes: str) -> N
         logger.warning("onjavitas: a jelzés nem menthető (%s): %s", kulcs, e)
 
 
+def _fajta(lelet: dict) -> str:
+    """A bukott próbák hibája röviden (a múló hibák összesítőjébe)."""
+    bukott = [str(e.get("detail", "")).strip()[:200] for e in lelet.get("evidence") or [] if e.get("ok") is False]
+    return ("; ".join(dict.fromkeys(b for b in bukott if b)) or str(lelet.get("summary", "")))[:300]
+
+
+def _mulo_feljegyez(get_db, memoria_ir, komp: str, most: float, fajta: str) -> list[dict]:
+    """Egy múló hálózati hiba a szerv 24 órás listájába (shared_memory, a közös írási úton). → a 24 órán belüli esetek
+    (a mostanival). Ha a tár nem írható, csak a mostani esetet adja (inkább egy jelzés kevesebb, mint egy hamis)."""
+    kulcs = MULO_KULCS_ELOTAG + komp
+    esetek: list[dict] = []
+    try:
+        conn = get_db()
+        try:
+            r = conn.execute("SELECT value FROM shared_memory WHERE key = ?", (kulcs,)).fetchone()
+            if r:
+                esetek = [e for e in (json.loads(r[0]).get("esetek") or [])
+                          if most - float(e.get("ido", 0)) < MULO_ABLAK_S]
+            esetek.append({"ido": most, "fajta": fajta})
+            memoria_ir(conn, kulcs, json.dumps({"esetek": esetek}, ensure_ascii=False),
+                       category="onjavitas", tags="onjavitas", updated_by="onjavitas")
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("onjavitas: a múló hiba nem jegyezhető fel (%s): %s", komp, e)
+        return [{"ido": most, "fajta": fajta}]
+    return esetek
+
+
+def mulo_uzenet(komp: str, esetek: list[dict]) -> str:
+    sorok = "\n".join(f"• {time.strftime('%m-%d %H:%M', time.gmtime(float(e['ido'])))} UTC — "
+                       f"{html.escape(str(e.get('fajta', ''))[:220])}" for e in esetek)
+    return (f"🩺 <b>Bridge-önvizsgálat</b>\n\nA(z) <code>{html.escape(komp)}</code> 24 órán belül {len(esetek)}-szor "
+            f"nem volt elérhető rövid időre (minden alkalommal magától helyreállt, ezért egyenként nem szóltam):\n"
+            f"{sorok}\n\nEgyenként nem hiba, együtt mintázat: érdemes a szerver oldali naplót megnézni ezekre az "
+            f"időpontokra (TLS, proxy, újratöltés), és ha gyakori, a hálózati utat előre venni.")
+
+
 async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: Callable, telegram: Callable,
               most: float | None = None, ujramer: Callable[[str], Awaitable[dict]] | None = None,
               szunetek: tuple[float, ...] = UJRAMERES_S,
@@ -190,7 +282,7 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
     `ujramer(komp)` → a szerv friss lelete (`selfdiag.diagnose(komp).as_dict()`). Ha megvan, a csak hálózati leletet a
     `szunetek` után újraméri, mielőtt szólna (4. pont); nélküle az első mérés dönt."""
     most = time.time() if most is None else most
-    out = {"faber": [], "ember": [], "kihagyva": []}
+    out = {"faber": [], "ember": [], "kihagyva": [], "mulo": [], "csatlakozott": []}
     jeloltek: list[tuple[str, dict]] = []
     for komp, lelet in sorted((diagnozis.get("components") or {}).items()):
         if lelet.get("verdict") not in ("persistent", "degraded"):
@@ -208,7 +300,15 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
             continue
         jeloltek.append((komp, lelet))
     if ujramer is not None:
-        jeloltek = await _ujramer_halozatiakat(jeloltek, ujramer, szunetek, alszik, out["kihagyva"])
+        helyreallt: list[tuple[str, dict]] = []
+        jeloltek = await _ujramer_halozatiakat(jeloltek, ujramer, szunetek, alszik, out["kihagyva"], helyreallt,
+                                               out["csatlakozott"])
+        for komp, lelet in helyreallt:
+            esetek = _mulo_feljegyez(get_db, memoria_ir, komp, most, _fajta(lelet))
+            if len(esetek) >= mulo_kuszob() and not _mar_jelezve(get_db, f"{komp}_mulo", most):
+                await telegram(mulo_uzenet(komp, esetek))
+                _megjegyez(get_db, memoria_ir, f"{komp}_mulo", most, f"{len(esetek)} múló hálózati hiba 24 órán belül")
+                out["mulo"].append(komp)
     for komp, lelet in jeloltek:
         tipus, szoveg = osztalyoz(komp, lelet)
         kulcs = f"{komp}_{tipus}"
