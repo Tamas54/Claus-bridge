@@ -30,7 +30,10 @@ logger = logging.getLogger("utazas")
 MAX_REPTER = 4
 #: A Brave-render várakozása: a Google Flights és a Booking az árat a betöltés után tölti.
 VARAKOZAS_MS = 7_000
-RENDER_TIMEOUT_S = 120.0
+#: 12-01: a brave-mcp a sima hívást 25 mp-nél levágja (terhelés alatt a Google Flights ennél tovább tölt — a #30-as
+#: ügynök BUD-lapja és a Booking így bukott); az `auto_fallback` útja 160 mp-et kap, és az első szintje ugyanaz a
+#: render a megadott várakozással — csak használhatatlan lapnál lép tovább (stealth, TLS-utánzás, FlareSolverr …).
+RENDER_TIMEOUT_S = 170.0
 #: Egy forrásból legfeljebb ennyi tétel megy vissza (a legolcsóbbak).
 MAX_TETEL = 8
 #: A közeli indulási repülőterek Budapestről nézve (az ügynök bármelyiket kérheti; ez csak a javaslat).
@@ -56,15 +59,34 @@ def _datum(s: str) -> str:
 
 # ══ RENDER ════════════════════════════════════════════════════════════════
 
+#: Egyszerre ennyi böngésző-render: a brave-mcp egy hívásra 25 mp-et ad, és öt párhuzamos Google Flights-lap
+#: (földrajzi arbitrázs, 12-01) mind időtúllépésbe futott. Sorban állás + egy újrapróba.
+PARHUZAM_RENDER = 2
+_SOR: dict = {}
+
+
+def _sor() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    if _SOR.get("loop") is not loop:
+        _SOR.update(loop=loop, sem=asyncio.Semaphore(PARHUZAM_RENDER))
+    return _SOR["sem"]
+
+
 async def _render(url: str, varakozas_ms: int = VARAKOZAS_MS) -> tuple[str, str]:
     """(szöveg, markdown) a Brave-renderből, NYERSEN — a `_brave_mcp_scrape` cikktörzs-vágása itt az árakat dobná el."""
     import server
     if not server.BRAVE_MCP_ENABLED:
         raise RuntimeError("a böngésző (brave-mcp) nincs bekötve")
-    r = await server._brave_mcp_call("brave_scrape", {"url": url, "waitTime": varakozas_ms, "stealth": True},
-                                     timeout=RENDER_TIMEOUT_S)
+    r = None
+    for proba in range(2):
+        async with _sor():
+            r = await server._brave_mcp_call("brave_scrape", {"url": url, "waitTime": varakozas_ms,
+                                                              "auto_fallback": True}, timeout=RENDER_TIMEOUT_S)
+        if isinstance(r, dict):
+            break
+        await asyncio.sleep(2 + 3 * proba)
     if not isinstance(r, dict):
-        raise RuntimeError("a böngésző nem adott választ")
+        raise RuntimeError("a böngésző nem adott választ (kétszer próbálva)")
     return str(r.get("text") or ""), str(r.get("markdown") or "")
 
 
@@ -345,6 +367,132 @@ async def csomag(url: str, oda: str = "", ejszaka: int = 0, felnott: int = 2, in
                       e.get("arak_a_lapon")) else {"hiba": "a lapon nem volt értelmezhető ár"})}
 
 
+# ══ FÖLDRAJZI ARBITRÁZS ═══════════════════════════════════════════════════
+#
+# A Kommandant (12-01): „De építsük csak be a földrajzi arbitrázs metódust!” — a régi TravelAI ötlete (2025-08:
+# lagosi / isztambuli átjáró, `~/utazo/travelai-dev-summary.md`): ugyanaz a szoba és járat más ország PIACÁN (point
+# of sale) más áron megy. Átjáró nem kell: a Trivago a piacot paraméterként veszi (`country`), a Google Flights is
+# (`gl`). Mérve 12-01, The Grand Resort Hurghada, ápr. 9–16., 2 fő, all inclusive: CZ 279 646, HU 279 650, PL 279 722,
+# TR 279 898, IN 281 216, GB 361 446, DE 362 958–397 437 Ft — a német piac 83–117 ezerrel drágább ugyanarra a szobára.
+# Repülőnél (Google Flights `gl`, BUD–HRG ápr. 20–27., HU/DE/GB/TR/IN) mind az öt piac 139 680 Ft-ot adott a Wizzre:
+# ott a nyereség az indulási repülőtér (a #30-as ügynök: VIE SunExpress 125 509 Ft/fő).
+
+TRIVAGO_URL = "https://mcp.trivago.com/mcp"
+#: piac (ISO) → a Trivago nyelvi változata. Az alap lista: szomszédok, nagy EU-piacok, és ahol olcsóbb lehet.
+TRIVAGO_PIACOK = {"HU": "HU_HU", "CZ": "CS_CZ", "PL": "PL_PL", "AT": "DE_AT", "DE": "DE_DE", "GB": "EN_GB",
+                  "TR": "TR_TR", "IN": "EN_IN", "AE": "AR145", "US": "EN_US", "RO": "RO_RO", "ES": "ES_ES",
+                  "IT": "IT_IT", "NL": "NL_NL", "TH": "TH_TH", "BR": "PT_BR"}
+ALAP_SZALLAS_PIACOK = ("HU", "CZ", "PL", "AT", "DE", "GB", "TR", "IN", "AE", "US")
+ALAP_REPULO_PIACOK = ("HU", "DE", "GB", "TR", "IN", "US")
+MAX_PIAC = 12
+
+
+async def _trivago(args: dict) -> dict:
+    """Egy Trivago-keresés a nyilvános MCP-n (kulcs nélkül): a `structuredContent` (accommodations + deals)."""
+    import httpx
+    fej = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+
+    def _json(t: str) -> dict:
+        if t.startswith("event") or t.startswith("data:"):
+            t = "\n".join(s[5:] for s in t.splitlines() if s.startswith("data:"))
+        return json.loads(t) if t.strip() else {}
+    async with httpx.AsyncClient(timeout=90) as c:
+        r = await c.post(TRIVAGO_URL, headers=fej, json={
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "claus-bridge", "version": "1.0"}}})
+        sid = r.headers.get("mcp-session-id")
+        fej2 = {**fej, **({"mcp-session-id": sid} if sid else {})}
+        await c.post(TRIVAGO_URL, headers=fej2, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        r = await c.post(TRIVAGO_URL, headers=fej2, json={
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "trivago-accommodation-search", "arguments": args}})
+    d = _json(r.text)
+    res = d.get("result") or {}
+    if res.get("isError"):
+        raise RuntimeError(" ".join(str(x.get("text") or "") for x in res.get("content") or [])[:200])
+    return res.get("structuredContent") or {}
+
+
+def _legjobb_deal(acc: dict) -> dict | None:
+    deals = []
+    for x in acc.get("deals") or []:
+        ar = _int(str(x.get("price_per_stay") or ""))
+        if ar:
+            deals.append({"elado": x.get("advertiser"), "ar_huf": ar,
+                          "feltetelek": [p.get("name") for p in x.get("price_attributes") or [] if p.get("name")],
+                          "link": x.get("deal_url")})
+    return min(deals, key=lambda d: d["ar_huf"]) if deals else None
+
+
+async def arbitrazs_szallas(nev: str, checkin: str, checkout: str, felnott: int = 2, piacok=None) -> dict:
+    """Ugyanaz a szálloda több ország piacán (Trivago `country`), forintban: piaconként a legolcsóbb eladó."""
+    piacok = [p.upper() for p in (piacok or ALAP_SZALLAS_PIACOK) if p.upper() in TRIVAGO_PIACOK][:MAX_PIAC]
+    ci, co = _datum(checkin), _datum(checkout)
+
+    async def egy(piac):
+        try:
+            sc = await _trivago({"query": nev, "arrival": ci, "departure": co, "adults": max(1, int(felnott)),
+                                 "rooms": 1, "currency": "HUF", "language": TRIVAGO_PIACOK[piac], "country": piac})
+        except Exception as e:  # noqa: BLE001
+            return {"piac": piac, "hiba": f"{type(e).__name__}: {str(e)[:120]}"}
+        accs = sc.get("accommodations") or []
+        acc = accs[0] if accs else None
+        if not acc:
+            return {"piac": piac, "hiba": "ezen a piacon nincs ajánlat"}
+        d = _legjobb_deal(acc)
+        return {"piac": piac, "szallas": acc.get("accommodation_name"), **({"legolcsobb": d} if d else
+                                                                          {"hiba": "nincs ár"})}
+
+    sorok = await asyncio.gather(*(egy(p) for p in piacok))
+    arasok = sorted((s for s in sorok if s.get("legolcsobb")), key=lambda s: s["legolcsobb"]["ar_huf"])
+    hazai = next((s["legolcsobb"]["ar_huf"] for s in arasok if s["piac"] == "HU"), None)
+    if hazai:
+        for s in arasok:
+            s["elteres_a_magyar_piactol_huf"] = s["legolcsobb"]["ar_huf"] - hazai
+    return {"muvelet": "arbitrazs", "tipus": "szallas", "szallas": nev, "checkin": ci, "checkout": co,
+            "felnott": felnott, "lekerdezve": _most(), "forras_neve": "Trivago (piaconként, forintban)",
+            "legolcsobb_piac": arasok[0]["piac"] if arasok else None,
+            "megtakaritas_a_magyar_piachoz_huf": (hazai - arasok[0]["legolcsobb"]["ar_huf"]) if hazai and arasok
+            else None,
+            "piacok": arasok + [s for s in sorok if not s.get("legolcsobb")],
+            "megjegyzes": "Ugyanaz a szoba más ország piacán: a foglaláshoz az ottani oldal (nyelv, pénznem) kell; "
+                          "nézd meg az eladó feltételeit és a kártyás devizaváltás díját."}
+
+
+async def arbitrazs_repulo(honnan: str, hova: str, oda: str, vissza: str = "", felnott: int = 1,
+                           piacok=None) -> dict:
+    """Ugyanaz az útvonal több ország piacán (Google Flights `gl`), forintban: piaconként a legolcsóbb járat."""
+    piacok = [p.upper() for p in (piacok or ALAP_REPULO_PIACOK) if re.fullmatch(r"[A-Za-z]{2}", p)][:MAX_PIAC]
+    h, cel, oda = str(honnan).strip().upper(), str(hova).strip().upper(), _datum(oda)
+    vissza = _datum(vissza) if vissza else ""
+
+    async def egy(piac):
+        url = gflights_url(h, cel, oda, vissza) + f"&gl={piac}"
+        try:
+            szoveg, _ = await _render(url)
+        except Exception as e:  # noqa: BLE001
+            return {"piac": piac, "forras": url, "hiba": f"{type(e).__name__}: {str(e)[:120]}"}
+        jaratok = jaratok_elemez(szoveg)["jaratok"]
+        if not jaratok:
+            return {"piac": piac, "forras": url, "hiba": "nincs értelmezhető járat"}
+        j = jaratok[0]
+        return {"piac": piac, "forras": url, "legolcsobb": {**j, "ar_osszes_huf": j["ar_fo_huf"] * max(1, felnott)}}
+
+    sorok = await asyncio.gather(*(egy(p) for p in piacok))
+    arasok = sorted((s for s in sorok if s.get("legolcsobb")), key=lambda s: s["legolcsobb"]["ar_fo_huf"])
+    hazai = next((s["legolcsobb"]["ar_fo_huf"] for s in arasok if s["piac"] == "HU"), None)
+    if hazai:
+        for s in arasok:
+            s["elteres_a_magyar_piactol_fo_huf"] = s["legolcsobb"]["ar_fo_huf"] - hazai
+    return {"muvelet": "arbitrazs", "tipus": "repulo", "honnan": h, "hova": cel, "oda": oda, "vissza": vissza,
+            "felnott": felnott, "lekerdezve": _most(), "forras_neve": "Google Flights (piaconként, forintban)",
+            "legolcsobb_piac": arasok[0]["piac"] if arasok else None,
+            "piacok": arasok + [s for s in sorok if not s.get("legolcsobb")],
+            "megjegyzes": "Az ár 1 felnőttre, poggyász nélkül. Más piacon a jegyiroda / légitársaság ottani oldalán "
+                          "kell foglalni (pénznem, kártyadíj)."}
+
+
 # ══ AZ ESZKÖZ ═════════════════════════════════════════════════════════════
 
 UTAZAS_DEF = {"type": "function", "function": {
@@ -357,10 +505,18 @@ UTAZAS_DEF = {"type": "function", "function": {
         "`checkin`/`checkout`, `felnott`, opcionális `ellatas` (pl. \"all inclusive\"); szobánként végösszeg, "
         "lemondási feltétel. muvelet=csomag: utazásközvetítő szállodaoldala (`url`; az Invia-hálózatnál — invia.hu, "
         "invia.cz, invia.sk, travelplanet.pl — `oda`, `ejszaka`, `felnott`, `indulas` repülőtér is): „-tól” ár, havi "
-        "ártrend, dátumos ajánlatok, más pénznemben forintra is átszámolva (MNB). Csomag vs. külön foglalás "
+        "ártrend, dátumos ajánlatok, más pénznemben forintra is átszámolva (MNB). muvelet=arbitrazs (FÖLDRAJZI "
+        "ARBITRÁZS): ugyanaz a szoba vagy járat több ország PIACÁN, forintban — `tipus`=szallas (Trivago: `nev`, "
+        "`checkin`, `checkout`) vagy repulo (Google Flights: `honnan` egy repülőtér, `hova`, `oda`, `vissza`); "
+        "`piacok` vesszővel (pl. \"HU,CZ,PL,DE,GB,TR,IN\"), üresen az alap lista; a végén a legolcsóbb piac és a "
+        "megtakarítás a magyarhoz képest. SZÁLLÁSNÁL a piac számít (mérve: ugyanaz a szoba a német piacon 83–117 ezer "
+        "Ft-tal drágább, mint a magyaron); REPÜLŐNÉL a Google Flights a légitársaság árát mutatja, a piac alig mozdítja — "
+        "ott a nyereség az indulási repülőtér (repulo honnan=\"BUD,VIE,BTS\"). Csomag vs. külön foglalás "
         "összevetéséhez mindhárom kell, és ne csak magyar irodát nézz."),
     "parameters": {"type": "object", "properties": {
-        "muvelet": {"type": "string", "enum": ["repulo", "szallas", "csomag"]},
+        "muvelet": {"type": "string", "enum": ["repulo", "szallas", "csomag", "arbitrazs"]},
+        "tipus": {"type": "string", "enum": ["szallas", "repulo"], "description": "arbitrazs: szállás vagy repülő"},
+        "piacok": {"type": "string", "description": "arbitrazs: ország-kódok vesszővel (üres = alap lista)"},
         "honnan": {"type": "string", "description": "repulo: indulási IATA-kód(ok), vesszővel (pl. \"BUD,VIE,BTS\")"},
         "hova": {"type": "string", "description": "repulo: érkezési IATA-kód (pl. \"HRG\")"},
         "oda": {"type": "string", "description": "repulo/csomag: indulás napja, ÉÉÉÉ-HH-NN"},
@@ -394,8 +550,22 @@ async def vegrehajt(args: dict) -> str:
         elif m == "csomag":
             ki = await csomag(str(a.get("url") or ""), str(a.get("oda") or ""), int(a.get("ejszaka") or 0),
                               int(a.get("felnott") or 2), str(a.get("indulas") or ""))
+        elif m == "arbitrazs":
+            piacok = [x.strip() for x in str(a.get("piacok") or "").split(",") if x.strip()] or None
+            if str(a.get("tipus") or "") == "repulo":
+                if not a.get("hova") or not a.get("oda"):
+                    return json.dumps({"error": "arbitrazs/repulo: kell `hova` és `oda`"}, ensure_ascii=False)
+                ki = await arbitrazs_repulo(str(a.get("honnan") or "BUD").split(",")[0], a["hova"], a["oda"],
+                                            a.get("vissza") or "", int(a.get("felnott") or 1), piacok)
+            else:
+                if not a.get("nev") or not a.get("checkin") or not a.get("checkout"):
+                    return json.dumps({"error": "arbitrazs/szallas: kell `nev`, `checkin`, `checkout`"},
+                                      ensure_ascii=False)
+                ki = await arbitrazs_szallas(str(a["nev"]), a["checkin"], a["checkout"], int(a.get("felnott") or 2),
+                                             piacok)
         else:
-            return json.dumps({"error": "ismeretlen muvelet (repulo | szallas | csomag)"}, ensure_ascii=False)
+            return json.dumps({"error": "ismeretlen muvelet (repulo | szallas | csomag | arbitrazs)"},
+                              ensure_ascii=False)
     except ValueError as e:
         return json.dumps({"error": f"hibás paraméter: {e}"}, ensure_ascii=False)
     except Exception as e:  # noqa: BLE001

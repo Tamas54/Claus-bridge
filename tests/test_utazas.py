@@ -105,6 +105,52 @@ def test_hibas_parameter_kimondva_nem_dob():
     assert "ismeretlen muvelet" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "taxi"})))["error"]
 
 
+# ══ 2b. FÖLDRAJZI ARBITRÁZS ══════════════════════════════════════════════
+
+def test_arbitrazs_szallas_piaconkent_a_legolcsobb_elado_es_a_megtakaritas(monkeypatch):
+    """A Kommandant (12-01): „De építsük csak be a földrajzi arbitrázs metódust!” — a 12-01-én mért piaci árakkal."""
+    arak = {"HU": [("Stayforlong", "279\u00a0650\u00a0Ft"), ("lastminute.com", "281\u00a0034\u00a0Ft")],
+            "DE": [("CHECK24", "397.437\u00a0Ft"), ("sembo", "362.958\u00a0Ft")],
+            "IN": [("lastminute.com", "Ft\u00a02,81,216")], "CZ": [("Stayforlong", "279\u00a0646\u00a0Ft")], "US": []}
+    kapott = []
+
+    async def trivago(args):
+        kapott.append(args)
+        deals = [{"advertiser": e, "price_per_stay": a, "price_attributes": [{"id": "allInclusive", "name": "All-inclusive"}]}
+                 for e, a in arak[args["country"]]]
+        return {"accommodations": [{"accommodation_name": "The Grand Resort", "deals": deals}] if deals else []}
+    monkeypatch.setattr(U, "_trivago", trivago)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "arbitrazs", "tipus": "szallas", "nev": "The Grand Resort",
+                                            "checkin": "2027-04-09", "checkout": "2027-04-16", "felnott": 2,
+                                            "piacok": "HU,DE,IN,CZ,US,XX"})))
+    assert [p["piac"] for p in v["piacok"]] == ["CZ", "HU", "IN", "DE", "US"]       # az ismeretlen XX kimarad
+    assert v["legolcsobb_piac"] == "CZ" and v["megtakaritas_a_magyar_piachoz_huf"] == 4
+    de = next(p for p in v["piacok"] if p["piac"] == "DE")
+    assert de["legolcsobb"]["elado"] == "sembo" and de["elteres_a_magyar_piactol_huf"] == 362_958 - 279_650
+    assert next(p for p in v["piacok"] if p["piac"] == "IN")["legolcsobb"]["ar_huf"] == 281_216   # indiai számírás
+    assert "nincs ajánlat" in v["piacok"][-1]["hiba"]
+    assert {(a["country"], a["language"], a["currency"]) for a in kapott} >= {("HU", "HU_HU", "HUF"),
+                                                                              ("DE", "DE_DE", "HUF")}
+
+
+def test_arbitrazs_repulo_piaconkent_gl_parameterrel(monkeypatch):
+    urlek = []
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS):
+        urlek.append(url)
+        return _olvas("gflights_kozvetlen_0420.txt"), ""
+    monkeypatch.setattr(U, "_render", render)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "arbitrazs", "tipus": "repulo", "honnan": "BUD", "hova": "HRG",
+                                            "oda": "2027-04-20", "vissza": "2027-04-27", "piacok": "HU,DE"})))
+    assert sorted(u[-6:] for u in urlek) == ["&gl=DE", "&gl=HU"]
+    assert v["legolcsobb_piac"] in ("HU", "DE") and v["piacok"][0]["legolcsobb"]["ar_fo_huf"] == 139_680
+
+
+def test_arbitrazs_hianyzo_parameter():
+    assert "kell `nev`" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "arbitrazs", "tipus": "szallas"})))["error"]
+    assert "kell `hova`" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "arbitrazs", "tipus": "repulo"})))["error"]
+
+
 # ══ 3. MINDEN ÜGYNÖK ELÉRI ═══════════════════════════════════════════════
 
 def test_minden_ugynok_eleri():
