@@ -328,6 +328,7 @@ def test_rugalmas_datum_a_teljes_naptarbol(monkeypatch):
         hivott.append((honnan, hova, h))
         return {k: {"ar_fo_huf": v, "indul": "18:25"} for k, v in naptar.get((honnan, hova, h[:7]), {}).items()}
     monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", _gf_hamis({}))
     v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "rugalmas", "honnan": "BUD,VIE", "hova": "BRI",
                                             "tol": "2027-03-01", "ig": "2027-03-31", "min_ej": 3, "max_ej": 6,
                                             "felnott": 2})))
@@ -479,6 +480,7 @@ def test_rugalmas_minden_utnak_datumos_foglalasi_linkje_van(monkeypatch):
         return ({"2027-03-05": {"ar_fo_huf": 7397, "indul": "18:25"}} if honnan == "BUD"
                 else {"2027-03-09": {"ar_fo_huf": 10358, "indul": "15:40"}})
     monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", _gf_hamis({}))
     v = asyncio.run(U.rugalmas("BUD", "BRI", "2027-03-01", "2027-03-31", 3, 6, felnott=2))
     f = v["legjobb"][0]["foglalas"]
     assert "dateOut=2027-03-05" in f and "dateIn=2027-03-09" in f and "adults=2" in f
@@ -492,3 +494,99 @@ def test_booking_kartya_cime_alapjan_a_regi_slugu_szalloda_is_meglesz():
     assert U.nev_egyezik("Hi Hotel Bari", "https://www.booking.com/hotel/it/hilton-garden-inn-bari.hu.html", "Bari",
                          cim="Hi Hotel Bari")
     assert U._legjobb_booking_url("Don Carlos", md, "Bari") == ""
+
+
+
+def _gf_hamis(arak: dict):
+    """Hamis Google Flights-ablak: {(oda, vissza): (ár/fő, légitársaság)} — ami nincs benne, ott nincs járat."""
+    hivott = []
+
+    async def gf(honnan, hova, oda, vissza, felnott):
+        hivott.append((honnan, oda, vissza))
+        x = arak.get((oda, vissza))
+        ki = {"honnan": honnan, "oda": oda, "vissza": vissza, "forras": U.gflights_url(honnan, hova, oda, vissza)}
+        if not x:
+            return {**ki, "hiba": "a Google Flights erre a napra nem adott járatot"}
+        j = {"ar_fo_huf": x[0], "legitarsasag": x[1], "atszallas": 0, "ar_osszes_huf": x[0] * felnott}
+        return {**ki, "legolcsobb": j, "legolcsobb_kozvetlen": j, "legitarsasagok": [x[1]]}
+    gf.hivott = hivott
+    return gf
+
+
+def test_rugalmas_a_legjobb_ablakok_minden_legitarsasaggal(monkeypatch):
+    """„A repjegyeket is megtalálja, jól?” — a Ryanair-naptár legjobb ablakai a Google Flightson is; ha ott (pl. a
+    Wizz) olcsóbb, az a `legolcsobb_osszesen`."""
+    async def honap(honnan, hova, h):
+        return ({"2027-03-05": {"ar_fo_huf": 9000, "indul": "18:25"}, "2027-03-12": {"ar_fo_huf": 9500, "indul": "18:25"}}
+                if honnan == "BUD" else
+                {"2027-03-09": {"ar_fo_huf": 9000, "indul": "15:40"}, "2027-03-16": {"ar_fo_huf": 9500, "indul": "15:40"}})
+    gf = _gf_hamis({("2027-03-05", "2027-03-09"): (17_500, "Wizz Air")})
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", gf)
+    v = asyncio.run(U.rugalmas("BUD", "BRI", "2027-03-01", "2027-03-31", 4, 4, felnott=2))
+    assert gf.hivott[0] == ("BUD", "2027-03-05", "2027-03-09") and len(gf.hivott) <= U.GF_ABLAK
+    assert v["legjobb"][0]["ar_fo_huf"] == 18_000
+    ml = v["minden_legitarsasag"]
+    assert "Ryanair legjobb ablakai" in ml["mod"] and ml["legjobb"]["legolcsobb"]["legitarsasag"] == "Wizz Air"
+    assert v["legolcsobb_osszesen"]["adatforras"].startswith("Google Flights")
+    assert v["legolcsobb_osszesen"]["oda"] == "2027-03-05" and "google.com/travel" in v["legolcsobb_osszesen"]["forras"]
+
+
+def test_rugalmas_ahol_a_ryanair_nem_repul_google_flights_mintavetel(monkeypatch):
+    """BUD–HRG: a Ryanair nem repül, eddig a rugalmas keresés üres volt — most mintavétel a Google Flightsról."""
+    async def honap(honnan, hova, h):
+        return {}
+    gf = _gf_hamis({("2027-04-07", "2027-04-14"): (131_980, "Wizz Air")})
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", gf)
+    v = asyncio.run(U.rugalmas("BUD", "HRG", "2027-04-01", "2027-04-29", 7, 7, felnott=2))
+    assert v["legjobb"] == [] and "hiba" not in v and "nem repül" in v["megjegyzes_ryanair"]
+    napok = [o for _, o, _ in gf.hivott][:U.GF_ABLAK + 2]
+    assert napok[0] == "2027-04-01" and napok[-1] == "2027-04-29"
+    import datetime as dt
+    assert all(vi == (dt.date.fromisoformat(o) + dt.timedelta(days=7)).isoformat() for _, o, vi in gf.hivott)
+    assert "mintavétel" in v["minden_legitarsasag"]["mod"]
+    assert v["legolcsobb_osszesen"]["legolcsobb"]["ar_osszes_huf"] == 263_960
+
+
+def test_rugalmas_ha_sehol_nincs_ut_kimondott_hiba(monkeypatch):
+    async def honap(honnan, hova, h):
+        return {}
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", _gf_hamis({}))
+    v = asyncio.run(U.rugalmas("BUD", "XXX", "2027-04-01", "2027-04-10", 3, 3))
+    assert "nem adott utat" in v["hiba"]
+
+
+
+def test_rugalmas_mintavetel_utan_a_kozvetlen_jarat_napjain_tovabb(monkeypatch):
+    """Élő mérés (12-01): a Wizz Hurghadára csütörtökön repül — az ápr. 1-i (csüt.) minta közvetlen járatot adott, a
+    köztes minták csak átszállásosat. A 2. kör a többi csütörtököt is megnézi, és ott az olcsóbb."""
+    async def honap(honnan, hova, h):
+        return {}
+    gf = _gf_hamis({("2027-04-01", "2027-04-08"): (93_080, "Wizz Air"), ("2027-04-15", "2027-04-22"): (88_000, "Wizz Air")})
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", gf)
+    v = asyncio.run(U.rugalmas("BUD", "HRG", "2027-04-01", "2027-04-29", 7, 7, felnott=2))
+    masodik = [o for _, o, _ in gf.hivott[U.GF_ABLAK + 2:]]
+    import datetime as dt
+    assert masodik and all(dt.date.fromisoformat(o).weekday() == 3 for o in masodik)      # csütörtök
+    assert "2027-04-15" in masodik and "2027-04-01" not in masodik
+    assert v["legolcsobb_osszesen"]["oda"] == "2027-04-15" and "közvetlen járat napjain" in v["minden_legitarsasag"]["mod"]
+
+
+
+def test_gf_ablak_ures_lapnal_ujraprobal(monkeypatch):
+    """Ugyanaz az ablak egyszer járatot, egyszer üres lapot adott — az üres lap után hosszabb várakozással újra."""
+    lapok = ["félig betöltött lap", _olvas("gflights_kozvetlen_0420.txt")]
+    varakozasok = []
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
+        varakozasok.append(varakozas_ms)
+        return lapok.pop(0), ""
+    monkeypatch.setattr(U, "_render", render)
+    g = asyncio.run(U._gf_ablak("BUD", "HRG", "2027-04-20", "2027-04-27", 2))
+    assert g["legolcsobb"]["legitarsasag"] == "Wizz Air" and varakozasok == [U.VARAKOZAS_MS, U.GF_UJRA_VARAKOZAS_MS]
+    lapok[:] = ["üres", "üres"]
+    g = asyncio.run(U._gf_ablak("BUD", "HRG", "2027-04-20", "2027-04-27", 2))
+    assert "két próbára sem" in g["hiba"]
