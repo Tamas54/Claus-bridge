@@ -71,6 +71,7 @@ from typing import Callable
 import nyom
 
 import bizalom
+from pyramid.prompt_layers import load_ajanlasi_szabaly
 logger = logging.getLogger("nachtschicht")
 
 FELADO = "nachtschicht"
@@ -1133,6 +1134,7 @@ async def dolgozik(t: dict, a: Anyag, forras, *, szamla: Szamla, chat: Callable,
     termes = Termes()
     prompt = MUNKA_PROMPT.format(ido=_bp(a.most), cim=t["cim"], tipus=t["tipus"], miert=t["miert"], mit=t["mit"],
                                  forras=forras_szoveg(t, a), max_kor=MUNKA_MAX_KOR, max_hivas=MAX_HIVAS_ESZKOZONKENT)
+    prompt += "\n\n" + load_ajanlasi_szabaly()      # 12-01: egy forrás minden ügynöknek (prompts/ajanlasi_szabaly.md)
     with nyom.kor(MUNKA_CEL, f"{t['tipus']}: {t['cim']} — {t['mit']}", beszelgetes=f"nachtschicht:{t['jel_id']}",
                   csak_claude=True) as gy:
         try:

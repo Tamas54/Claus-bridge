@@ -13,6 +13,8 @@ A `bridge_vision_2026-05-10.md` 6-lépéses ütemtervéből:
 """
 from __future__ import annotations
 
+import functools
+import re
 from pathlib import Path
 
 _PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
@@ -33,7 +35,30 @@ def load_global_rules(output_language: str = "hu") -> str:
     if not path.is_file():
         return ""
     template = path.read_text(encoding="utf-8")
-    return template.replace("{{output_language}}", output_language).strip()
+    szoveg = template.replace("{{output_language}}", output_language).strip()
+    szabaly = load_ajanlasi_szabaly()
+    return f"{szoveg}\n\n---\n\n{szabaly}" if szabaly else szoveg
+
+
+# AJÁNLÁSI SZABÁLY (a Kommandant, 2026-12-01; web-Claus fogalmazványa, #3138 + #3139): minden ügynök így adjon
+# javaslatot, ajánlást, választást vagy tervet. EGY forrás (`prompts/ajanlasi_szabaly.md`), és mindenki ezt kapja a
+# stabil, cache-elt előtagjában: a globál szabályokkal a Kimi, DeepSeek, GLM, az ai_task, a receptek és a cron
+# (`load_global_rules`), a Feldwebel magjával a Feldwebel, a Leutnant és a Coordinator
+# (`feldwebel.responder.SYSTEM_PROMPT_TEMPLATE`), a saját magjukban a feladat-ügynökök (`feladat_ugynok.MAG`) és a
+# Nachtschicht (`nachtschicht.dolgozik`). Az ok: a #26-os ügynök 17 M Ft-os portfóliója az adómentes állampapír alatt
+# teljesítő, hozamadat nélküli alapokat is javasolt, bruttó, nominális hozammal. Kapcsolódó memória:
+# feedback_ajanlasi_szabaly.
+@functools.lru_cache(maxsize=1)
+def load_ajanlasi_szabaly() -> str:
+    """`prompts/ajanlasi_szabaly.md` szövege; "" ha a fájl hiányzik (a hívó akkor nélküle megy)."""
+    path = _PROMPTS_DIR / "ajanlasi_szabaly.md"
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+
+
+def ajanlasi_ellenorzo() -> list[str]:
+    """A szabály hét pontjának címe ellenőrzőlistának (egy kimenet-kapu ugyanebből a forrásból ellenőrizhet):
+    ["Cél először.", "Azt számold, ami a felhasználónál marad.", …]."""
+    return re.findall(r"^\d\.\s+([^.]+\.)", load_ajanlasi_szabaly(), flags=re.M)
 
 
 def prepend_global_rules(system_prompt: str, output_language: str = "hu") -> str:

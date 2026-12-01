@@ -38,10 +38,16 @@ ESZKOZ_OSZTO = 2.0
 ESZKOZ_ALAP = 286 + 93
 UZENET_ALAP = 8
 
+#: Az AJÁNLÁSI SZABÁLY (a Kommandant, 12-01: „minden ügynök így járjon el”, `prompts/ajanlasi_szabaly.md`) a stabil
+#: magban van, szándékosan: a plafonok pontosan ennyivel nőttek, így minden MÁS bővítést ugyanúgy megfognak. Haikun a
+#: cache-olvasás ára ~0,0002 USD üzenetenként.
+from pyramid.prompt_layers import load_ajanlasi_szabaly  # noqa: E402
+AJANLAS_TOKEN = int(len("\n\n" + load_ajanlasi_szabaly()) / SZOVEG_OSZTO) + 1
+
 #: A plafonok (becsült token). A stabil előtag a cache-elt rész; a tipikus kör előtöltés nélkül; előtöltéssel.
-STABIL_PLAFON = 7_000
-TIPIKUS_PLAFON = 8_000
-ELOTOLTOTT_PLAFON = 10_000
+STABIL_PLAFON = 7_000 + AJANLAS_TOKEN
+TIPIKUS_PLAFON = 8_000 + AJANLAS_TOKEN
+ELOTOLTOTT_PLAFON = 10_000 + AJANLAS_TOKEN
 
 
 def becsles(kw: dict) -> dict:

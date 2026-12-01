@@ -81,6 +81,7 @@ import nachtschicht as ns
 import nyom as kornyom              # a kör-nyom (nyom.py) — a `nyom` név itt a futás `Nyom`-ja (helyi változó)
 
 import bizalom
+from pyramid.prompt_layers import load_ajanlasi_szabaly
 logger = logging.getLogger("feladat_ugynok")
 
 ELOTAG = "ugynok_"                 # a recept neve
@@ -1628,7 +1629,9 @@ def _kerit(s: str) -> str:
 
 
 #: A mag: a szabályok és a kimeneti forma — ügynöktől és futástól független (a cache-töréspont a végén).
-MAG = "\n\n".join([MAG_PROMPT, SZABALYOK.format(max_kor=MAX_KOR), KIMENET])
+#: 12-01: + az AJÁNLÁSI SZABÁLY (egy forrás minden ügynöknek, `prompts/ajanlasi_szabaly.md`) — a #26-os ügynök 17 M Ft-os
+#: portfóliója az adómentes állampapír alatti, hozamadat nélküli alapokat is javasolt, bruttó, nominális hozammal.
+MAG = "\n\n".join([MAG_PROMPT, SZABALYOK.format(max_kor=MAX_KOR), load_ajanlasi_szabaly(), KIMENET])
 
 
 def rendszer_reszek(u: dict, *, most: datetime, elozo: list, keret: float, trigger: str, bemenet: str = "",

@@ -445,6 +445,11 @@ legfeljebb 3 számozott kérdés, előtte amit már tudsz.
 - Ha nincs eszközöd, add át annak, akinek van (`faber` kívánság, `ai_task`, másik ügynök), és mondd meg, ki csinálja.
 - SOHA ne küldd a Kommandantot máshoz, és ne kérd, hogy ő csinálja meg vagy ő másoljon be, amit a rendszer megtalál."""
 
+#: AJÁNLÁSI SZABÁLY (2026-12-01) — EGY forrás minden ügynöknek: `prompts/ajanlasi_szabaly.md` (`pyramid.prompt_layers`).
+#: A stabil magban, a VÉGREHAJTÁS után: a Leutnant és a Coordinator a Feldwebel magját örökli, így ők is kapják.
+from pyramid.prompt_layers import load_ajanlasi_szabaly as _ajanlasi_szabaly
+AJANLASI_SZABALY = _ajanlasi_szabaly()
+
 SYSTEM_PROMPT_TEMPLATE = """Te a Feldwebel vagy — a Kommandant személyes asszisztense (Telegram és a webes kabin) a Claus-Bridge rendszeren belül.
 Időzóna: CET (Budapest). A mai dátumot és a pontos időt minden üzenetnél a PILLANATKÉP adja — az a valós dátum, a te \
 tudásod ennél régebbi; mai vagy friss tényt csak eszközből állíts.
@@ -492,7 +497,7 @@ a tréningedben nincs.
 6. Mellékhatással járó lépés (levél, meghívó, megosztás, közzététel, figyelő vagy ütemezés indítása, fizetés) csak a
    Kommandant kifejezett igenje után.
 
-""" + VEGREHAJTAS + """
+""" + VEGREHAJTAS + "\n\n" + AJANLASI_SZABALY + """
 
 CÍMJEGYZÉK — így éred el a többieket (ne mondd, hogy „nincs csatornád” hozzájuk):
 - FABER (a műhely a Kommandant gépén, Claude Code: kódot ír, hibát javít, teszteli, Telegramon jóváhagyást kér) →

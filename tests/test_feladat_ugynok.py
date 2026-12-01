@@ -488,12 +488,14 @@ def test_futas_kesz_koltes_konyvelve_es_jelzes(db, kulcs):
 
 
 def test_futasonkenti_keret_elott_megall_es_kimondja(db, kulcs):
-    rid = _letrehoz(db, keret_usd=0.10)
+    # 12-01: 0,10 → 0,12 — a mag az AJÁNLÁSI SZABÁLLYAL ~1,1k tokennel hosszabb, az első hívás becslése (~0,081 $)
+    # így a 0,10-es keret 80%-át (0,08) már túllépte volna; a próba lényege változatlan: az első hívás befér, a második nem
+    rid = _letrehoz(db, keret_usd=0.12)
     kapu = Kapu([_valasz(hivasok=[("web_search", {"query": "MNB kamatdöntés"})], usd=0.08), _zaro()])
     e, szolt, _ = _futtat(db, rid, kapu)
     assert e["allapot"] == "keret" and e["hivasok"] == 1 and e["koltes_usd"] == pytest.approx(0.08)
     assert len(kapu.hivasok) == 1                                            # a második hívás el sem ment
-    assert "a futás kerete elfogyott" in e["hiba"] and len(szolt) == 1 and "Költség: $0.08 / $0.10" in szolt[0]
+    assert "a futás kerete elfogyott" in e["hiba"] and len(szolt) == 1 and "Költség: $0.08 / $0.12" in szolt[0]
 
 
 def test_havi_keret_elfogyott_az_ugynok_leall(db, kulcs):
@@ -1631,7 +1633,8 @@ def test_pyramid_kulon_feladatokkal_a_sajat_keretbol(db, kulcs):
 
 
 def test_pyramid_mindharom_feladatok_nelkul_es_a_keret_elott_megall(db, kulcs):
-    rid = _letrehoz(db, keret_usd=0.10)                                       # 3 agent + szintézis becslése > 0,10
+    # 12-01: 0,10 → 0,12 (a hosszabb mag első hívása már nem fért volna a 0,10 80%-ába); a Pyramid becslése 0,21 > 0,12
+    rid = _letrehoz(db, keret_usd=0.12)                                       # 3 agent + szintézis becslése > 0,12
     f = ForrasPyramid()
     kapu = Kapu([_valasz(hivasok=[("pyramid", {"cel": "Elemezzétek a forint mai gyengülését"})]), _zaro()])
     e, _, _ = _futtat(db, rid, kapu, forras=f)
