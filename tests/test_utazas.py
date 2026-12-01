@@ -84,7 +84,7 @@ def test_cimek_datummal_letszammal_forintban():
 def test_repulo_tobb_repterrel_es_ryanairrel(monkeypatch):
     lapok = {"BUD": _olvas("gflights_kozvetlen_0420.txt"), "VIE": "nincs járat ezen a napon"}
 
-    async def render(url, varakozas_ms=U.VARAKOZAS_MS):
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
         return next(v for k, v in lapok.items() if f"from%20{k}" in url), ""
 
     async def ryan(honnan, hova, oda, vissza=""):
@@ -142,7 +142,7 @@ def test_arbitrazs_szallas_piaconkent_a_legolcsobb_elado_es_a_megtakaritas(monke
 def test_arbitrazs_repulo_piaconkent_gl_parameterrel(monkeypatch):
     urlek = []
 
-    async def render(url, varakozas_ms=U.VARAKOZAS_MS):
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
         urlek.append(url)
         return _olvas("gflights_kozvetlen_0420.txt"), ""
     monkeypatch.setattr(U, "_render", render)
@@ -223,3 +223,121 @@ def test_kabin_bekotes_a_kliensben():
         assert muvelet in modul
     css = (Path(__file__).parent.parent / "static" / "app" / "app.css").read_text(encoding="utf-8")
     assert ".ut-urlap" in css and ".ut-arb-sor" in css and "@media (max-width: 640px)" in css
+
+
+# ══ 12-01 ESTE, BARI-PRÓBA: HIBAOLDAL ÉS „NEM FOGLALHATÓ” ══════════════════
+
+class _HamisServer:
+    BRAVE_MCP_ENABLED = True
+
+    def __init__(self, lapok):
+        self.lapok, self.hivas = list(lapok), 0
+
+    async def _brave_mcp_call(self, eszkoz, args, timeout=0):
+        self.hivas += 1
+        return {"text": self.lapok.pop(0), "markdown": ""}
+
+
+@pytest.fixture
+def hamis_server(monkeypatch):
+    import sys
+
+    async def nem_var(*_a, **_k):
+        return None
+    monkeypatch.setattr(U.asyncio, "sleep", nem_var)
+
+    def gyart(lapok):
+        srv = _HamisServer(lapok)
+        monkeypatch.setitem(sys.modules, "server", srv)
+        return srv
+    return gyart
+
+
+def test_google_flights_hibaoldala_ujraprobalt_render(hamis_server):
+    """A Google Flights „Hoppá! Hiba történt” lapja nem „nincs járat”: a render újrapróbál, és a jó lapot adja."""
+    hibas, jo = _olvas("gflights_hibalap_1201.txt"), _olvas("gflights_kozvetlen_0420.txt")
+    assert U.GF_HIBALAP.search(hibas) and not U.GF_HIBALAP.search(jo)
+    assert not U.jaratok_elemez(hibas)["jaratok"]
+    srv = hamis_server([hibas, jo])
+    szoveg, _ = asyncio.run(U._render("https://www.google.com/travel/flights?q=x", hibalap=U.GF_HIBALAP))
+    assert srv.hivas == 2 and U.jaratok_elemez(szoveg)["jaratok"]
+
+
+def test_google_flights_ketszer_hibaoldal_kimondott_hiba(hamis_server):
+    hibas = _olvas("gflights_hibalap_1201.txt")
+    hamis_server([hibas, hibas])
+    with pytest.raises(RuntimeError, match="hibaoldal"):
+        asyncio.run(U._render("https://www.google.com/travel/flights?q=x", hibalap=U.GF_HIBALAP))
+
+
+def test_hibalap_nelkul_a_render_nem_szur(hamis_server):
+    srv = hamis_server(["Hoppá! Hiba történt — de ez egy Booking-lap"])
+    szoveg, _ = asyncio.run(U._render("https://www.booking.com/x"))
+    assert srv.hivas == 1 and "Hoppá" in szoveg
+
+
+def test_booking_kereso_nem_foglalhato_szallas(monkeypatch):
+    """12-01: a Trivago az Apartment Andromedára 134 699 Ft-os Booking-árat adott, a Booking kártyája szerint
+    „a megadott időszakban nem foglalható” — ezt a `szallas` kimondja, és nem nyit még egy lapot."""
+    md = _olvas("booking_kereso_nem_foglalhato_1201.md")
+    andromeda = "https://www.booking.com/hotel/it/apartment-andromeda-bari.hu.html"
+    assert U.nem_foglalhato(md, andromeda)
+    assert not U.nem_foglalhato(md, "https://www.booking.com/hotel/it/nincs-ilyen.hu.html")
+    hivasok = []
+
+    async def render(url, varakozas_ms=U.VARAKOZAS_MS, **_kw):
+        hivasok.append(url)
+        return "", md
+    monkeypatch.setattr(U, "_render", render)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "szallas", "nev": "Apartment Andromeda Bari",
+                                            "checkin": "2027-03-05", "checkout": "2027-03-10", "felnott": 2})))
+    assert v["elerheto"] is False and "nem foglalható" in v["hiba"] and len(hivasok) == 1
+
+
+def test_az_ugynok_tudja_hogy_a_trivago_arat_ellenorizni_kell():
+    import feladat_ugynok
+    assert "gyorsítótár" in U.UTAZAS_DEF["function"]["description"]
+    assert "Trivago" in feladat_ugynok.SZABALYOK and "nem foglalható" in feladat_ugynok.SZABALYOK
+
+
+
+def test_rugalmas_datum_a_teljes_naptarbol(monkeypatch):
+    """Bari-próba (12-01 este): „márciusban vagy áprilisban, 4–7 napra” — a legolcsóbb oda-vissza a teljes
+    Ryanair-naptárból, éjszakánként is; a VIE-n nem repülő útvonal kimondott hiány."""
+    naptar = {("BUD", "BRI", "2027-03"): {"2027-03-05": 7397, "2027-03-16": 15000, "2027-03-31": 36000},
+              ("BRI", "BUD", "2027-03"): {"2027-03-09": 10358, "2027-03-10": 11098, "2027-03-20": 9670},
+              ("BRI", "BUD", "2027-04"): {"2027-04-04": 9000}}
+    hivott = []
+
+    async def honap(honnan, hova, h):
+        hivott.append((honnan, hova, h))
+        return {k: {"ar_fo_huf": v, "indul": "18:25"} for k, v in naptar.get((honnan, hova, h[:7]), {}).items()}
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "rugalmas", "honnan": "BUD,VIE", "hova": "BRI",
+                                            "tol": "2027-03-01", "ig": "2027-03-31", "min_ej": 3, "max_ej": 6,
+                                            "felnott": 2})))
+    leg = v["legjobb"][0]
+    assert (leg["oda"], leg["vissza"], leg["ejszaka"], leg["ar_fo_huf"]) == ("2027-03-05", "2027-03-09", 4, 17_755)
+    assert leg["oda_nap"] == "P" and leg["vissza_nap"] == "K" and leg["ar_osszes_huf"] == 35_510
+    assert v["ejszakankent_legjobb"]["5"]["vissza"] == "2027-03-10"
+    assert v["ejszakankent_legjobb"]["4"]["oda"] == "2027-03-05"
+    # márc. 31. + 4 éj = ápr. 4.: a visszaút a következő hónap naptárából jön
+    assert any(u["oda"] == "2027-03-31" and u["vissza"] == "2027-04-04" for u in v["legjobb"])
+    assert ("BRI", "BUD", "2027-04") in hivott and ("BUD", "BRI", "2027-04") not in hivott
+    vie = v["repterenkent"][1]
+    assert vie["honnan"] == "VIE" and vie["legolcsobb"] is None and "nem repül" in vie["hiba"]
+
+
+def test_rugalmas_hibas_idoszak_kimondva():
+    for a in ({"muvelet": "rugalmas", "hova": "BRI", "tol": "2027-03-01"},
+              {"muvelet": "rugalmas", "hova": "BRI", "tol": "2027-03-01", "ig": "2027-07-30"},
+              {"muvelet": "rugalmas", "hova": "BRI", "tol": "2027-04-01", "ig": "2027-03-01"}):
+        assert "error" in json.loads(asyncio.run(U.vegrehajt(a)))
+
+
+def test_rugalmas_az_ugynok_szabalyaban_es_a_kabinban():
+    import feladat_ugynok
+    import ui_kabin
+    assert "rugalmas" in U.UTAZAS_DEF["function"]["parameters"]["properties"]["muvelet"]["enum"]
+    assert "`utazas` rugalmas" in feladat_ugynok.SZABALYOK
+    assert "rugalmas" in ui_kabin.UTAZAS_MUVELETEK and {"tol", "ig", "min_ej", "max_ej"} <= ui_kabin.UTAZAS_MEZOK

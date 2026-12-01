@@ -1490,8 +1490,11 @@ dokumentumot, a következő ellenőrzést); ami kifelé hat, az csak tervezet.
   7. SOHA ne küldd a Kommandantot, hogy ő nézze meg, ő keresse ki vagy ő csinálja meg — nincs „Mit tegyél” lista. Ami \
 eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és kimondod, milyen eszköz hiányzik hozzá.
 - UTAZÁSI ÁR: az `utazas` eszköz — repülő: Google Flights (minden légitársaság) + Ryanair, TÖBB indulási repülőtérrel \
-(BUD mellett VIE, BTS); szállás: Booking, ÉS a `trivago` (metakereső, gyakran olcsóbb eladót talál); csomag: az iroda \
-szállodaoldala, más ország irodájánál is (invia.hu/.cz/.sk, travelplanet.pl). Csak magyar forrás nem elég. Egyéb ár \
+(BUD mellett VIE, BTS); RUGALMAS dátumnál („valamikor márciusban, 4–7 napra”) előbb az `utazas` rugalmas (a teljes \
+árnaptár), csak utána a legjobb 1–2 dátum; szállás: Booking, ÉS a `trivago` (metakereső, gyakran olcsóbb eladót talál); csomag: az iroda \
+szállodaoldala, más ország irodájánál is (invia.hu/.cz/.sk, travelplanet.pl). Csak magyar forrás nem elég. A Trivago \
+ára gyorsítótárból is jöhet: a javasolt szállást az `utazas` szallas-szal (Booking) ellenőrizd; ami „nem foglalható”, \
+azt ne ajánld. Egyéb ár \
 (bérlés, jegy) csak DÁTUMMAL és LÉTSZÁMMAL jelenik meg: a paraméterezett címet nyisd meg `web_scrape`-pel, ne a \
 dátum nélküli főoldalt (Booking-minta: `…/hotel/<ország>/<szálloda>.hu.html?checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&\
 group_adults=2&no_rooms=1&selected_currency=HUF`).
