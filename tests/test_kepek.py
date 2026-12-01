@@ -176,3 +176,38 @@ def test_a_szintezis_eszkozzel_fut_es_a_szandek_utan_zaro_kor(monkeypatch):
     assert hivasok[1][1].startswith("Az eszközköreid elfogytak")
     src = __import__("inspect").getsource(server)
     assert src.count("_szintezis_futtat(") == 3            # definíció + broadcast + dispatch
+
+
+def test_szandek_es_engedelykeres_felismerese_623():
+    """#623: a Kimi al-agent „Jó így, ha folytatom? … Kérlek jelezd, hogy folytathatjam-e” — a szintézis „Nincs
+    arbitrazs lehetőség … Még egy fontos dolgot leellenőrzök” (150 jel). Mindkettő záró kört kap."""
+    import server
+    kimi = (Path(__file__).parent / "adat" / "utazas" / "kimi_engedelykeres_623.txt").read_text(encoding="utf-8")
+    assert server.csak_szandek(kimi)
+    assert server.csak_szandek("Nincs arbitrazs lehetőség erre a szállásra. Még egy fontos dolgot leellenőrzök: a "
+                               "korábbi Trivago-árakat.\n\n---\n_[A FELADAT ÖSSZESEN: 15 modellhívás]_")
+    hosszu_jo = ("## Javaslat\nMárc. 5–9., Ryanair 17 754 Ft/fő, Barirooms – Crisanzio Suites 117 503 Ft, összesen "
+                 "153 011 Ft 2 főre. ") * 30 + "A repülőtér ~8 km a központtól, busszal 15–20 perc."
+    assert not server.csak_szandek(hosszu_jo)
+
+
+def test_rovid_szintezis_zaro_kort_kap(monkeypatch):
+    import server
+    hivasok = []
+
+    async def futtat(model_id, messages, max_rounds=4, max_tokens=8000):
+        hivasok.append(max_rounds)
+        return "Rendben." if len(hivasok) == 1 else "## Szintézis\n" + "Márc. 5–9., 153 011 Ft. " * 40
+    monkeypatch.setattr(server, "_run_agent_with_tools", futtat)
+    ki = asyncio.run(server._szintezis_futtat("kimi", [{"role": "user", "content": "FELADAT"}]))
+    assert ki.startswith("## Szintézis") and hivasok == [server.SZINTEZIS_KOROK, 1]
+
+
+def test_broadcast_al_agent_tobb_eszkozkort_kap():
+    import inspect
+
+    import server
+    src = inspect.getsource(server)
+    assert server.BROADCAST_ESZKOZ_KOROK >= 4
+    assert "for kor in range(2, BROADCAST_ESZKOZ_KOROK + 1):" in src
+    assert "ne kérj engedélyt, ne kérdezd meg, folytathatod-e" in src

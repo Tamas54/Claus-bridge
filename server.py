@@ -7838,6 +7838,9 @@ SYNTHESIS_DATA_CONFLICT_RULE = (
 #: nélkül PUPÁK???” — a szintézis a végtermék; ha egy al-agent hiányt hagyott, eszközzel pótolja, ALAPELV: minden ügynök
 #: minden eszközt elér)
 SZINTEZIS_KOROK = 6
+#: a broadcast al-agent eszközkörei (az 1. kör + legfeljebb ennyiedikig további), és az eszköz-eredmények plafonja
+BROADCAST_ESZKOZ_KOROK = 5
+BROADCAST_ESZKOZ_MAX_KAR = 150_000
 
 SYNTHESIS_NO_TOOLS_DIRECTIVE = (
     "\n\n## SZINTÉZIS-FÁZIS — A VÉGTERMÉK\n"
@@ -7851,13 +7854,19 @@ SYNTHESIS_NO_TOOLS_DIRECTIVE = (
 
 #: 12-01 (#622): a Kimi szintézise a körök végén ennyi volt: „… Most Barinak a belvárosi koordinátáit lekérve indítom a
 #: radius-szálláskeresést …” — szándék, nem eredmény. Ilyenkor még egy záró kör jár, eszköz nélkül.
-_SZANDEK_IGE = _re_module.compile(r"\b(?:indítom|elindítom|lekérem|lekérdezem|megnézem|futtatom|keresem|kérem le|nézem meg|"
-                          r"ellenőrzöm|folytatom|most\s+(?:lekér|keres|megnéz|indít|futtat))", _re_module.IGNORECASE)
-SZANDEK_MAX_KAR = 1500
+_SZANDEK_IGE = _re_module.compile(
+    r"(?:indítom|elindítom|lekérem|lekérdezem|lekérdezek|megnézem|megnézek|futtatom|keresem|keresek|kérem le|nézem meg|"
+    r"ellenőrzöm|ellenőrzök|leellenőrzöm|leellenőrzök|megvizsgálom|utánanézek|folytatom|folytathatom|"
+    r"engedd meg|engedélyt|jelezd,? hogy|jó így,? ha|most\s+(?:lekér|keres|megnéz|indít|futtat|ellenőr))",
+    _re_module.IGNORECASE)
+SZANDEK_MAX_KAR = 3000
+#: ennél rövidebb szintézis három al-agent anyagából nem szintézis (#623: „Nincs arbitrazs lehetőség…”, 150 jel)
+SZINTEZIS_MIN_KAR = 600
 SZINTEZIS_ZARO_KERES = (
-    "Az eszközköreid elfogytak, és a válaszod szándék maradt („…indítom / lekérem…”). MOST írd meg a végleges, teljes "
+    "Az eszközköreid elfogytak, és a válaszod nem szintézis lett (szándék, engedélykérés vagy egy-két mondat). MOST "
+    "írd meg a végleges, teljes, döntésre kész "
     "szintézist abból, ami az al-agentek anyagában és a te eszközhívásaid eredményében már megvan. Ami hiányzik, azt "
-    "nevezd meg igazolt hiányként (mit néztél meg). Eszközt ne hívj, szándékot ne írj.")
+    "nevezd meg igazolt hiányként (mit néztél meg). Eszközt ne hívj, szándékot ne írj, engedélyt ne kérj.")
 
 
 def csak_szandek(szoveg: str) -> bool:
@@ -7874,7 +7883,8 @@ async def _szintezis_futtat(model_id: str, messages: list) -> str:
     eszköz-eredményekkel együtt)."""
     uzenetek = list(messages)
     jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=SZINTEZIS_KOROK)
-    if csak_szandek(jelolt):
+    tiszta = _re_module.sub(r"\n---\n_\[A FELADAT ÖSSZESEN.*$", "", (jelolt or "").strip(), flags=_re_module.S)
+    if csak_szandek(jelolt) or len(tiszta) < SZINTEZIS_MIN_KAR:
         logger.warning("szintézis %s: csak szándék maradt (%r) — záró kör eszköz nélkül", model_id, jelolt[-120:])
         uzenetek = uzenetek + [{"role": "assistant", "content": jelolt},
                                {"role": "user", "content": SZINTEZIS_ZARO_KERES}]
@@ -9593,51 +9603,64 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
                 # Step 2: If we got tool results, give the agent ANOTHER tool round
                 # (it may want to refine — e.g. echolot_query gave noisy data, agent
                 # wants a targeted web_search). Then Step 3 forces synthesis no-tools.
+                # 12-01 (#623, Bari): két eszközkör kevés volt — a Kimi „folytathatom?” kérdéssel zárt. Most legfeljebb
+                # BROADCAST_ESZKOZ_KOROK kör, amíg az ügynök eszközt hív; a végén a záró szintézis-kör (eszköz nélkül),
+                # és akkor is, ha a válasz szándék vagy engedélykérés maradt.
                 if search_results:
-                    async with httpx.AsyncClient(timeout=SILICONFLOW_TIMEOUT) as client:
-                        data2 = await _api_call(client, {
-                            "model": model_id,
-                            "messages": [
-                                {"role": "system", "content": f"{system}\n\nAz előző tool-hívások eredménye a kérdés végén található. A feladatod: ha az eddigi anyag elég, adj forrásolt magyar választ; ha még valamit muszáj megerősíteni vagy új információt szerezned, hívj újabb tool-t — magad döntöd mi a helyes lépés."},
-                                {"role": "user", "content": f"{task_prompt}\n\nELŐZŐ TOOL EREDMÉNYEK:\n{search_results}"},
-                            ],
-                            "temperature": 0.6,
-                            "max_tokens": agent_max_tokens,
-                            "tools": await subagent_tool_defs(),
-                            **agent_extra,
-                        })
-                        if isinstance(data2, dict) and data2.get("choices"):
-                            msg2 = data2["choices"][0].get("message", {})
-                            content = msg2.get("content", "") or ""
-                            tool_calls2 = msg2.get("tool_calls")
-                            if tool_calls2:
-                                for tc in tool_calls2:
-                                    fn = tc.get("function", {})
-                                    tool_name = fn.get("name", "")
-                                    if tool_name not in SUBAGENT_TOOL_NAMES:
-                                        continue
-                                    try:
-                                        args = json.loads(fn.get("arguments", "{}"))
-                                    except Exception:
-                                        args = {}
-                                    sr = await _dispatch_subagent_tool(tool_name, args)
-                                    summary = (args.get("query") or args.get("url") or args.get("spheres") or "")
-                                    search_results += f"\n[{tool_name} round-2: {summary}]\n{sr}\n"
-                                    logger.info("AI task #%d %s round-2: %s '%s'", task_id, agent_name, tool_name, str(summary)[:60])
-                                # Force final synthesis after Step 2 tool calls
-                                async with httpx.AsyncClient(timeout=SILICONFLOW_TIMEOUT) as client3:
-                                    data3 = await _api_call(client3, {
-                                        "model": model_id,
-                                        "messages": [
-                                            {"role": "system", "content": f"{role_desc} Magyarul válaszolj, alaposan. Az eredmények alapján szintetizálj, NE adj több tool-hívást. Idézz konkrét forrást [forrás_neve, dátum] formátumban."},
-                                            {"role": "user", "content": f"{task_prompt}\n\nÖSSZES TOOL EREDMÉNY (2 kör):\n{search_results}"},
-                                        ],
-                                        "temperature": 0.6,
-                                        "max_tokens": agent_max_tokens,
-                                        **agent_extra,
-                                    })
-                                if isinstance(data3, dict) and data3.get("choices"):
-                                    content = data3["choices"][0].get("message", {}).get("content", "") or content
+                    tovabb_dolgozott = False
+                    for kor in range(2, BROADCAST_ESZKOZ_KOROK + 1):
+                        if len(search_results) > BROADCAST_ESZKOZ_MAX_KAR:
+                            break
+                        async with httpx.AsyncClient(timeout=SILICONFLOW_TIMEOUT) as client:
+                            data2 = await _api_call(client, {
+                                "model": model_id,
+                                "messages": [
+                                    {"role": "system", "content": f"{system}\n\nAz előző tool-hívások eredménye a kérdés végén található. A feladatod: ha az eddigi anyag elég, adj forrásolt magyar választ; ha még valamit muszáj megerősíteni vagy új információt szerezned, hívj újabb tool-t — magad döntöd mi a helyes lépés. Engedélyt ne kérj: amit eszközzel meg lehet szerezni, azt megszerzed."},
+                                    {"role": "user", "content": f"{task_prompt}\n\nELŐZŐ TOOL EREDMÉNYEK:\n{search_results}"},
+                                ],
+                                "temperature": 0.6,
+                                "max_tokens": agent_max_tokens,
+                                "tools": await subagent_tool_defs(),
+                                **agent_extra,
+                            })
+                        if not (isinstance(data2, dict) and data2.get("choices")):
+                            break
+                        msg2 = data2["choices"][0].get("message", {})
+                        content = msg2.get("content", "") or ""
+                        tool_calls2 = msg2.get("tool_calls")
+                        if not tool_calls2:
+                            break
+                        tovabb_dolgozott = True
+                        for tc in tool_calls2:
+                            fn = tc.get("function", {})
+                            tool_name = fn.get("name", "")
+                            if tool_name not in SUBAGENT_TOOL_NAMES:
+                                continue
+                            try:
+                                args = json.loads(fn.get("arguments", "{}"))
+                            except Exception:
+                                args = {}
+                            sr = await _dispatch_subagent_tool(tool_name, args)
+                            summary = (args.get("query") or args.get("url") or args.get("spheres") or "")
+                            search_results += f"\n[{tool_name} round-{kor}: {summary}]\n{sr}\n"
+                            logger.info("AI task #%d %s round-%d: %s '%s'", task_id, agent_name, kor, tool_name,
+                                        str(summary)[:60])
+                        content = ""
+                    if tovabb_dolgozott and not content.strip() or (content and csak_szandek(content)):
+                        # Force final synthesis after the tool rounds (or after an intent / permission answer)
+                        async with httpx.AsyncClient(timeout=SILICONFLOW_TIMEOUT) as client3:
+                            data3 = await _api_call(client3, {
+                                "model": model_id,
+                                "messages": [
+                                    {"role": "system", "content": f"{role_desc} Magyarul válaszolj, alaposan. Az eredmények alapján szintetizálj, NE adj több tool-hívást. Idézz konkrét forrást [forrás_neve, dátum] formátumban. A válaszod a VÉGLEGES eredmény: ne írj szándékot, ne kérj engedélyt, ne kérdezd meg, folytathatod-e; ami hiányzik, azt igazolt hiányként nevezd meg (mit néztél meg)."},
+                                    {"role": "user", "content": f"{task_prompt}\n\nÖSSZES TOOL EREDMÉNY:\n{search_results}"},
+                                ],
+                                "temperature": 0.6,
+                                "max_tokens": agent_max_tokens,
+                                **agent_extra,
+                            })
+                        if isinstance(data3, dict) and data3.get("choices"):
+                            content = data3["choices"][0].get("message", {}).get("content", "") or content
 
                 # Step 3: NO-tools call. This is the PRIMARY call for use_tools=False
                 # agents (V4-Pro), and a fallback for tool-using agents that
