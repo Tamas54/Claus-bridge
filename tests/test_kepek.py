@@ -1,0 +1,151 @@
+"""SZÁLLÁSKÉPEK (12-01 este, Bari-próba). A Kommandant: „na meg látni kéne képeket” — és a Telegramra ment
+ügynök-üzenetről: „értékelhetetlen”. A Trivago-válasz (57 ezer karakter, 15 ezres sapka) tömörítve, képpel és rövid
+linkkel megy az ügynöknek; a jelentés Markdown-képeit a kabin a saját továbbítóján át mutatja, a Telegram albumként
+kapja. A továbbító csak engedett kép-CDN-ről tölt (nem nyitott proxy)."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+import kepek
+import kulso_mcp
+from tests.test_ui_kabin import db  # noqa: F401 — pytest-fixture
+
+ADAT = Path(__file__).parent / "adat" / "utazas"
+KEP = ("https://imgcy.trivago.com/c_fill,d_dummy.jpeg,e_sharpen:60,f_auto,h_533,q_70,w_800/partner-images/d3/4f/"
+       "6f6499b722e8fd7100a5870b037f3d92b3a7716da698b22532463b56a5a9")
+
+
+def test_trivago_valasz_tomoren_kepekkel_es_rovid_linkkel():
+    sc = json.loads((ADAT / "trivago_bari_0305.json").read_text(encoding="utf-8"))
+    nyers = json.dumps(sc, ensure_ascii=False)
+    t = kulso_mcp.trivago_tomor(sc)
+    j = json.loads(t)
+    assert j["talalat"] == 25 and len(j["szallasok"]) == 25 and "levagva" not in j
+    assert len(t) <= kulso_mcp.TRIVAGO_MAX_KAR and len(t) < len(nyers) * 0.6
+    assert "system_message" not in t and "Do NOT add a markdown image" not in t
+    elso = j["szallasok"][0]
+    assert elso["kep"].startswith("https://imgcy.trivago.com/") and "w_800" in elso["kep"]
+    link = elso["ajanlatok"][0]["link"]
+    assert "cds=" not in link and "dr-20270305-20270310" in link and len(link) < 220
+    # az ajánlatok ár szerint, a legolcsóbbnál link, a többinél nincs
+    for s in j["szallasok"]:
+        arak = [kulso_mcp._ar_szam(a["teljes_ar"]) for a in s["ajanlatok"]]
+        assert arak == sorted(arak)
+        assert all("link" not in a for a in s["ajanlatok"][1:])
+    assert "[![" in j["megjegyzes"] and "Booking" in j["megjegyzes"]
+
+
+def test_trivago_tomor_a_hosszt_tartja():
+    sc = json.loads((ADAT / "trivago_bari_0305.json").read_text(encoding="utf-8"))
+    j = json.loads(kulso_mcp.trivago_tomor(sc, max_kar=6000))
+    assert 0 < len(j["szallasok"]) < 25 and "lemaradt" in j["levagva"]
+
+
+def test_kepek_ki_csak_engedett_cdn_rol_sorrendben():
+    md = (f"Ajánlat\n[![Apulia 35 · 9,1 (692) · 117 288 Ft]({KEP})](https://www.trivago.hu/hu/lm/x?search=1)\n"
+          f"![Másik]({KEP})\n"                                     # ismétlés: kimarad
+          "![Booking](https://cf.bstatic.com/xdata/images/hotel/max500/1.jpg?k=a)\n"
+          "![Rossz](https://evil.example.com/kep.jpg)\n"
+          "![Belső](https://169.254.169.254/latest/meta-data)\n"
+          "![http](http://imgcy.trivago.com/x.jpg)\n")
+    k = kepek.kepek_ki(md)
+    assert [x["alt"] for x in k] == ["Apulia 35 · 9,1 (692) · 117 288 Ft", "Booking"]
+    assert k[0]["link"] == "https://www.trivago.hu/hu/lm/x?search=1" and k[1]["link"] == ""
+    assert kepek.felirat(k[0]).startswith('<a href="https://www.trivago.hu/') and kepek.felirat(k[1]) == "Booking"
+    assert kepek.felirat({"alt": "<b>x</b>", "link": "javascript:alert(1)"}) == "&lt;b&gt;x&lt;/b&gt;"
+
+
+@pytest.mark.parametrize("url,ok", [
+    (KEP, True), ("https://cf.bstatic.com/x.jpg", True), ("https://a0.muscache.com/im/x.jpg", True),
+    ("https://imgcy.trivago.com.evil.com/x.jpg", False), ("https://evilbstatic.com/x.jpg", False),
+    ("http://cf.bstatic.com/x.jpg", False), ("https://cf.bstatic.com:8443/x.jpg", False),
+    ("https://user@cf.bstatic.com/x.jpg", False), ("file:///etc/passwd", False), ("", False)])
+def test_engedett_host(url, ok):
+    assert kepek.engedett(url) is ok
+
+
+def test_letolt_nem_engedett_hostot_meg_sem_probal(monkeypatch):
+    import httpx
+
+    def tilos(*_a, **_k):
+        raise AssertionError("nem engedett hostra nem mehet kérés")
+    monkeypatch.setattr(httpx, "AsyncClient", tilos)
+    assert asyncio.run(kepek.letolt("https://evil.example.com/x.jpg")) is None
+
+
+def test_kabin_kep_tovabbito(db, monkeypatch):
+    from tests.test_ui_kabin import _app, _keres
+    kert = []
+
+    async def letolt(u):
+        kert.append(u)
+        return b"\xff\xd8\xff kep", "image/jpeg"
+    monkeypatch.setattr(kepek, "letolt", letolt)
+    app, _ = _app(db)
+    r = asyncio.run(_keres(app, "GET", f"/api/ui/kep?u={KEP}"))
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content.startswith(b"\xff\xd8")
+    assert "max-age" in r.headers["cache-control"] and kert == [KEP]
+    assert asyncio.run(_keres(app, "GET", "/api/ui/kep?u=https://evil.example.com/x.jpg")).status_code == 400
+    assert asyncio.run(_keres(app, "GET", f"/api/ui/kep?u={KEP}", suti=False)).status_code == 401
+    assert kert == [KEP]
+
+
+def test_kabin_md_kep_a_tovabbiton_at():
+    js = (Path(__file__).parent.parent / "static" / "app" / "app.js").read_text(encoding="utf-8")
+    assert "/api/ui/kep?u=${encodeURIComponent(" in js and 'class="md-kep"' in js
+    css = (Path(__file__).parent.parent / "static" / "app" / "app.css").read_text(encoding="utf-8")
+    assert ".md-kep " in css or ".md-kep{" in css
+
+
+def test_feladat_ugynok_a_kepeket_a_telegramra_kuldi():
+    import inspect
+
+    import feladat_ugynok
+    import server
+    assert "telegram_kepek" in inspect.signature(feladat_ugynok.futas).parameters
+    forras = inspect.getsource(server._feladat_ugynok_bekot)
+    assert "telegram_kepek=_telegram_kepek" in forras
+    assert "[![" in feladat_ugynok.SZABALYOK and "Telegram" in feladat_ugynok.SZABALYOK
+
+
+def test_telegram_album_letoltott_kepekkel(monkeypatch):
+    import server
+    hivasok = []
+
+    class Valasz:
+        status_code = 200
+        text = "ok"
+
+    class Kliens:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, data=None, files=None, **_):
+            hivasok.append((url.rsplit("/", 1)[-1], data, sorted(files or {})))
+            return Valasz()
+
+    async def letolt(u):
+        return (b"jpg", "image/jpeg") if "jo" in u else None
+    import httpx
+    monkeypatch.setattr(httpx, "AsyncClient", Kliens)
+    monkeypatch.setattr(kepek, "letolt", letolt)
+    monkeypatch.setattr(server, "TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setattr(server, "TELEGRAM_CHAT_ID", "1")
+    db_ = asyncio.run(server._telegram_kepek([
+        {"alt": "A · 9,1", "kep": "https://cf.bstatic.com/jo1.jpg", "link": "https://www.booking.com/a"},
+        {"alt": "B", "kep": "https://cf.bstatic.com/rossz.jpg", "link": ""},
+        {"alt": "C", "kep": "https://cf.bstatic.com/jo2.jpg", "link": ""}]))
+    assert db_ == 2 and hivasok[0][0] == "sendMediaGroup" and hivasok[0][2] == ["k0", "k1"]
+    media = json.loads(hivasok[0][1]["media"])
+    assert media[0]["caption"] == '<a href="https://www.booking.com/a">A · 9,1</a>' and media[1]["caption"] == "C"
+    assert asyncio.run(server._telegram_kepek([])) == 0

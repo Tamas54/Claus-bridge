@@ -11416,6 +11416,42 @@ async def _telegram_kuld(text: str) -> bool:
         return False
 
 
+async def _telegram_kepek(kepek_lista: list[dict]) -> int:
+    """Szállásképek fotóalbumként a Telegramra (12-01, a Kommandant: „na meg látni kéne képeket”): a képet a Bridge
+    tölti le (csak engedett kép-CDN-ről, `kepek.letolt`), felirat = a kép alt-szövege a foglalási linkkel. Webes körben
+    (a felület mutatja a jelentést) nem megy ki. → az elküldött képek száma; sosem dob."""
+    import kepek
+    if not kepek_lista or not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or kimenet.AKTUALIS.get() is not None:
+        return 0
+    letoltve = await asyncio.gather(*(kepek.letolt(k["kep"]) for k in kepek_lista[:kepek.MAX_KEP]))
+    jo = [(k, d) for k, d in zip(kepek_lista, letoltve) if d]
+    if not jo:
+        return 0
+    import httpx
+    alap = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            if len(jo) >= 2:
+                media = [{"type": "photo", "media": f"attach://k{i}", "caption": kepek.felirat(k), "parse_mode": "HTML"}
+                         for i, (k, _) in enumerate(jo)]
+                r = await client.post(f"{alap}/sendMediaGroup",
+                                      data={"chat_id": str(TELEGRAM_CHAT_ID), "media": json.dumps(media)},
+                                      files={f"k{i}": (f"k{i}.jpg", d[0], d[1]) for i, (_, d) in enumerate(jo)})
+                if r.status_code == 200:
+                    return len(jo)
+                logger.warning("Telegram sendMediaGroup: %s — egyenként próbálom", r.text[:200])
+            db = 0
+            for k, d in jo:
+                r = await client.post(f"{alap}/sendPhoto",
+                                      data={"chat_id": str(TELEGRAM_CHAT_ID), "caption": kepek.felirat(k),
+                                            "parse_mode": "HTML"}, files={"photo": ("k.jpg", d[0], d[1])})
+                db += r.status_code == 200
+            return db
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Telegram-képek: %s", e)
+        return 0
+
+
 async def _telegram_szoveg(text: str):
     """Kifejezett kérésre a Telegramra (a Feldwebel `telegram_fajl` `szoveg`-e, 11-25): a webes kör elfogását
     (`kimenet.elkap`) megkerüli, sima szövegként (parse_mode nélkül), darabolva. Bukásnál dob — a hiba kimondva megy
@@ -14019,7 +14055,8 @@ def _feladat_ugynok_bekot() -> None:
         return {"file_id": fid, "letoltes_url": f"{alap}/api/uploads/{fid}/download"}
 
     # a modellválasztás (11-23): a SiliconFlow-azonosítók és -paraméterek a Bridge-é; a Faber-kívánság a bot-tokenből
-    feladat_ugynok.beallit(get_db=get_db, forras=_forras, telegram=_telegram_push, elozmeny=_elozmeny,
+    feladat_ugynok.beallit(get_db=get_db, forras=_forras, telegram=_telegram_push, telegram_kepek=_telegram_kepek,
+                           elozmeny=_elozmeny,
                            sf_modellek=SILICONFLOW_MODELS, sf_extra=_model_extra, bot_token=lambda: TELEGRAM_BOT_TOKEN,
                            docx_tarol=_docx_tarol, letolt_tarol=_fajl_tarol)
 

@@ -161,6 +161,10 @@ function md(szoveg) {
   const tegy = (h) => `\u0000${tar.push(h) - 1}\u0000`;
   s = s.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, kod) => tegy(`<pre><code>${kod.replace(/\n$/, '')}</code></pre>`));
   s = s.replace(/`([^`\n]+)`/g, (_, k) => tegy(`<code>${k}</code>`));
+  // 12-01: szállásképek — [![alt](kép)](link) és ![alt](kép); a kép a saját továbbítón át jön (CSP: img-src 'self')
+  const kepTag = (alt, u) => `<img class="md-kep" loading="lazy" alt="${alt}" src="/api/ui/kep?u=${encodeURIComponent(u.replace(/&amp;/g, '&'))}">`;
+  s = s.replace(/\[!\[([^\]\n]{0,300})\]\((https:\/\/[^\s)]+)\)\]\((https?:\/\/[^\s)]+)\)/g, (_, alt, k, l) => tegy(`<a class="md-kep-link" href="${l}" target="_blank" rel="noopener noreferrer">${kepTag(alt, k)}<span class="md-kep-cim">${alt}</span></a>`));
+  s = s.replace(/!\[([^\]\n]{0,300})\]\((https:\/\/[^\s)]+)\)/g, (_, alt, k) => tegy(`<span class="md-kep-link">${kepTag(alt, k)}<span class="md-kep-cim">${alt}</span></span>`));
   s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => tegy(`<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`));
   s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, e, u) => e + tegy(`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`));
   s = s.replace(/\*\*([^*\n][^*]*?)\*\*/g, '<strong>$1</strong>');

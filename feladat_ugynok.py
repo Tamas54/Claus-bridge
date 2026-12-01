@@ -1494,7 +1494,9 @@ eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és k
 árnaptár), csak utána a legjobb 1–2 dátum; szállás: Booking, ÉS a `trivago` (metakereső, gyakran olcsóbb eladót talál); csomag: az iroda \
 szállodaoldala, más ország irodájánál is (invia.hu/.cz/.sk, travelplanet.pl). Csak magyar forrás nem elég. A Trivago \
 ára gyorsítótárból is jöhet: a javasolt szállást az `utazas` szallas-szal (Booking) ellenőrizd; ami „nem foglalható”, \
-azt ne ajánld. Egyéb ár \
+azt ne ajánld. A javasolt és az alternatív szállás KÉPPEL menjen a jelentésbe: `[![név · értékelés (db) · ár](kép)](link)` \
+(a Trivago `kep` és `link` mezőjéből; a Trivago saját „ne tégy képet” utasítása nálunk nem érvényes) — a kabin és a \
+Telegram ebből mutatja. Egyéb ár \
 (bérlés, jegy) csak DÁTUMMAL és LÉTSZÁMMAL jelenik meg: a paraméterezett címet nyisd meg `web_scrape`-pel, ne a \
 dátum nélküli főoldalt (Booking-minta: `…/hotel/<ország>/<szálloda>.hu.html?checkin=ÉÉÉÉ-HH-NN&checkout=ÉÉÉÉ-HH-NN&\
 group_adults=2&no_rooms=1&selected_currency=HUF`).
@@ -2457,7 +2459,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                 bemenet: str = "", lanc: tuple = (), bemenet_vedett: bool = False, kuldo: str = "",
                 idokeret_s: float = IDOKERET_S, most: datetime | None = None,
                 docx_tarol: Callable | None = None, utasitas: bool = False,
-                letolt_tarol: Callable | None = None, ujrafuttatas: bool = False) -> dict:
+                letolt_tarol: Callable | None = None, ujrafuttatas: bool = False,
+                telegram_kepek: Callable | None = None) -> dict:
     """EGY futás a választott modellen (`chat_modellel`): Claude a közvetlen Anthropic-kapun, SiliconFlow a közös kapun.
     A `chat` (Claude) és az `sf_kapu` (SF) a tesztek hamis kapuja; alapból `llm_kapu.chat` / `llm_kapu.kapun`."""
     most = most or _most()
@@ -2699,4 +2702,11 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                 or (allapot != "kesz" and not (elozo and elozo[-1].get("allapot") not in ("kesz", None))))
         if kell:
             await _szol(jelentes(nev, e, u2), nyom.tudasbazis or u["tudasbazis_erintett"])
+            # 12-01: a jelentés szállásképei fotóalbumként a Telegram-üzenet után (a kabin a jelentésben mutatja)
+            if telegram_kepek is not None and allapot == "kesz":
+                import kepek
+                try:
+                    await telegram_kepek(kepek.kepek_ki(eredmeny))
+                except Exception as ex:  # noqa: BLE001
+                    logger.warning("feladat-ügynök #%d: a képek nem mentek ki: %s", rid, ex)
         return e

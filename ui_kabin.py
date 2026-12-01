@@ -855,6 +855,21 @@ async def api_utazas(request: Request):
 
 
 @_vedett
+async def api_kep(request: Request):
+    """GET /api/ui/kep?u=<kép-URL> — a jelentés szállásképe a kabinnak (a CSP csak saját forrást enged). Csak a
+    `kepek.ENGEDETT_HOSTOK` kép-CDN-jeiről, átirányítás nélkül, méretkorláttal: nem nyitott proxy."""
+    import kepek
+    u = request.query_params.get("u", "")
+    if not kepek.engedett(u):
+        return JSONResponse({"hiba": "nem engedett képforrás"}, status_code=400)
+    k = await kepek.letolt(u)
+    if not k:
+        return JSONResponse({"hiba": "a kép nem érhető el"}, status_code=502)
+    return Response(content=k[0], media_type=k[1], headers={"Cache-Control": "private, max-age=86400",
+                                                            "X-Content-Type-Options": "nosniff"})
+
+
+@_vedett
 async def api_chat(request: Request):
     """POST /api/ui/chat {szoveg, ugynok} → {kor_id}. A kör a háttérben fut; állapota: GET /api/ui/chat/{kor_id}."""
     body = await request.json()
@@ -2519,6 +2534,7 @@ API_UTAK = [
     ("/api/ui/ugynok/modosit", ["POST"], api_ugynok_modosit),
     ("/api/ui/ugynok/utasitas", ["POST"], api_ugynok_utasitas),
     ("/api/ui/utazas", ["POST"], api_utazas),
+    ("/api/ui/kep", ["GET"], api_kep),
 ]
 
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import asyncio
 import json
+import re
 import logging
 import os
 import time
@@ -299,6 +300,61 @@ async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int =
     return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar)
 
 
+# ══ TRIVAGO: TÖMÖR SZÁLLÁSLISTA KÉPPEL ═══════════════════════════════════
+# 12-01 este, Bari-próba: a Trivago szöveges válasza 57 ezer karakter (a saját formázási utasítása + minden ajánlat
+# hosszú, aláírt linkkel), a 15 ezres sapka után az ügynök a szállások negyedét látta. A saját utasítása ráadásul
+# TILTJA a képet a válaszban („Do NOT add a markdown image line”) — a Kommandant: „na meg látni kéne képeket”. Itt a
+# strukturált válaszból szállásonként a lényeg megy: név, értékelés, fekvés, nagyobb kép, a 3 legolcsóbb ajánlat, és a
+# legolcsóbbnál rövid foglalási link.
+TRIVAGO_MAX_KAR = 22_000
+TRIVAGO_AJANLAT = 3
+
+
+def _trivago_link(url: str) -> str:
+    """A Trivago ajánlat-linkje a kattintás-aláírás (`cds`) nélkül: a szálloda, a dátum és a pénznem marad."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    try:
+        r = urlsplit(str(url))
+        q = [(k, v) for k, v in parse_qsl(r.query, keep_blank_values=True) if k in ("search", "currencyCode")]
+        return urlunsplit((r.scheme, r.netloc, r.path, urlencode(q), ""))
+    except ValueError:
+        return str(url)
+
+
+def _ar_szam(s) -> int:
+    d = re.sub(r"[^\d]", "", str(s or ""))
+    return int(d) if d else 0
+
+
+def trivago_tomor(sc: dict, max_kar: int = TRIVAGO_MAX_KAR) -> str:
+    sorok = []
+    for a in sc.get("accommodations") or []:
+        ajanlatok = sorted((d for d in a.get("deals") or [] if _ar_szam(d.get("price_per_stay"))),
+                           key=lambda d: _ar_szam(d.get("price_per_stay")))[:TRIVAGO_AJANLAT]
+        kep = str(a.get("main_image") or "").replace("h_267,q_40,w_400", "h_533,q_70,w_800")
+        sorok.append({
+            "nev": a.get("accommodation_name"), "ertekeles": a.get("review_rating"),
+            "ertekelesek_szama": a.get("review_count"), "csillag": a.get("hotel_rating") or None,
+            "fekves": a.get("distance"), "felszereltseg": a.get("top_amenities"),
+            "erkezes": a.get("arrival"), "tavozas": a.get("departure"), "kep": kep or None,
+            "ajanlatok": [{"elado": d.get("advertiser"), "teljes_ar": d.get("price_per_stay"),
+                           "ejszakankent": d.get("price_per_night"),
+                           "feltetelek": [x.get("name") for x in d.get("price_attributes") or [] if x.get("name")],
+                           **({"link": _trivago_link(d["deal_url"])} if i == 0 and d.get("deal_url") else {})}
+                          for i, d in enumerate(ajanlatok)]})
+    fej = {"forras": "trivago (metakereső)", "talalat": len(sorok),
+           "megjegyzes": "Ár a teljes tartózkodásra. A Trivago ára gyorsítótárból is jöhet: a JAVASOLT szállást az "
+                         "`utazas` szallas-szal (Booking) ellenőrizd. A jelentésben a szállás KÉPPEL menjen: "
+                         "[![név · értékelés (db) · ár](kep)](link) — a kabin és a Telegram ebből mutatja."}
+    ki = {**fej, "szallasok": sorok}
+    szoveg = json.dumps(ki, ensure_ascii=False)
+    while len(szoveg) > max_kar and ki["szallasok"]:
+        ki["szallasok"] = ki["szallasok"][:-1]
+        ki["levagva"] = f"{len(sorok) - len(ki['szallasok'])} szállás lemaradt (a hossz miatt)"
+        szoveg = json.dumps(ki, ensure_ascii=False)
+    return szoveg
+
+
 async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
     """A szerver eszközének hívása keret nélkül: a válasz szöveg, a hiba `{"hiba": …}` JSON. A réteg-modulok (pl. a
     `cegtar_bekotes`) ezt hívják, és maguk keretezik."""
@@ -331,7 +387,11 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
     except Exception as e:  # noqa: BLE001
         logger.warning("kulso_mcp[%s.%s] hívás hiba: %s", nev, cel.name, str(e)[:300])
         return json.dumps({"hiba": f"{type(e).__name__}: {str(e)[:500]}"}, ensure_ascii=False)
-    szoveg = _szovegge(eredmeny, max_kar)
+    sc = getattr(eredmeny, "structured_content", None)
+    if nev == "trivago" and not eredmeny.is_error and isinstance(sc, dict) and sc.get("accommodations"):
+        szoveg = trivago_tomor(sc, max(max_kar, TRIVAGO_MAX_KAR))
+    else:
+        szoveg = _szovegge(eredmeny, max_kar)
     logger.info("kulso_mcp[%s.%s] %s, %.1f s, %d karakter", nev, cel.name,
                 "HIBA" if eredmeny.is_error else "ok", time.monotonic() - t0, len(szoveg))
     if eredmeny.is_error:
