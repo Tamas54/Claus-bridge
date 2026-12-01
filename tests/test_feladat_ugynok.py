@@ -1870,3 +1870,13 @@ def test_a_munkas_utasitas_ut_vedett_es_ellenoriz():
         async def json(self):
             return {"id": "26", "szoveg": "x"}
     assert _run(S.api_ugynok_utasitas_munkas(Rossz())).status_code == 400
+
+
+def test_az_utasitasos_futas_az_elozo_jelentes_kiegeszitesét_is_latja():
+    eleje = "## Lényeg\n" + "a portfólió vázlata. " * 400
+    ki = eleje + "\n## Kiegészítés\n- ÁKK: MÁP+ 2031/M6 5,00–6,00%, Fix MÁP 2029/Q2 5,50%."
+    v = F.utolso_kivonat(ki)
+    assert v.startswith("## Lényeg") and "MÁP+ 2031/M6 5,00–6,00%" in v and "[…]" in v
+    assert len(v) <= F.UTOLSO_KIMENET_MAX + F.UTOLSO_KIEG_MAX + 10
+    assert F.utolso_kivonat("rövid jelentés") == "rövid jelentés"
+    assert F.utolso_kivonat("x" * 5000) == "x" * F.UTOLSO_KIMENET_MAX

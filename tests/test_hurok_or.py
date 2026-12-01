@@ -90,3 +90,41 @@ def test_rizsraketa_hurka_nem_futtatja_az_otodiket(monkeypatch):
                                            max_hivas=20, ido_s=60))[0]
     assert szoveg == "KÉSZ"
     assert len(futott) == kivonat.HUROK_ALLJ - 1, f"{len(futott)} azonos hívás futott le"
+
+
+# ── 12-01: ZÁRÓ LÉPÉS — eszközkörök után üres válasz helyett jelentés abból, ami megvan ─────
+
+def test_ures_zaro_valasz_utan_meg_egyszer_kerdez_eszkoz_nelkul():
+    import nachtschicht as ns
+    hivas = {"id": "x", "type": "function", "function": {"name": "web_fetch", "arguments": json.dumps({"url": "u"})}}
+    korok = iter([{"model": "m", "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [hivas]}}]},
+                  {"model": "m", "choices": [{"message": {"role": "assistant", "content": "  "}}]},     # üres zárás
+                  {"model": "m", "choices": [{"message": {"role": "assistant", "content": "JELENTÉS: 6 sor, 2 hiány"}}]}])
+    payloadok = []
+
+    class Szamla:
+        async def hiv(self, chat, payload, purpose, **kw):
+            payloadok.append(payload)
+            return next(korok)
+
+    async def vegrehajto(n, a, modell):
+        return json.dumps({"content": "lap"})
+    szoveg, _ = _run(ns._hurok([{"role": "system", "content": "f"}, {"role": "user", "content": "k"}],
+                               [{"type": "function", "function": {"name": "web_fetch", "parameters": {}}}],
+                               purpose="teszt", szamla=Szamla(), chat=None, vegrehajto=vegrehajto, max_kor=8))
+    assert szoveg == "JELENTÉS: 6 sor, 2 hiány"
+    zaro = payloadok[-1]
+    assert zaro["messages"][-1] == {"role": "user", "content": ns.ZARO_KERES} and zaro.get("tool_choice") == "none"
+
+
+def test_eszkoz_nelkuli_ures_valasznal_nincs_zaro_lepes():
+    import nachtschicht as ns
+    hivasok = []
+
+    class Szamla:
+        async def hiv(self, chat, payload, purpose, **kw):
+            hivasok.append(payload)
+            return {"model": "m", "choices": [{"message": {"role": "assistant", "content": ""}}]}
+    szoveg, _ = _run(ns._hurok([{"role": "user", "content": "k"}], [], purpose="teszt", szamla=Szamla(), chat=None,
+                               vegrehajto=None, max_kor=3))
+    assert szoveg == "" and len(hivasok) == 1

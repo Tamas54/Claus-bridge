@@ -771,6 +771,11 @@ def json_kivesz(szoveg: str) -> dict | None:
     return None
 
 
+#: A záró lépés kérése (12-01): ha az eszközkörök után a modell üres választ adott.
+ZARO_KERES = ("Az eszközök lezárultak. Most írd meg a végső választ / jelentést a kért formában abból, amit eddig "
+              "megtudtál. Ami hiányzik, azt nevezd meg igazolt hiányként (mit néztél meg, mi akadt el). Eszközt ne hívj.")
+
+
 async def _hurok(messages: list, tools: list, *, purpose: str, szamla: Szamla, chat: Callable,
                  vegrehajto: Callable, max_kor: int, tar=None, cache_rendszer: str | None = None,
                  zaro_eszkozzel: bool = False) -> tuple[str, str]:
@@ -854,7 +859,22 @@ async def _hurok(messages: list, tools: list, *, purpose: str, szamla: Szamla, c
             for (tid, n, _), e in zip(reszek, eredmenyek):
                 messages.append({"role": "tool", "tool_call_id": tid, "content": bizalom.eszkoz_eredmeny(n, e)})
             continue
-        return str(msg.get("content") or ""), modell
+        szoveg = str(msg.get("content") or "")
+        if not szoveg.strip() and kor > 0:
+            # 12-01 ZÁRÓ LÉPÉS: eszközkörök után az utolsó válasz üres volt (a #26-os ügynök: 17 hívás, 0,13 $, „üres
+            # válasz”, a Kommandant semmit nem kapott) — még egyszer, eszköz nélkül: a jelentés abból, ami megvan
+            zaro = {"messages": messages + [{"role": "user", "content": ZARO_KERES}], "max_tokens": 8000}
+            if cache_rendszer:
+                zaro["cache_rendszer"] = cache_rendszer
+            if tools:
+                zaro["tools"], zaro["tool_choice"] = tools, "none"
+            try:
+                data = await szamla.hiv(chat, zaro, purpose)
+                modell = str(data.get("model") or modell)
+                szoveg = str((((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or "")
+            except KeretElfogyott:
+                pass
+        return szoveg, modell
     return "", modell
 
 

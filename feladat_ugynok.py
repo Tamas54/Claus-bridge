@@ -90,6 +90,9 @@ TARGY_FUTAS, TARGY_ESEMENY = "ugynok:futas", "ugynok:esemeny"
 TARGY_DOKUMENTUM = "ugynok:dokumentum"     # egy korábbi jelentésből utólag kért Word-dokumentum
 TARGY_UTASITAS = "ugynok:utasitas"         # a Kommandant új utasítása a kabinból (az ő buborékja az ügynök ablakában)
 UTOLSO_KIMENET_MAX = 3_000                 # az utasításos futásban a legutóbbi kimenet ennyi karakterig
+#: 12-01: + a hiány-őr „## Kiegészítés”-e (a jelentés VÉGE, a legfrissebb, célzott adat — a #26-os ügynök a második
+#: futás ÁKK-kamatait így nem látta a harmadikban, és „nem találtam”-ot írt)
+UTOLSO_KIEG_MAX = 2_500
 FEJLEC = "🤖 <b>ÜGYNÖK · {nev}</b>"
 
 KERET_FUTAS_ALAP, KERET_FUTAS_PLAFON = 0.50, 5.0
@@ -1644,7 +1647,7 @@ def rendszer_reszek(u: dict, *, most: datetime, elozo: list, keret: float, trigg
         if ki:
             fej.append(UTOLSO_KIMENET_BLOKK.format(ido=str(utolso.get("ido") or "")[:16],
                                                    rovid=", rövidítve" if len(ki) > UTOLSO_KIMENET_MAX else "",
-                                                   kimenet=_kerit(ki[:UTOLSO_KIMENET_MAX])))
+                                                   kimenet=_kerit(utolso_kivonat(ki))))
         reszek[0:0] = fej
     elif bemenet:
         reszek.append(BEMENET_BLOKK.format(kitol=f"a(z) „{kuldo}” ügynöktől" if kuldo and kuldo != "a Kommandant"
@@ -2208,6 +2211,16 @@ async def dokumentum_keszit(forras, *, cim: str, markdown: str, docx_tarol: Call
         return {"error": f"{r['error']}; a Bridge-tartalék sem ment ({type(e).__name__}: {str(e)[:150]})"}
     return {**t, "hol": "bridge", "letoltes_url": t.get("edit_url"), "megjegyzes": f"a Studio most nem ment ({str(r['error'])[:120]}), a Word a "
                                                 f"Bridge-ben készült (letöltő-link, a kabin belépésével)"}
+
+
+def utolso_kivonat(ki: str) -> str:
+    """Az előző kimenet az utasításos futásnak: az eleje, és ha van, a hiány-őr kiegészítése is (a vége)."""
+    if len(ki) <= UTOLSO_KIMENET_MAX:
+        return ki
+    i = ki.find("## Kiegészítés")
+    if i > UTOLSO_KIMENET_MAX:
+        return ki[:UTOLSO_KIMENET_MAX] + "\n[…]\n" + ki[i:i + UTOLSO_KIEG_MAX]
+    return ki[:UTOLSO_KIMENET_MAX]
 
 
 def utolso_jelentes(conn, rid: int) -> dict | None:
