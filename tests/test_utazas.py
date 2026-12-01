@@ -129,12 +129,14 @@ def test_arbitrazs_szallas_piaconkent_a_legolcsobb_elado_es_a_megtakaritas(monke
     v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "arbitrazs", "tipus": "szallas", "nev": "The Grand Resort",
                                             "checkin": "2027-04-09", "checkout": "2027-04-16", "felnott": 2,
                                             "piacok": "HU,DE,IN,CZ,US,XX"})))
-    assert [p["piac"] for p in v["piacok"]] == ["CZ", "HU", "IN", "DE", "US"]       # az ismeretlen XX kimarad
+    # 12-01 este: bármely ország piaca kérhető (MA, PK, PE…); a nem létező (XX) kimondott hibát ad, nem csendben esik ki
+    assert [p["piac"] for p in v["piacok"]] == ["CZ", "HU", "IN", "DE", "US", "XX"]
+    assert "hiba" in v["piacok"][-1] and "hiba" in v["piacok"][-2]
     assert v["legolcsobb_piac"] == "CZ" and v["megtakaritas_a_magyar_piachoz_huf"] == 4
     de = next(p for p in v["piacok"] if p["piac"] == "DE")
     assert de["legolcsobb"]["elado"] == "sembo" and de["elteres_a_magyar_piactol_huf"] == 362_958 - 279_650
     assert next(p for p in v["piacok"] if p["piac"] == "IN")["legolcsobb"]["ar_huf"] == 281_216   # indiai számírás
-    assert "nincs ajánlat" in v["piacok"][-1]["hiba"]
+    assert "nincs ajánlat" in v["piacok"][-2]["hiba"]
     assert {(a["country"], a["language"], a["currency"]) for a in kapott} >= {("HU", "HU_HU", "HUF"),
                                                                               ("DE", "DE_DE", "HUF")}
 
@@ -590,3 +592,54 @@ def test_gf_ablak_ures_lapnal_ujraprobal(monkeypatch):
     lapok[:] = ["üres", "üres"]
     g = asyncio.run(U._gf_ablak("BUD", "HRG", "2027-04-20", "2027-04-27", 2))
     assert "két próbára sem" in g["hiba"]
+
+
+def test_ut_egy_hivasban_repulo_szallas_es_piac_csomagok(monkeypatch):
+    """A Kommandant (12-01): „keresse ki kevés és olcsó tokennel a lehető legjobb ajánlatokat … a szállást törököknek
+    (vagy akiknek a legolcsóbb) szóló áron”. Egy hívás: a legolcsóbb repülőablak, a foglalható szállások, és a
+    legjobbak ára több piacon → csomagok végösszeg szerint."""
+    async def rugalmas(honnan, hova, tol, ig, min_ej, max_ej, felnott, mind):
+        return {"legjobb": [], "minden_legitarsasag": {"mod": "minta", "ablakok": [
+            {"honnan": "BUD", "oda": "2027-03-05", "vissza": "2027-03-09", "forras": "https://gf/1",
+             "legolcsobb": {"ar_fo_huf": 20_000, "legitarsasag": "Wizz Air", "atszallas": 0}, "legolcsobb_kozvetlen": None},
+            {"honnan": "BUD", "oda": "2027-03-12", "vissza": "2027-03-16", "forras": "https://gf/2",
+             "legolcsobb": {"ar_fo_huf": 25_000, "legitarsasag": "Ryanair", "atszallas": 0}}]}}
+    kapott = {}
+
+    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell):
+        kapott["szallasok"] = (hely, ci, co)
+        alap = {"ertekeles": 9.1, "ertekelesek_szama": 300, "fekves": "0,4 km", "kep": "https://imgcy.trivago.com/k",
+                "trivago_elado": "Booking.com", "trivago_feltetelek": [], "trivago_link": "https://trivago/x"}
+        return {"foglalhato": [{**alap, "nev": "Hotel A", "trivago_ar_huf": 180_000,
+                                "booking_ellenorzes": {"allapot": "foglalhato", "booking_ar_huf": 170_000,
+                                                       "booking": "https://booking/a", "ellatas": "reggeli az árban"}}],
+                "nem_ellenorizheto": [{**alap, "nev": "Apartman B", "trivago_ar_huf": 120_000, "trivago_elado": "Airbnb",
+                                       "booking_ellenorzes": {"allapot": "nincs_a_bookingon"}}],
+                "kiesett_nem_foglalhato": []}
+    piac_hivas = []
+
+    async def arbitrazs(nev, ci, co, felnott, piacok):
+        piac_hivas.append((nev, tuple(piacok)))
+        olcso = {"Hotel A": ("TR", 140_000), "Apartman B": ("US", 118_000)}[nev]
+        return {"piacok": [{"piac": olcso[0], "legolcsobb": {"elado": "Agoda", "ar_huf": olcso[1], "link": "https://t/"}}],
+                "megtakaritas_a_magyar_piachoz_huf": 40_000}
+    monkeypatch.setattr(U, "rugalmas", rugalmas)
+    monkeypatch.setattr(U, "szallasok", szallasok)
+    monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "ut", "hova": "PAR", "hely": "Paris", "tol": "2027-03-01",
+                                            "ig": "2027-04-30", "min_ej": 3, "max_ej": 6, "felnott": 2})))
+    assert kapott["szallasok"] == ("Paris", "2027-03-05", "2027-03-09")       # a legolcsóbb repülőablakra
+    assert piac_hivas[0][1] == U.SZELES_SZALLAS_PIACOK and len(U.SZELES_SZALLAS_PIACOK) == 20
+    assert {"TR", "PK", "MA", "PE", "IN"} <= set(U.SZELES_SZALLAS_PIACOK)
+    c1, c2 = v["csomagok"]
+    assert c1["szallas"] == "Apartman B" and c1["osszesen_huf"] == 40_000 + 118_000
+    assert c2["szallas"] == "Hotel A" and c2["szallas_legjobb_ar"]["piac"] == "TR" and c2["osszesen_huf"] == 180_000
+    assert c2["booking_foglalhato"] and c1["repulo"]["legitarsasag"] == "Wizz Air" and c1["kep"]
+    assert "adók" in c1["szallas_legjobb_ar"]["figyelem"] and "figyelem" not in c2["szallas_legjobb_ar"]
+    assert v["repulo_ablakok"][0]["ar_osszes_huf"] == 40_000 and "MÁS ORSZÁG PIACÁN" in v["megjegyzes"]
+
+
+def test_ut_hianyzo_parameter_es_varoskod():
+    assert "error" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "ut", "hova": "PAR"})))
+    assert U.RYANAIR_VAROS["PAR"] == "BVA"
+    assert "muvelet=ut" in U.UTAZAS_DEF["function"]["description"]

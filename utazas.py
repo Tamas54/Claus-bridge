@@ -299,6 +299,9 @@ def _honapok(tol: str, ig: str) -> list[str]:
 #: (BUD–HRG: üres, ott csak a Wizz repül). Most a Ryanair legjobb ablakai a Google Flightson is (minden légitársaság),
 #: és ahol a Ryanair nem repül, a Google Flights mintavétellel az időszakból.
 GF_ABLAK = 4
+#: városkód → a Ryanair repülőtere (a Google Flights a városkódot érti, a Ryanair-naptár csak a repülőteret)
+RYANAIR_VAROS = {"PAR": "BVA", "LON": "STN", "MIL": "BGY", "ROM": "CIA", "BRU": "CRL", "STO": "NYO", "OSL": "TRF",
+                 "BER": "BER", "FRA": "HHN", "BCN": "BCN", "VCE": "TSF"}
 GF_UJRA_VARAKOZAS_MS = 12_000
 
 
@@ -375,6 +378,7 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
     reptek = [h.strip().upper() for h in (honnan if isinstance(honnan, (list, tuple)) else str(honnan).split(","))
               if h.strip()][:MAX_REPTER] or ["BUD"]
     hova, tol, ig = str(hova).strip().upper(), _datum(tol), _datum(ig)
+    ryan_cel = RYANAIR_VAROS.get(hova, hova)      # városkód (PAR) → a Ryanair repülőtere (BVA)
     min_ej, max_ej, felnott = max(1, int(min_ej)), max(1, int(max_ej)), max(1, int(felnott or 1))
     if max_ej < min_ej:
         min_ej, max_ej = max_ej, min_ej
@@ -385,8 +389,8 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
     honap_vissza = _honapok(tol, (d_ig + dt.timedelta(days=max_ej)).isoformat())
 
     async def egy(h):
-        odak = await asyncio.gather(*(_ryanair_honap(h, hova, m) for m in honap_oda))
-        visszak = await asyncio.gather(*(_ryanair_honap(hova, h, m) for m in honap_vissza))
+        odak = await asyncio.gather(*(_ryanair_honap(h, ryan_cel, m) for m in honap_oda))
+        visszak = await asyncio.gather(*(_ryanair_honap(ryan_cel, h, m) for m in honap_vissza))
         oda = {k: v for d in odak for k, v in d.items() if tol <= k <= ig}
         vissza = {k: v for d in visszak for k, v in d.items()}
         utak = []
@@ -401,7 +405,7 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
                                  "vissza": vnap, "vissza_nap": HET_NAPJAI[(d0 + dt.timedelta(days=ej)).weekday()],
                                  "vissza_indul": v["indul"], "ejszaka": ej, "ar_fo_huf": ar,
                                  "ar_osszes_huf": ar * felnott,
-                                 "foglalas": ryanair_url(h, hova, nap, vnap, felnott)})
+                                 "foglalas": ryanair_url(h, ryan_cel, nap, vnap, felnott)})
         return h, oda, utak
 
     reszek = await asyncio.gather(*(egy(h) for h in reptek))
@@ -724,6 +728,96 @@ async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, mi
                           "ár](kep)](booking vagy trivago_link)."}
 
 
+# ══ ÚT-TERV EGY HÍVÁSBAN: REPÜLŐ + SZÁLLÁS + FÖLDRAJZI ARBITRÁZS ═══════════
+
+#: 12-01 este, a Kommandant: „keresse ki kevés és olcsó tokennel a lehető legjobb ajánlatokat, és spóroljon nekem
+#: pénzt … ha én mondjuk el akarok utazni párizsba, akkor a legolcsóbb és legjobb ajánlatokat kapjam, szépen
+#: felsorolva.” Az ügynök EGY hívást tesz, a munka gépi (nincs LLM-token): a legolcsóbb repülőablak (Ryanair-naptár +
+#: Google Flights, minden légitársaság), a jól értékelt, a Bookingon foglalható szállások, és a legjobbak ára 20
+#: ország piacán (Trivago `country`) — a csomagok végösszeg szerint.
+UT_ARBITRAZS_DB = 4
+#: ahol a szállásár jellemzően ADÓ NÉLKÜL jelenik meg (12-01, Párizs: az amerikai piac 201 616 Ft, a magyar 273 311) —
+#: a „megtakarítás” egy része ott az adó; a foglalási oldal végösszege dönt
+ADO_NELKULI_PIAC = {"US": "az amerikai piacon az ár jellemzően adók és díjak NÉLKÜL jelenik meg — a foglalási oldal "
+                          "végösszege dönt",
+                    "CA": "a kanadai piacon az ár jellemzően adók NÉLKÜL jelenik meg — a foglalási oldal végösszege dönt"}
+
+
+async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: int = 7, felnott: int = 2,
+             honnan="BUD", min_ertekeles: float = 8.5, piacok=None) -> dict:
+    t0 = asyncio.get_running_loop().time()
+    felnott = max(1, int(felnott or 2))
+    r = await rugalmas(honnan, hova, tol, ig, min_ej, max_ej, felnott, True)
+    ablakok = []
+    for g in ((r.get("minden_legitarsasag") or {}).get("ablakok") or []):
+        if g.get("legolcsobb"):
+            ablakok.append({"honnan": g["honnan"], "oda": g["oda"], "vissza": g["vissza"],
+                            "ar_fo_huf": g["legolcsobb"]["ar_fo_huf"],
+                            "legitarsasag": g["legolcsobb"]["legitarsasag"],
+                            "atszallas": g["legolcsobb"].get("atszallas"),
+                            "menetido": g["legolcsobb"].get("menetido", ""), "indul": g["legolcsobb"].get("indul", ""),
+                            "kozvetlen": ({"ar_fo_huf": g["legolcsobb_kozvetlen"]["ar_fo_huf"],
+                                           "legitarsasag": g["legolcsobb_kozvetlen"]["legitarsasag"]}
+                                          if g.get("legolcsobb_kozvetlen") else None),
+                            "foglalas": g["forras"]})
+    for u in r.get("legjobb") or []:            # a Ryanair-naptár (ha a Google Flights-ablak hiányzik)
+        if not any((a["oda"], a["vissza"]) == (u["oda"], u["vissza"]) for a in ablakok):
+            ablakok.append({"honnan": u["honnan"], "oda": u["oda"], "vissza": u["vissza"], "ar_fo_huf": u["ar_fo_huf"],
+                            "legitarsasag": "Ryanair", "atszallas": 0, "indul": u.get("oda_indul", ""),
+                            "foglalas": u.get("foglalas")})
+    ablakok.sort(key=lambda a: a["ar_fo_huf"])
+    for a in ablakok:
+        a["ar_osszes_huf"] = a["ar_fo_huf"] * felnott
+    if not ablakok:
+        return {"muvelet": "ut", "hova": hova, "hely": hely, "lekerdezve": _most(),
+                "hiba": r.get("hiba") or "erre az időszakra nem találtam repülőt", "repulo": r}
+    a1 = ablakok[0]
+    sz = await szallasok(hely, a1["oda"], a1["vissza"], felnott, min_ertekeles, 0, 4)
+    jeloltek = (sz.get("foglalhato") or []) + sorted(sz.get("nem_ellenorizheto") or [],
+                                                      key=lambda j: j["trivago_ar_huf"])
+    jeloltek = jeloltek[:UT_ARBITRAZS_DB]
+    arb = await asyncio.gather(*(arbitrazs_szallas(j["nev"], a1["oda"], a1["vissza"], felnott,
+                                                   piacok or SZELES_SZALLAS_PIACOK) for j in jeloltek))
+    csomagok = []
+    for j, ab in zip(jeloltek, arb):
+        e = j.get("booking_ellenorzes") or {}
+        arak = []
+        if e.get("booking_ar_huf"):
+            arak.append({"hol": "Booking.com (ellenőrizve)", "ar_huf": e["booking_ar_huf"], "link": e.get("booking"),
+                         "feltetelek": [x for x in (e.get("ellatas"), e.get("lemondas")) if x]})
+        lp = (ab.get("piacok") or [{}])[0]
+        if lp.get("legolcsobb"):
+            arak.append({"hol": f"{lp['legolcsobb'].get('elado')} — {lp['piac']} piac (Trivago)",
+                         "ar_huf": lp["legolcsobb"]["ar_huf"], "link": lp["legolcsobb"].get("link"),
+                         "feltetelek": lp["legolcsobb"].get("feltetelek") or [], "piac": lp["piac"],
+                         **({"figyelem": ADO_NELKULI_PIAC[lp["piac"]]} if lp["piac"] in ADO_NELKULI_PIAC else {})})
+        arak.append({"hol": f"{j['trivago_elado']} (Trivago, magyar piac)", "ar_huf": j["trivago_ar_huf"],
+                     "link": j["trivago_link"], "feltetelek": j.get("trivago_feltetelek") or []})
+        arak.sort(key=lambda x: x["ar_huf"])
+        legjobb = arak[0]
+        csomagok.append({
+            "szallas": j["nev"], "ertekeles": j["ertekeles"], "ertekelesek_szama": j["ertekelesek_szama"],
+            "csillag": j.get("csillag"), "fekves": j.get("fekves"), "kep": j.get("kep"),
+            "booking_foglalhato": e.get("allapot") == "foglalhato",
+            "szallas_legjobb_ar": legjobb, "szallas_arak": arak[:4],
+            "megtakaritas_a_magyar_piachoz_huf": ab.get("megtakaritas_a_magyar_piachoz_huf"),
+            "repulo": {k: a1.get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf", "ar_osszes_huf",
+                                               "indul", "atszallas", "menetido", "foglalas")},
+            "osszesen_huf": a1["ar_osszes_huf"] + legjobb["ar_huf"]})
+    csomagok.sort(key=lambda c: c["osszesen_huf"])
+    return {"muvelet": "ut", "hova": hova, "hely": hely, "tol": _datum(tol), "ig": _datum(ig), "felnott": felnott,
+            "lekerdezve": _most(), "ido_mp": round(asyncio.get_running_loop().time() - t0),
+            "csomagok": csomagok, "repulo_ablakok": ablakok[:5],
+            "repulo_mod": (r.get("minden_legitarsasag") or {}).get("mod"),
+            "szallas_kiesett_nem_foglalhato": [j["nev"] for j in sz.get("kiesett_nem_foglalhato") or []],
+            "megjegyzes": "A csomagok végösszeg szerint (repülő a létszámra + a szállás legjobb ára a teljes "
+                          "tartózkodásra). A szállás legjobb ára lehet MÁS ORSZÁG PIACÁN (Trivago): a foglaláshoz az "
+                          "ottani link kell, a pénznemváltás és a kártyadíj külön; ahol `figyelem` áll (pl. US), az ár "
+                          "adó nélküli lehet — ezt mondd ki. A Booking-ár ellenőrzött; a többi "
+                          "metakereső-ár. A repülő csak kis személyes táskával; a kabinbőrönd felár. Mutasd a csomagokat "
+                          "képpel ([![név · értékelés · ár](kep)](link)), a linkekkel, és mondd ki a megtakarítást."}
+
+
 # ══ CSOMAG: UTAZÁSKÖZVETÍTŐ SZÁLLODAOLDALA ═══════════════════════════════
 
 TOL_AR = re.compile(rf"(?:Már|Už od|Již od|Uz od|Od|Już od|ab)\s*\**\s*(?P<ar>{_SZAM})\s*\**\s*"
@@ -800,11 +894,34 @@ TRIVAGO_PIACOK = {"HU": "HU_HU", "CZ": "CS_CZ", "PL": "PL_PL", "AT": "DE_AT", "D
                   "TR": "TR_TR", "IN": "EN_IN", "AE": "AR145", "US": "EN_US", "RO": "RO_RO", "ES": "ES_ES",
                   "IT": "IT_IT", "NL": "NL_NL", "TH": "TH_TH", "BR": "PT_BR"}
 ALAP_SZALLAS_PIACOK = ("HU", "CZ", "PL", "AT", "DE", "GB", "TR", "IN", "AE", "US")
+#: 12-01 este, a Kommandant: „a szállást törököknek (vagy akiknek a legolcsóbb, felőlem ha a marokkóiaknak, vagy az
+#: urduknak, vagy a pirézeknek …) szóló áron foglalja” — a Trivago 234 ország piacán ad árat; az út-terv ezt a 20-at
+#: nézi (olcsó és drága piacok vegyesen, hogy a különbség kiderüljön)
+SZELES_SZALLAS_PIACOK = ("HU", "TR", "IN", "PK", "MA", "EG", "PE", "BR", "MX", "ID", "TH", "VN", "PH", "AE", "PL", "CZ",
+                         "RO", "GB", "US", "DE")
+PARHUZAM_TRIVAGO = 6
 ALAP_REPULO_PIACOK = ("HU", "DE", "GB", "TR", "IN", "US")
-MAX_PIAC = 12
+MAX_PIAC = 20
+
+
+_TRIVAGO_SOR: dict = {}
+
+
+def _trivago_nyelv(piac: str) -> str:
+    """A piac nyelve a Trivago-hívásban; ahol nincs saját (pl. MA, PK, PE), angol — az ár a `country`-n múlik."""
+    return TRIVAGO_PIACOK.get(piac, "EN_US")
 
 
 async def _trivago(args: dict) -> dict:
+    """Egy Trivago-keresés a nyilvános MCP-n (kulcs nélkül), legfeljebb PARHUZAM_TRIVAGO egyszerre."""
+    loop = asyncio.get_running_loop()
+    if _TRIVAGO_SOR.get("loop") is not loop:
+        _TRIVAGO_SOR.update(loop=loop, sem=asyncio.Semaphore(PARHUZAM_TRIVAGO))
+    async with _TRIVAGO_SOR["sem"]:
+        return await _trivago_hiv(args)
+
+
+async def _trivago_hiv(args: dict) -> dict:
     """Egy Trivago-keresés a nyilvános MCP-n (kulcs nélkül): a `structuredContent` (accommodations + deals)."""
     import httpx
     fej = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -844,19 +961,23 @@ def _legjobb_deal(acc: dict) -> dict | None:
 
 async def arbitrazs_szallas(nev: str, checkin: str, checkout: str, felnott: int = 2, piacok=None) -> dict:
     """Ugyanaz a szálloda több ország piacán (Trivago `country`), forintban: piaconként a legolcsóbb eladó."""
-    piacok = [p.upper() for p in (piacok or ALAP_SZALLAS_PIACOK) if p.upper() in TRIVAGO_PIACOK][:MAX_PIAC]
+    piacok = list(dict.fromkeys(p.strip().upper() for p in (piacok or ALAP_SZALLAS_PIACOK)
+                                if re.fullmatch(r"[A-Za-z]{2}", str(p).strip())))[:MAX_PIAC]
     ci, co = _datum(checkin), _datum(checkout)
 
     async def egy(piac):
         try:
             sc = await _trivago({"query": nev, "arrival": ci, "departure": co, "adults": max(1, int(felnott)),
-                                 "rooms": 1, "currency": "HUF", "language": TRIVAGO_PIACOK[piac], "country": piac})
+                                 "rooms": 1, "currency": "HUF", "language": _trivago_nyelv(piac), "country": piac})
         except Exception as e:  # noqa: BLE001
             return {"piac": piac, "hiba": f"{type(e).__name__}: {str(e)[:120]}"}
         accs = sc.get("accommodations") or []
-        acc = accs[0] if accs else None
+        # ugyanaz a szállás minden piacon: a név jellegzetes szavai (12-01: más piacon más szálloda jöhet elsőnek)
+        cel = _szavak(nev) - _ALTALANOS_SZO
+        acc = (next((a for a in accs if cel <= _tokenek(a.get("accommodation_name"), 2)), None) if cel
+               else (accs[0] if accs else None))
         if not acc:
-            return {"piac": piac, "hiba": "ezen a piacon nincs ajánlat"}
+            return {"piac": piac, "hiba": "ezen a piacon nincs ajánlat erre a szállásra"}
         d = _legjobb_deal(acc)
         return {"piac": piac, "szallas": acc.get("accommodation_name"), **({"legolcsobb": d} if d else
                                                                           {"hiba": "nincs ár"})}
@@ -916,6 +1037,12 @@ UTAZAS_DEF = {"type": "function", "function": {
     "name": "utazas",
     "description": (
         "Utazási ÁRAK dátummal és létszámmal, NEMZETKÖZI forrásból (kulcs nélkül, böngészővel betöltve; ~15–40 mp). "
+        "UTAZÁSI KÉRÉSNÉL („utazni akarok X-be, valamikor …”) ELŐSZÖR muvelet=ut — EGY hívás, a teljes legjobb "
+        "üzlet gépileg (2–4 perc, LLM-token nélkül): `hova` (a cél IATA-kódja), `hely` (város a szálláshoz, pl. "
+        "\"Paris\"), az indulás `tol`–`ig` napja, `min_ej`–`max_ej` éjszaka, `felnott`, `honnan` (alap BUD): a "
+        "legolcsóbb repülőablak minden légitársasággal, a jól értékelt, a Bookingon foglalható szállások, és azok ára "
+        "20 ország piacán (a legolcsóbb piac, pl. török vagy indiai ár) → csomagok végösszeg szerint, képpel, linkkel. "
+        "A többi művelet ennek a részei, külön kérdéshez. "
         "muvelet=repulo: Google Flights — minden légitársaság és jegyiroda; `honnan` több repülőtér is lehet vesszővel "
         "(Budapest mellett nézd meg Bécset és Pozsonyt is: \"BUD,VIE,BTS\"), `hova` IATA-kód, `oda`/`vissza` "
         "ÉÉÉÉ-HH-NN; az ár 1 felnőttre, poggyász nélkül. muvelet=rugalmas (RUGALMAS DÁTUM — „valamikor márciusban, "
@@ -943,7 +1070,7 @@ UTAZAS_DEF = {"type": "function", "function": {
         "gyorsítótárból is jöhet: a JAVASOLT szállást muvelet=szallas-szal (Booking, `nev` + dátumok) ellenőrizd, "
         "mielőtt végösszeget mondasz — ha „nem foglalható”, azt ne ajánld."),
     "parameters": {"type": "object", "properties": {
-        "muvelet": {"type": "string", "enum": ["repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"]},
+        "muvelet": {"type": "string", "enum": ["ut", "repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"]},
         "tipus": {"type": "string", "enum": ["szallas", "repulo"], "description": "arbitrazs: szállás vagy repülő"},
         "piacok": {"type": "string", "description": "arbitrazs: ország-kódok vesszővel (üres = alap lista)"},
         "honnan": {"type": "string", "description": "repulo: indulási IATA-kód(ok), vesszővel (pl. \"BUD,VIE,BTS\")"},
@@ -986,6 +1113,14 @@ async def vegrehajt(args: dict) -> str:
             ki = await rugalmas(a.get("honnan") or "BUD", a["hova"], a["tol"], a["ig"], int(a.get("min_ej") or 3),
                                 int(a.get("max_ej") or 7), int(a.get("felnott") or 1),
                                 str(a.get("minden_legitarsasag", True)).lower() not in ("false", "0", "nem"))
+        elif m == "ut":
+            if not a.get("hova") or not a.get("hely") or not a.get("tol") or not a.get("ig"):
+                return json.dumps({"error": "ut: kell `hova` (IATA), `hely` (város a szálláshoz), `tol` és `ig` (az "
+                                            "indulás legkorábbi és legkésőbbi napja)"}, ensure_ascii=False)
+            piacok = [x.strip() for x in str(a.get("piacok") or "").split(",") if x.strip()] or None
+            ki = await ut(a["hova"], str(a["hely"]), a["tol"], a["ig"], int(a.get("min_ej") or 3),
+                          int(a.get("max_ej") or 7), int(a.get("felnott") or 2), a.get("honnan") or "BUD",
+                          float(a.get("min_ertekeles") or 8.5), piacok)
         elif m == "szallasok":
             if not a.get("hely") or not a.get("checkin") or not a.get("checkout"):
                 return json.dumps({"error": "szallasok: kell `hely` (város/környék), `checkin` és `checkout`"},
@@ -1015,7 +1150,7 @@ async def vegrehajt(args: dict) -> str:
                 ki = await arbitrazs_szallas(str(a["nev"]), a["checkin"], a["checkout"], int(a.get("felnott") or 2),
                                              piacok)
         else:
-            return json.dumps({"error": "ismeretlen muvelet (repulo | rugalmas | szallasok | szallas | csomag | arbitrazs)"},
+            return json.dumps({"error": "ismeretlen muvelet (ut | repulo | rugalmas | szallasok | szallas | csomag | arbitrazs)"},
                               ensure_ascii=False)
     except ValueError as e:
         return json.dumps({"error": f"hibás paraméter: {e}"}, ensure_ascii=False)
