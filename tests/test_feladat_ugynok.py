@@ -501,7 +501,7 @@ def test_havi_keret_elfogyott_az_ugynok_leall(db, kulcs):
     c = db()
     row = c.execute("SELECT * FROM pyramid_recipes WHERE id = ?", (rid,)).fetchone()
     m = json.loads(row["description"])
-    m["koltes"] = {"honap": F._honap(), "honap_usd": 1.0, "osszes_usd": 4.0, "futasok": 30}
+    m["koltes"] = {"honap": F._honap(MOST), "honap_usd": 1.0, "osszes_usd": 4.0, "futasok": 30}   # a futás órája szerint (12-01: hónapváltáskor elcsúszott)
     c.execute("UPDATE pyramid_recipes SET description = ? WHERE id = ?", (json.dumps(m), rid))
     c.commit()
     c.close()
