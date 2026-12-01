@@ -596,6 +596,7 @@ MIN_ERTEKELES_DB = 30
 MAX_ELLENORIZ = 6            # egy körben ennyit néz meg párhuzamosan
 MAX_ELLENORIZ_OSSZES = 12    # összesen legfeljebb ennyit (élő Bari-próba: az 5 legolcsóbb közül egy sem volt foglalható)
 CEL_FOGLALHATO = 2           # addig ellenőriz, amíg ennyi foglalható nincs
+OLCSO_SAV_ARANY = 0.6        # az olcsó sáv plafonja: a népszerű találatok éjszakai mediánjának ennyiszerese
 _ALTALANOS_SZO = {"hotel", "hotels", "apartment", "apartments", "apartman", "suite", "suites", "rooms", "room", "the",
                   "and", "b&b", "bed", "breakfast", "luxury", "house", "home", "casa", "dimora", "stays", "city",
                   "center", "centre", "centro", "old", "town", "with", "near", "residence"}
@@ -698,8 +699,21 @@ async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, mi
     if max_ar_ej:
         args["price_range"] = {"budgetType": "PRICE_PER_NIGHT", "maxPrice": int(max_ar_ej)}
     sc = await _trivago(args)
+    accs = list(sc.get("accommodations") or [])
+    if not max_ar_ej:
+        # OLCSÓ SÁV (12-01, Dubaj): a névkeresés a 25 legnépszerűbbet adja (ott csak 4–5*-ok jöttek); egy második
+        # lekérdezés a talált éjszakai árak mediánjának 60%-a alatt — a jól értékelt olcsóbbak is a jelöltek közé
+        ejarak = sorted(d["ar_huf"] / ej for d in (_legjobb_deal(a) for a in accs) if d)
+        if ejarak:
+            plafon = int(ejarak[len(ejarak) // 2] * OLCSO_SAV_ARANY)
+            try:
+                sc2 = await _trivago({**args, "price_range": {"budgetType": "PRICE_PER_NIGHT", "maxPrice": plafon}})
+                nevek = {a.get("accommodation_name") for a in accs}
+                accs += [a for a in sc2.get("accommodations") or [] if a.get("accommodation_name") not in nevek]
+            except Exception as e:  # noqa: BLE001 — az olcsó sáv kiegészítés; nélküle is van eredmény
+                logger.info("utazas: olcsó sáv kimaradt (%s)", type(e).__name__)
     jeloltek = []
-    for a in sc.get("accommodations") or []:
+    for a in accs:
         d = _legjobb_deal(a)
         try:
             ert, db = float(str(a.get("review_rating") or 0).replace(",", ".")), _int(str(a.get("review_count") or 0))

@@ -674,3 +674,29 @@ def test_ut_hianyzo_parameter_es_varoskod():
     assert "error" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "ut", "hova": "PAR"})))
     assert U.RYANAIR_VAROS["PAR"] == "BVA"
     assert "muvelet=ut" in U.UTAZAS_DEF["function"]["description"]
+
+
+
+def test_szallasok_olcso_sav_masodik_lekerdezessel(monkeypatch):
+    """Dubaj (12-01): a névkeresés csak 4–5*-okat adott — a második, olcsó sávos lekérdezés (a medián éjszakai ár
+    60%-a alatt) a jól értékelt olcsóbbakat is behozza, és ár szerint ők kerülnek előre."""
+    def acc(nev, ar):
+        return {"accommodation_name": nev, "review_rating": "9.0", "review_count": "500", "distance": "1 km",
+                "main_image": "https://imgcy.trivago.com/x",
+                "deals": [{"advertiser": "Booking.com", "price_per_stay": f"{ar} Ft", "deal_url": "https://t/"}]}
+    hivasok = []
+
+    async def trivago(args):
+        hivasok.append(args)
+        if "price_range" in args:
+            return {"accommodations": [acc("Olcsó Inn", 120_000), acc("Drága Palace", 500_000)]}
+        return {"accommodations": [acc("Drága Palace", 500_000), acc("Közép Hotel", 400_000), acc("Luxus", 600_000)]}
+
+    async def ellenoriz(nev, hely, ci, co, felnott):
+        return {"allapot": "nincs_a_bookingon"}
+    monkeypatch.setattr(U, "_trivago", trivago)
+    monkeypatch.setattr(U, "booking_ellenoriz", ellenoriz)
+    v = asyncio.run(U.szallasok("Dubai", "2027-03-02", "2027-03-10", 2, ellenoriz=2))
+    assert hivasok[1]["price_range"] == {"budgetType": "PRICE_PER_NIGHT", "maxPrice": int(500_000 / 8 * 0.6)}
+    nevek = [j["nev"] for j in v["nem_ellenorizheto"] + v["tovabbi_jeloltek"]]
+    assert nevek[0] == "Olcsó Inn" and nevek.count("Drága Palace") == 1
