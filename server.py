@@ -2174,6 +2174,32 @@ async def api_tasks(request):
         return JSONResponse([dict(r) for r in rows])
 
 
+@mcp.custom_route("/api/ugynok/utasitas", methods=["POST"])
+async def api_ugynok_utasitas_munkas(request):
+    """POST {id: "ugynok:26", szoveg, ki?} — a Kommandant kérését egy GÉPI munkás (cli-Claus, Faber) adja tovább egy
+    feladat-ügynöknek: ugyanaz, mint a kabin „Új utasítás” mezője (`vegrehajt('futtat', utasitas=True)`). Az api_kapu
+    védi (belépés vagy munkáskulcs; a kabin `/api/ui/*`-ja csak belépéssel nyílik). 12-01, a Kommandant: „EGY FELADATOT
+    adtam ki, a feladat teljesüljön” — eddig csak a Kommandant keze indíthatta újra."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"hiba": "rossz kérés"}, status_code=400)
+    uid, szoveg = str(body.get("id") or ""), str(body.get("szoveg") or "").strip()
+    ki = str(body.get("ki") or "cli-claus")[:40]
+    if not _re_module.fullmatch(r"ugynok:\d{1,9}", uid):
+        return JSONResponse({"hiba": "hiányzó vagy rossz ügynök-azonosító (ugynok:<szám>)"}, status_code=400)
+    if not szoveg or len(szoveg) > feladat_ugynok.BEMENET_MAX:
+        return JSONResponse({"hiba": f"üres vagy túl hosszú utasítás (legfeljebb {feladat_ugynok.BEMENET_MAX})"},
+                            status_code=400)
+    out = feladat_ugynok.vegrehajt("futtat", {"id": uid, "bemenet": szoveg}, get_db=get_db, ki=ki, utasitas=True)
+    futas = out.get("futas") or {}
+    if not out.get("error") and not futas.get("indult"):
+        return JSONResponse({**out, "hiba": futas.get("hiba") or "a futás nem indult el"}, status_code=409)
+    return JSONResponse(out, status_code=400 if out.get("error") else 200)
+
+
 @mcp.custom_route("/dashboard", methods=["GET"])
 async def dashboard(request):
     html_path = pathlib.Path(__file__).parent / "dashboard.html"

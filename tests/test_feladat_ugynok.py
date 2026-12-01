@@ -1841,3 +1841,32 @@ def test_a_cron_szal_hivja_az_ujraindulas_ort():
     forras = (GYOKER / "server.py").read_text(encoding="utf-8")
     hurok = forras[forras.index("async def _cron_loop"):]
     assert "await feladat_ugynok.ujraindulas_utan()" in hurok
+
+
+# ── 12-01: a gépi munkás (cli-Claus, Faber) is továbbadhatja a Kommandant utasítását ─────
+
+def test_a_munkas_utasitas_ut_a_kabin_utasitasaval_azonos(monkeypatch):
+    import server as S
+    kapott = []
+    monkeypatch.setattr(F, "vegrehajt", lambda m, a, **kw: kapott.append((m, a, kw)) or
+                        {"ok": True, "futas": {"indult": True}})
+
+    class Kerés:
+        async def json(self):
+            return {"id": "ugynok:26", "szoveg": "Nézd meg a Raiffeisen termékeit", "ki": "cli-claus"}
+    r = _run(S.api_ugynok_utasitas_munkas(Kerés()))
+    assert r.status_code == 200
+    m, a, kw = kapott[0]
+    assert m == "futtat" and a == {"id": "ugynok:26", "bemenet": "Nézd meg a Raiffeisen termékeit"}
+    assert kw["utasitas"] is True and kw["ki"] == "cli-claus"
+
+
+def test_a_munkas_utasitas_ut_vedett_es_ellenoriz():
+    import api_kapu
+    import server as S
+    assert api_kapu.vedett_e("/api/ugynok/utasitas")        # belépés vagy munkáskulcs nélkül nem nyílik
+
+    class Rossz:
+        async def json(self):
+            return {"id": "26", "szoveg": "x"}
+    assert _run(S.api_ugynok_utasitas_munkas(Rossz())).status_code == 400
