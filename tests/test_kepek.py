@@ -151,13 +151,28 @@ def test_telegram_album_letoltott_kepekkel(monkeypatch):
     assert asyncio.run(server._telegram_kepek([])) == 0
 
 
-def test_a_szintezis_eszkoz_nelkul_fut():
-    """#622 (Bari, Pyramid): a broadcast-szintézis 4 körben eszközt kapott (a tiltó direktíva ellenére), és a Kimi
-    „Most … indítom a radius-szálláskeresést” félmondattal zárt. A szintézis egy kör, eszköz nélkül — mindkét úton."""
-    import inspect
-
+def test_a_szintezis_eszkozzel_fut_es_a_szandek_utan_zaro_kor(monkeypatch):
+    """#622 (Bari, Pyramid): a Kimi szintézise a körök végén szándék volt („Most … indítom a radius-szálláskeresést”).
+    A Kommandant: „de miért fut eszköz nélkül PUPÁK???” — a szintézis eszközt kap (a hiányt pótolja), több kört, és ha
+    a vége szándék maradt, egy záró kört eszköz nélkül, az eddigi eszköz-eredményekkel."""
     import server
-    assert server.SZINTEZIS_KOROK == 1
-    src = inspect.getsource(server)
-    assert src.count("max_rounds=SZINTEZIS_KOROK") == 2
-    assert "_run_agent_with_tools(model_id, list(messages))" not in src
+    assert server.SZINTEZIS_KOROK >= 4 and "PÓTOLD" in server.SYNTHESIS_NO_TOOLS_DIRECTIVE
+    assert "TILTVA" not in server.SYNTHESIS_NO_TOOLS_DIRECTIVE
+    kimi = ("A repjegyek megerősítve mindkét forrásból: márc. 5→9. = 17 754 Ft/fő. Most Barinak a belvárosi "
+            "koordinátáit lekérve indítom a radius-szálláskeresést a 4 és a 7 éjszakás variánsra.\n\n---\n"
+            "_[A FELADAT ÖSSZESEN: 13 modellhívás]_")
+    assert server.csak_szandek(kimi)
+    assert not server.csak_szandek("## Javaslat\nMárc. 5–9., Ryanair 17 755 Ft/fő, JR Oriente 203 890 Ft. " * 40)
+    assert not server.csak_szandek("Javaslat: márc. 5–9., 2 főre 239 398 Ft. A szállást Bookingon ellenőriztem.")
+    hivasok = []
+
+    async def futtat(model_id, messages, max_rounds=4, max_tokens=8000):
+        hivasok.append((max_rounds, messages[-1]["content"][:40]))
+        messages.append({"role": "user", "content": "Tool eredmények: szállás X 9,1"})
+        return kimi if len(hivasok) == 1 else "## Végleges szintézis\nMárc. 5–9., X szállás, 239 398 Ft."
+    monkeypatch.setattr(server, "_run_agent_with_tools", futtat)
+    ki = asyncio.run(server._szintezis_futtat("kimi", [{"role": "user", "content": "FELADAT"}]))
+    assert ki.startswith("## Végleges") and hivasok[0][0] == server.SZINTEZIS_KOROK and hivasok[1][0] == 1
+    assert hivasok[1][1].startswith("Az eszközköreid elfogytak")
+    src = __import__("inspect").getsource(server)
+    assert src.count("_szintezis_futtat(") == 3            # definíció + broadcast + dispatch

@@ -7834,18 +7834,52 @@ SYNTHESIS_DATA_CONFLICT_RULE = (
 )
 
 
-#: a koordinátori szintézis köreinek száma: 1 = eszköz nélkül (a `_run_agent_with_tools` az utolsó körben nem ad eszközt)
-SZINTEZIS_KOROK = 1
+#: a koordinátori szintézis körei: 5 eszközös kör + 1 záró kör eszköz nélkül (12-01, a Kommandant: „de miért fut eszköz
+#: nélkül PUPÁK???” — a szintézis a végtermék; ha egy al-agent hiányt hagyott, eszközzel pótolja, ALAPELV: minden ügynök
+#: minden eszközt elér)
+SZINTEZIS_KOROK = 6
 
 SYNTHESIS_NO_TOOLS_DIRECTIVE = (
-    "\n\n## SZINTÉZIS-FÁZIS — TOOLOK TILTVA\n"
-    "Ez a koordinátori szintézis, NEM kutatási kör. NE adj ki tool_call-t "
-    "(sem JSON, sem szöveges marker formában). Konkrétan TILOS a következő "
-    "tokenek emit-elése: `<|tool_call`, `<｜DSML｜`, `function_calls>`, "
-    "`tool_calls_section`, `web_search`. Ha valamit nem tudsz az al-agentek "
-    "anyagából, mondd ki hogy hiányzik — ne próbálj keresni. Csak prózai, "
-    "magyar nyelvű szintézist adj.\n"
+    "\n\n## SZINTÉZIS-FÁZIS — A VÉGTERMÉK\n"
+    "Ez a koordinátori szintézis: amit itt írsz, azt kapja a Kommandant. Az al-agentek anyagából dolgozz; ha egy "
+    "al-agent HIÁNYT hagyott, ami a döntéshez kell (pl. nincs szállás, nincs ár, ellentmondó szám), az eszközeiddel "
+    "PÓTOLD, aztán írd meg a teljes, döntésre kész választ. Eszközt CSAK a rendes tool_call úton hívj — szövegben ne "
+    "írj eszköz-jelölést (`<|tool_call`, `<｜DSML｜`, `function_calls>`, `tool_calls_section`). A válaszod maga az "
+    "eredmény: NE írj szándékot („most lekérem…”, „indítom a keresést…”) — ha egy eszköz nem adott adatot, mondd ki "
+    "igazolt hiányként, mit néztél meg. Magyarul írj.\n"
 )
+
+#: 12-01 (#622): a Kimi szintézise a körök végén ennyi volt: „… Most Barinak a belvárosi koordinátáit lekérve indítom a
+#: radius-szálláskeresést …” — szándék, nem eredmény. Ilyenkor még egy záró kör jár, eszköz nélkül.
+_SZANDEK_IGE = _re_module.compile(r"\b(?:indítom|elindítom|lekérem|lekérdezem|megnézem|futtatom|keresem|kérem le|nézem meg|"
+                          r"ellenőrzöm|folytatom|most\s+(?:lekér|keres|megnéz|indít|futtat))", _re_module.IGNORECASE)
+SZANDEK_MAX_KAR = 1500
+SZINTEZIS_ZARO_KERES = (
+    "Az eszközköreid elfogytak, és a válaszod szándék maradt („…indítom / lekérem…”). MOST írd meg a végleges, teljes "
+    "szintézist abból, ami az al-agentek anyagában és a te eszközhívásaid eredményében már megvan. Ami hiányzik, azt "
+    "nevezd meg igazolt hiányként (mit néztél meg). Eszközt ne hívj, szándékot ne írj.")
+
+
+def csak_szandek(szoveg: str) -> bool:
+    """A szintézis-jelölt csak bejelentés („most lekérem…”), nem eredmény: rövid, és a vége felé jövő idejű cselekvés."""
+    t = (szoveg or "").strip()
+    if not t or len(t) > SZANDEK_MAX_KAR:
+        return False
+    t = _re_module.sub(r"\n---\n_\[A FELADAT ÖSSZESEN.*$", "", t, flags=_re_module.S)
+    return bool(_SZANDEK_IGE.search(t[-400:]))
+
+
+async def _szintezis_futtat(model_id: str, messages: list) -> str:
+    """Egy szintézis-jelölt: eszközös körök, és ha a vége szándék maradt, egy záró kör eszköz nélkül (az eddigi
+    eszköz-eredményekkel együtt)."""
+    uzenetek = list(messages)
+    jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=SZINTEZIS_KOROK)
+    if csak_szandek(jelolt):
+        logger.warning("szintézis %s: csak szándék maradt (%r) — záró kör eszköz nélkül", model_id, jelolt[-120:])
+        uzenetek = uzenetek + [{"role": "assistant", "content": jelolt},
+                               {"role": "user", "content": SZINTEZIS_ZARO_KERES}]
+        jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=1)
+    return jelolt
 
 
 def _clean_synthesis_output(content: str) -> str:
@@ -9804,10 +9838,8 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
             for model_id, label in SYNTHESIS_CHAIN:
                 try:
                     with llm_kapu.keret_plafon(SZINTEZIS_PLAFON):
-                        # 12-01 (Bari-próba, #622): eszközzel a szintézis újabb kutatási körré vált, és a Kimi a
-                        # 4. körben „Most … indítom a szálláskeresést” szöveggel zárt — szintézisnek elfogadva. A
-                        # SYNTHESIS_NO_TOOLS_DIRECTIVE szerint itt eszköz nincs: egy kör, eszköz nélkül.
-                        candidate = await _run_agent_with_tools(model_id, list(messages), max_rounds=SZINTEZIS_KOROK)
+                        # 12-01 (#622): eszközzel, több körrel; ha a vége szándék maradt, záró kör (`_szintezis_futtat`)
+                        candidate = await _szintezis_futtat(model_id, list(messages))
                     candidate = _clean_synthesis_output(candidate)
                     cls, reason = _classify_agent_result(candidate)
                     if cls == "ok":
@@ -10389,8 +10421,7 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                             with llm_kapu.keret_plafon(SZINTEZIS_PLAFON):   # a futtatott feladat örökli
                                 candidate = loop.run_until_complete(llm_kapu.szamlaval(
                                     _szint_szamla,
-                                    _run_agent_with_tools(syn_model_id, list(synthesis_messages),
-                                                          max_rounds=SZINTEZIS_KOROK)
+                                    _szintezis_futtat(syn_model_id, list(synthesis_messages))
                                 ))
                             candidate = _clean_synthesis_output(candidate)
                             if candidate and candidate.strip():
