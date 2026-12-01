@@ -1,0 +1,115 @@
+# 🎯 Bari 2027 — Döntésre kész csomag (3. kör, Booking-ellenőrzött)
+
+## A javaslat egy mondatban
+
+**2027. március 5. (péntek) – március 9. (kedd), 4 éj.** Ryanair nonstop Budapestről **35 508 Ft/2 fő** + Barirooms Crisanzio Suites **114 775 Ft/4 éj** = **végösszeg 150 283 Ft/2 fő**.
+
+---
+
+## 🥇 Fő javaslat: 4 éjszaka — a legolcsóbb teljes csomag
+
+| Elem | Részletek | Összeg (2 fő) |
+|---|---|---|
+| **Repülő oda** | márc. 5. (P) BUD 18:25 → BRI 19:55, Ryanair, 1 ó 30 p | — |
+| **Repülő vissza** | márc. 9. (K) BRI 15:40 → BUD, Ryanair, nonstop | — |
+| **Repülő összesen** | Google Flights, csak kis táska | **35 508 Ft** |
+| **Szállás** | Barirooms - Crisanzio Suites, központtól 0,1 km | **114 775 Ft** |
+| **VÉGÖSSZEG** | | **150 283 Ft** |
+
+[![Barirooms - Crisanzio Suites · 8,5 (404) · 114 775 Ft](https://imgcy.trivago.com/c_fill,d_dummy.jpeg,e_sharpen:60,f_auto,h_533,q_70,w_800/partner-images/32/5f/18a420bf753f168fa3652e6c64efef668ed5bfac0ddeeef5cf4ac3120c51)](https://www.booking.com/hotel/it/barirooms-crisanzio-suites.hu.html?checkin=2027-03-05&checkout=2027-03-09&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF)
+
+- **Értékelés:** 8,5 · 404 vélemény
+- **Fekvés:** Bari, 0,1 km a városközponttól
+- **Szoba:** Kétszemélyes ágyas szoba
+- **Lemondás:** vissza nem térítendő
+- **Reggeli:** nincs
+- **Foglalás:** [Booking.com link](https://www.booking.com/hotel/it/barirooms-crisanzio-suites.hu.html?checkin=2027-03-05&checkout=2027-03-09&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF)
+- **Repjegy:** [Ryanair foglalás](https://www.ryanair.com/hu/hu/trip/flights/select?adults=2&teens=0&children=0&infants=0&dateOut=2027-03-05&dateIn=2027-03-09&isConnectedFlight=false&discount=0&promoCode=&isReturn=true&originIata=BUD&destinationIata=BRI)
+
+> **Miért ez?** A teljes kéthónapos árnaptárban a március 5-i indulás a legolcsóbb (odaút 7 397 Ft/fő), és a 4 éjszakás visszaút (márc. 9.) is ekkor a legkedvezőbb. A Crisanzio Suites a legolcsóbb Bookingon foglalható szállás, közvetlenül a központban. Ez a minimum, ami működik — az etalon.
+
+---
+
+## 🥈 Alternatíva 1: 5 éjszaka — több idő, jobb értékelés
+
+| Elem | Részletek | Összeg (2 fő) |
+|---|---|---|
+| **Repülő oda** | márc. 5. (P) BUD 18:25 → BRI 19:55 | — |
+| **Repülő vissza** | márc. 10. (Sze) BRI 13:25 → BUD | — |
+| **Repülő összesen** | Google Flights | **36 988 Ft** |
+| **Szállás** | MammaDada charm rooms, központtól 0,9 km | **168 730 Ft** |
+| **VÉGÖSSZEG** | | **205 718 Ft** |
+
+[![MammaDada charm rooms · 9,5 (1 122) · 168 730 Ft](https://imgcy.trivago.com/c_fill,d_dummy.jpeg,e_sharpen:60,f_auto,h_533,q_70,w_800/hotelier-images/ff/31/b48c913d4e00d3a019cbe3b14f8891989d088cc772769200c18bd2069b6b)](https://www.booking.com/hotel/it/mammadada-charm-rooms.hu.html?checkin=2027-03-05&checkout=2027-03-10&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF)
+
+- **Értékelés:** 9,5 · 1 122 vélemény — kiemelkedő
+- **Fekvés:** Bari, 0,9 km a központtól
+- **Szoba:** Deluxe szoba
+- **Lemondás:** vissza nem térítendő
+- **Reggeli:** nincs
+- **Foglalás:** [Booking.com link](https://www.booking.com/hotel/it/mammadada-charm-rooms.hu.html?checkin=2027-03-05&checkout=2027-03-10&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF)
+- **Repjegy:** [Ryanair foglalás](https://www.ryanair.com/hu/hu/trip/flights/select?adults=2&teens=0&children=0&infants=0&dateOut=2027-03-05&dateIn=2027-03-10&isConnectedFlight=false&discount=0&promoCode=&isReturn=true&originIata=BUD&destinationIata=BRI)
+
+> **Miért ez?** +55 435 Ft-ért kapsz egy extra napot és sokkal jobb értékelésű szállást (9,5 vs. 8,5; 1 122 vs. 404 vélemény). A MammaDada a foglalható szállások közül a legjobb ár/érték arányú 5 éjre. Ha a minőség számít, ez a választás.
+
+---
+
+## 🥉 Alternatíva 2: 5 éjszaka reggelivel + ingyenes lemondással
+
+| Elem | Részletek | Összeg (2 fő) |
+|---|---|---|
+| **Repülő** | ua. mint Alternatíva 1 | **36 988 Ft** |
+| **Szállás** | Hotel Moderno, 3★, központtól 0,4 km | **223 115 Ft** |
+| **VÉGÖSSZEG** | | **260 103 Ft** |
+
+[![Hotel Moderno · 9,1 (304) · 223 115 Ft](https://imgcy.trivago.com/c_fill,d_dummy.jpeg,e_sharpen:60,f_auto,h_533,q_70,w_800/partner-images/b0/11/bc27cbb7814adaca73f2318d61728f93b2fbc197b3710875fe8375315d40)](https://www.booking.com/hotel/it/moderno-bari.hu.html?checkin=2027-03-05&checkout=2027-03-10&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF)
+
+- **Értékelés:** 9,1 · 304 vélemény
+- **Fekvés:** Bari, 0,4 km a központtól
+- **Szoba:** Deluxe szoba
+- **Lemondás:** **ingyenes** 2027. március 3-ig
+- **Reggeli:** az árban
+- **Foglalás:** [Booking.com link](https://www.booking.com/hotel/it/moderno-bari.hu.html?checkin=2027-03-05&checkout=2027-03-10&group_adults=2&group_children=0&no_rooms=1&selected_currency=HUF)
+
+> **Miért ez?** Ha a rugalmas lemondás és a reggeli fontos. +54 385 Ft a MammaDadához képest, de a lemondási biztonság és a reggeli ezt ellensúlyozhatja. A 0,4 km-es központi fekvés is jobb.
+
+---
+
+## 📊 Összehasonlító táblázat
+
+| | 🥇 Crisanzio (4 éj) | 🥈 MammaDada (5 éj) | 🥉 Moderno (5 éj) |
+|---|---|---|---|
+| **Éjszakák** | 4 | 5 | 5 |
+| **Repülő** | 35 508 Ft | 36 988 Ft | 36 988 Ft |
+| **Szállás** | 114 775 Ft | 168 730 Ft | 223 115 Ft |
+| **Összesen** | **150 283 Ft** | **205 718 Ft** | **260 103 Ft** |
+| **Ft/éj/fő** | 18 785 Ft | 20 572 Ft | 26 010 Ft |
+| **Értékelés** | 8,5 (404) | 9,5 (1 122) | 9,1 (304) |
+| **Központ** | 0,1 km | 0,9 km | 0,4 km |
+| **Reggeli** | ❌ | ❌ | ✅ |
+| **Lemondás** | nem térítendő | nem térítendő | ingyenes (márc. 3-ig) |
+| **Eltérés etalontól** | — | +55 435 Ft | +109 820 Ft |
+
+---
+
+## ⚠️ Amit tudni kell
+
+- **Csak kis táska:** A Ryanair-ár csak egy kis személyes táskát tartalmaz. Fedélzeti bőrönd vagy feladott poggyász külön díj — a Google Flights jelzi: `kezipoggyasz_nincs_benne: true`.
+- **Transzfer:** Bari repülőtérről a központ kb. 10 km, vonattal ~20 perc (~5 €/fő), taxival ~25 €.
+- **Bécs/Pozsony nem éri meg:** Bécsből a legolcsóbb 19 127 Ft/fő (3 éjre), Pozsonyból 24 976 Ft/fő — mindkettő drágább + az odautazás költsége.
+- **Más légitársaság:** A KLM, Lufthansa átszállásos járatok 162 000–365 800 Ft/2 fő — nem versenyképesek a Ryanair nonstoppal szemben.
+- **Április drágább:** A teljes árnaptár szerint áprilisban a legolcsóbb odaút 10 650 Ft/fő (márc. 5: 7 397 Ft/fő).
+
+---
+
+## 🎯 Döntési ajánlás
+
+**Ha a költség az elsődleges:** 🥇 Crisanzio Suites, 4 éj, 150 283 Ft — ez a legolcsóbb működő csomag.
+
+**Ha az élmény számít:** 🥈 MammaDada, 5 éj, 205 718 Ft — +55 ezerért egy extra nap + kiemelkedően jó szállás (9,5; 1 122 vélemény). Ez az, amit én választanék.
+
+**Ha biztonság kell:** 🥉 Hotel Moderno, 5 éj, 260 103 Ft — ingyenes lemondás + reggeli.
+
+---
+
+*Adatok forrása: Ryanair árnaptár (rugalmas keresés, 2027.03.01–04.30), Google Flights (márc. 5–9. és márc. 5–10.), Trivago + Booking.com ellenőrzés. Lekérdezve: 2026-12-01.*

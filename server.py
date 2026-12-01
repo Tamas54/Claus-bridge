@@ -7862,11 +7862,32 @@ _SZANDEK_IGE = _re_module.compile(
 SZANDEK_MAX_KAR = 3000
 #: ennél rövidebb szintézis három al-agent anyagából nem szintézis (#623: „Nincs arbitrazs lehetőség…”, 150 jel)
 SZINTEZIS_MIN_KAR = 600
+#: a záró kör kerete: a Kimi a 8000-es keretet gondolkodásra költötte el (#624), a válasz üres maradt
+SZINTEZIS_ZARO_TOKEN = 14000
 SZINTEZIS_ZARO_KERES = (
     "Az eszközköreid elfogytak, és a válaszod nem szintézis lett (szándék, engedélykérés vagy egy-két mondat). MOST "
     "írd meg a végleges, teljes, döntésre kész "
     "szintézist abból, ami az al-agentek anyagában és a te eszközhívásaid eredményében már megvan. Ami hiányzik, azt "
     "nevezd meg igazolt hiányként (mit néztél meg). Eszközt ne hívj, szándékot ne írj, engedélyt ne kérj.")
+
+
+#: 12-01 (#624): a Kimi szintézis-válasza üres volt, és a gondolkodás-mező (reasoning_content) ment ki: angol nyelvű
+#: tervezés („Kimi needs to respond with a final Hungarian synthesis … Should …”). Mérve: a szivárgásban az angol
+#: funkciószók aránya 9,9%, az ékezetes betűké 1,0%; a jó magyar válaszban 1,1% és 4,6%.
+_ANGOL_SZO = _re_module.compile(r"\b(?:the|should|must|need|needs|include|i|we|it|is|are|and|with|maybe|perhaps|can|"
+                                r"use|if|but|not|or|all|this|that)\b")
+_SZO = _re_module.compile(r"[A-Za-zÀ-ÿŐőŰű]+")
+_EKEZET = _re_module.compile(r"[áéíóöőúüűÁÉÍÓÖŐÚÜŰ]")
+
+
+def gondolkodas_szivargas(szoveg: str) -> bool:
+    """A jelölt a modell (angol) belső gondolkodása, nem magyar szintézis."""
+    t = _re_module.sub(r"\n---\n_\[A FELADAT ÖSSZESEN.*$", "", (szoveg or "").strip(), flags=_re_module.S)
+    szavak = _SZO.findall(t)
+    if len(szavak) < 40:
+        return False
+    return (len(_ANGOL_SZO.findall(t)) / len(szavak) > 0.05
+            and len(_EKEZET.findall(t)) / max(1, len(t)) < 0.025)
 
 
 def csak_szandek(szoveg: str) -> bool:
@@ -7884,11 +7905,18 @@ async def _szintezis_futtat(model_id: str, messages: list) -> str:
     uzenetek = list(messages)
     jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=SZINTEZIS_KOROK)
     tiszta = _re_module.sub(r"\n---\n_\[A FELADAT ÖSSZESEN.*$", "", (jelolt or "").strip(), flags=_re_module.S)
-    if csak_szandek(jelolt) or len(tiszta) < SZINTEZIS_MIN_KAR:
-        logger.warning("szintézis %s: csak szándék maradt (%r) — záró kör eszköz nélkül", model_id, jelolt[-120:])
-        uzenetek = uzenetek + [{"role": "assistant", "content": jelolt},
-                               {"role": "user", "content": SZINTEZIS_ZARO_KERES}]
-        jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=1)
+    szivarog = gondolkodas_szivargas(jelolt)
+    if szivarog or csak_szandek(jelolt) or len(tiszta) < SZINTEZIS_MIN_KAR:
+        logger.warning("szintézis %s: nem szintézis (%s: %r) — záró kör eszköz nélkül", model_id,
+                       "gondolkodás-szivárgás" if szivarog else "szándék/rövid", jelolt[-120:])
+        keres = SZINTEZIS_ZARO_KERES + (" A gondolkodásodat NE írd ki: csak a kész, magyar nyelvű szintézist."
+                                        if szivarog else "")
+        uzenetek = uzenetek + [{"role": "assistant", "content": "(előző vázlat, nem végleges)" if szivarog else jelolt},
+                               {"role": "user", "content": keres}]
+        jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=1, max_tokens=SZINTEZIS_ZARO_TOKEN)
+        if gondolkodas_szivargas(jelolt):
+            logger.warning("szintézis %s: a záró kör is gondolkodás maradt — a lánc következő modellje jön", model_id)
+            return ""
     return jelolt
 
 
@@ -7976,6 +8004,8 @@ def _classify_agent_result(content: str) -> tuple[str, str]:
         for pat in _PLACEHOLDER_PATTERNS:
             if _re.match(pat, cleaned_for_eval, _re.IGNORECASE):
                 return ("placeholder", f"narratív bevezető: '{cleaned_for_eval[:60]}'")
+    if gondolkodas_szivargas(cleaned_for_eval):
+        return ("placeholder", "angol gondolkodás-szivárgás, nem magyar válasz")
     # Too short overall to be substantive even without a placeholder pattern
     if len(cleaned_for_eval) < 50:
         return ("placeholder", f"túl rövid ({len(cleaned_for_eval)} char) érdemi szintézishez")

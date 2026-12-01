@@ -211,3 +211,37 @@ def test_broadcast_al_agent_tobb_eszkozkort_kap():
     assert server.BROADCAST_ESZKOZ_KOROK >= 4
     assert "for kor in range(2, BROADCAST_ESZKOZ_KOROK + 1):" in src
     assert "ne kérj engedélyt, ne kérdezd meg, folytathatod-e" in src
+
+
+def test_gondolkodas_szivargas_624():
+    """#624: a szintézis a Kimi angol gondolkodása lett („Kimi needs to respond with a final Hungarian synthesis…”)."""
+    import server
+    ADAT2 = Path(__file__).parent / "adat"
+    szivarog = (ADAT2 / "szintezis_gondolkodas_szivargas_624.txt").read_text(encoding="utf-8")
+    jo = (ADAT2 / "szintezis_jo_magyar_624.txt").read_text(encoding="utf-8")
+    assert server.gondolkodas_szivargas(szivarog) and not server.gondolkodas_szivargas(jo)
+    assert server._classify_agent_result(szivarog)[0] != "ok" and server._classify_agent_result(jo)[0] == "ok"
+
+
+def test_szivargas_utan_zaro_kor_es_ha_az_is_az_akkor_kovetkezo_modell(monkeypatch):
+    import server
+    ADAT2 = Path(__file__).parent / "adat"
+    szivarog = (ADAT2 / "szintezis_gondolkodas_szivargas_624.txt").read_text(encoding="utf-8")
+    jo = (ADAT2 / "szintezis_jo_magyar_624.txt").read_text(encoding="utf-8")
+    hivasok = []
+
+    async def futtat(model_id, messages, max_rounds=4, max_tokens=8000):
+        hivasok.append((max_rounds, max_tokens, messages[-1]["content"][-60:]))
+        return szivarog if len(hivasok) == 1 else jo
+    monkeypatch.setattr(server, "_run_agent_with_tools", futtat)
+    assert asyncio.run(server._szintezis_futtat("kimi", [{"role": "user", "content": "F"}])) == jo
+    assert hivasok[1][0] == 1 and hivasok[1][1] == server.SZINTEZIS_ZARO_TOKEN and "NE írd ki" in hivasok[1][2]
+
+    hivasok.clear()
+
+    async def mindig_szivarog(model_id, messages, max_rounds=4, max_tokens=8000):
+        hivasok.append(1)
+        return szivarog
+    monkeypatch.setattr(server, "_run_agent_with_tools", mindig_szivarog)
+    assert asyncio.run(server._szintezis_futtat("kimi", [{"role": "user", "content": "F"}])) == ""
+    assert len(hivasok) == 2
