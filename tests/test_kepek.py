@@ -149,3 +149,15 @@ def test_telegram_album_letoltott_kepekkel(monkeypatch):
     media = json.loads(hivasok[0][1]["media"])
     assert media[0]["caption"] == '<a href="https://www.booking.com/a">A · 9,1</a>' and media[1]["caption"] == "C"
     assert asyncio.run(server._telegram_kepek([])) == 0
+
+
+def test_a_szintezis_eszkoz_nelkul_fut():
+    """#622 (Bari, Pyramid): a broadcast-szintézis 4 körben eszközt kapott (a tiltó direktíva ellenére), és a Kimi
+    „Most … indítom a radius-szálláskeresést” félmondattal zárt. A szintézis egy kör, eszköz nélkül — mindkét úton."""
+    import inspect
+
+    import server
+    assert server.SZINTEZIS_KOROK == 1
+    src = inspect.getsource(server)
+    assert src.count("max_rounds=SZINTEZIS_KOROK") == 2
+    assert "_run_agent_with_tools(model_id, list(messages))" not in src

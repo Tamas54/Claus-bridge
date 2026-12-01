@@ -7834,6 +7834,9 @@ SYNTHESIS_DATA_CONFLICT_RULE = (
 )
 
 
+#: a koordinátori szintézis köreinek száma: 1 = eszköz nélkül (a `_run_agent_with_tools` az utolsó körben nem ad eszközt)
+SZINTEZIS_KOROK = 1
+
 SYNTHESIS_NO_TOOLS_DIRECTIVE = (
     "\n\n## SZINTÉZIS-FÁZIS — TOOLOK TILTVA\n"
     "Ez a koordinátori szintézis, NEM kutatási kör. NE adj ki tool_call-t "
@@ -9801,7 +9804,10 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
             for model_id, label in SYNTHESIS_CHAIN:
                 try:
                     with llm_kapu.keret_plafon(SZINTEZIS_PLAFON):
-                        candidate = await _run_agent_with_tools(model_id, list(messages))
+                        # 12-01 (Bari-próba, #622): eszközzel a szintézis újabb kutatási körré vált, és a Kimi a
+                        # 4. körben „Most … indítom a szálláskeresést” szöveggel zárt — szintézisnek elfogadva. A
+                        # SYNTHESIS_NO_TOOLS_DIRECTIVE szerint itt eszköz nincs: egy kör, eszköz nélkül.
+                        candidate = await _run_agent_with_tools(model_id, list(messages), max_rounds=SZINTEZIS_KOROK)
                     candidate = _clean_synthesis_output(candidate)
                     cls, reason = _classify_agent_result(candidate)
                     if cls == "ok":
@@ -10383,7 +10389,8 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                             with llm_kapu.keret_plafon(SZINTEZIS_PLAFON):   # a futtatott feladat örökli
                                 candidate = loop.run_until_complete(llm_kapu.szamlaval(
                                     _szint_szamla,
-                                    _run_agent_with_tools(syn_model_id, list(synthesis_messages), max_rounds=2)
+                                    _run_agent_with_tools(syn_model_id, list(synthesis_messages),
+                                                          max_rounds=SZINTEZIS_KOROK)
                                 ))
                             candidate = _clean_synthesis_output(candidate)
                             if candidate and candidate.strip():
