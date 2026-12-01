@@ -67,7 +67,9 @@ SZERVEREK: dict[str, dict[str, Any]] = {
         "leiras": ("Makronóm (StatData) — makró- és piaci adat forrással: KSH, Eurostat, EKB, MNB, FRED, DBnomics, "
                    "jegybanki kamatok, adatközlési naptár, előrejelzés, tőzsde és árfolyam (yfinance, BÉT), "
                    "cégadat és értékeltség, SEC-beadványok, earnings call, piaci pozicionálás, parlament és "
-                   "jogszabály-változások. Számhoz ELŐSZÖR get_macro_indicator; az egységet ne találd ki."),
+                   "jogszabály-változások. Számhoz ELŐSZÖR get_macro_indicator; az egységet ne találd ki. Jegybanki "
+                   "alapkamat (MNB is): get_macro_indicator(country=\"HU\", indicator=\"policy_rate\") — hivatalos, friss; "
+                   "a get_policy_rates (BIS) lassú és késhet."),
     },
     "engine": {
         "url_env": "ECHOLOT_ENGINE_MCP_URL", "url": "https://crawl.echolotnews.com/mcp",

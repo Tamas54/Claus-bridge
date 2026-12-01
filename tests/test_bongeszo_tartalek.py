@@ -157,3 +157,95 @@ def test_a_brave_proba_a_renderelest_meri(monkeypatch, valasz, ok):
     assert r.ok is ok
     if not ok:
         assert "timeout" in r.detail and "nem renderelt" in r.detail
+
+
+# ══ 4. A LIFERAY-FÉLE PDF-CÍM (…/ALAP-LAP-RAPAN-1908.pdf/<uuid>) ══════════════
+
+KID_URL = "https://alapok.raiffeisen.hu/documents/10514/180368/ALAP-LAP-RAPAN-1908.pdf/f27a3287-64e1-2eab-35f0"
+
+
+def test_a_pdf_cim_a_kozepen_is_pdf():
+    assert lekeres.pdf_e(KID_URL)
+    assert not lekeres.pdf_e("https://x.hu/pdf-utmutato/")
+
+
+def test_a_keresesi_talalat_pdfje_szoveg_nem_binaris_szemet(monkeypatch):
+    import httpx
+
+    class V:
+        status_code, headers, text = 200, {"content-type": "application/octet-stream"}, "%PDF-1.7 \x00\x01 bináris"
+        content = b"%PDF-1.7\n\x00\x01\x02 binaris"
+
+    class K:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, headers=None):
+            return V()
+    monkeypatch.setattr(httpx, "AsyncClient", K)
+    monkeypatch.setattr(lekeres, "pdf_szoveg", lambda raw, **kw: ("Folyó költség: 1,76%. Ajánlott tartási idő: 3 év. "
+                                                                   * 10, 4, 4))
+    monkeypatch.setattr(server, "LIGHTPANDA_ENABLED", False)
+    lapok = _run(server._fetch_page_contents([KID_URL], limit=1))
+    assert len(lapok) == 1 and "via http/pdf" in lapok[0] and "Folyó költség: 1,76%" in lapok[0]
+    assert "\x00" not in lapok[0]
+
+
+# ══ 5. AZ ALAPKAMAT A GYORS, HIVATALOS ÚTON ═══════════════════════════════════
+
+def test_a_policy_rates_eloszor_a_get_macro_indicatort_kerdezi(monkeypatch):
+    import _statdata_client as sd
+    hivasok = []
+
+    async def call(tool, args):
+        hivasok.append((tool, dict(args)))
+        if tool == "get_macro_indicator" and args["country"] == "HU":
+            return {"value": 5.5, "unit": "% per annum", "period": "2026-12-01", "status": "fresh",
+                    "source_used": "scrape https://www.mnb.hu/Jegybanki_alapkamat_alakulasa",
+                    "decision_date": "2026-11-17"}
+        if tool == "get_macro_indicator" and args["country"] == "EA":
+            return {"value": 2.25, "period": "2026-11-30", "status": "fresh", "source_used": "ECB"}
+        raise sd.StatDataError("nincs")
+    monkeypatch.setattr(sd, "STATDATA_URL", "https://statdata.example")
+    monkeypatch.setattr(sd, "_call", call)
+    from feldwebel import responder
+    v = json.loads(_run(responder._execute_tool("policy_rates", {"countries": "HU,XM,ZZ"}, None)))
+    assert v["kamatok"]["HU"]["value"] == 5.5 and "mnb.hu" in v["kamatok"]["HU"]["source_used"]
+    assert v["kamatok"]["XM"]["value"] == 2.25 and v["hianyzik"] == ["ZZ"]
+    assert ("get_macro_indicator", {"country": "EA", "indicator": "policy_rate"}) in hivasok
+    assert not any(t == "get_policy_rates" for t, _ in hivasok)       # a lassú BIS-út nem kellett
+
+
+# ══ 6. A WEB_FETCH A LAP LINKJEIT IS ADJA (nem kitalált címek) ═════════════════
+
+ATTEKINTO = ('<html><body><nav><a href="/alapok/egyeb-alapok/kotveny-alap">Hazai Kötvény Alap</a>'
+             '<a href="https://alapok.raiffeisen.hu/aktualis/priips_kid">KID-ek</a>'
+             '<a href="/documents/10514/1/ALAP-LAP-RAPAN-1908.pdf/f27a">Alaplap (PDF)</a>'
+             '<a href="https://facebook.com/raiffeisen">Facebook</a><a href="/style.css">x</a>'
+             '<a href="mailto:a@b.hu">levél</a><a href="#top">fel</a>'
+             '<a href="/alapok/egyeb-alapok/kotveny-alap">Hazai Kötvény Alap</a></nav>'
+             + "<article>" + "<p>Az alapkezelő alapjai: kötvény, részvény, vegyes, ingatlan, abszolút hozamú.</p>" * 30
+             + "</article></body></html>")
+
+
+def test_az_oldal_linkjei_sajat_webhely_ismetles_nelkul():
+    l = lekeres.oldal_linkek(ATTEKINTO, "https://alapok.raiffeisen.hu/alapok")
+    assert l == [("Hazai Kötvény Alap", "https://alapok.raiffeisen.hu/alapok/egyeb-alapok/kotveny-alap"),
+                 ("KID-ek", "https://alapok.raiffeisen.hu/aktualis/priips_kid"),
+                 ("Alaplap (PDF)", "https://alapok.raiffeisen.hu/documents/10514/1/ALAP-LAP-RAPAN-1908.pdf/f27a")]
+
+
+def test_a_web_fetch_eredmenyeben_ott_a_linklista(monkeypatch):
+    async def get(url, timeout=None):
+        return {"status": 200, "body": ATTEKINTO.encode(), "content_type": "text/html; charset=utf-8",
+                "encoding": "utf-8"}
+    monkeypatch.setattr(lekeres, "_get", get)
+    r = _run(lekeres.oldal("https://alapok.raiffeisen.hu/alapok"))
+    assert "Hazai Kötvény Alap → https://alapok.raiffeisen.hu/alapok/egyeb-alapok/kotveny-alap" in r["linkek"]
+    assert not any("facebook" in x for x in r["linkek"])

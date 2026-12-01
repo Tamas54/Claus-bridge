@@ -35,7 +35,8 @@ import json
 import logging
 import re
 import ssl
-from urllib.parse import parse_qs, urlsplit
+from html import unescape as _unescape
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 logger = logging.getLogger("lekeres")
 
@@ -84,7 +85,9 @@ def pdf_e(url: str, content_type: str = "", eleje: bytes = b"") -> bool:
     """PDF-e: a bájt-mágia dönt; ha még nincs bájt, a content-type és az útvonal."""
     if eleje:
         return eleje.lstrip()[:5] == b"%PDF-"
-    return "pdf" in (content_type or "").lower() or urlsplit(str(url or "")).path.lower().endswith(".pdf")
+    ut = urlsplit(str(url or "")).path.lower()
+    # a Liferay (alapok.raiffeisen.hu) dokumentum-címe: `…/ALAP-LAP-RAPAN-1908.pdf/<uuid>` — a `.pdf` nem a végén van
+    return "pdf" in (content_type or "").lower() or ut.endswith(".pdf") or ".pdf/" in ut
 
 
 def tls_hiba(e: BaseException) -> bool:
@@ -283,6 +286,47 @@ def _hej_e(text: str, html: str) -> bool:
     return server._looks_js_rendered(text, html)
 
 
+# ══ A LAP LINKJEI (12-01) ══════════════════════════════════════════════════
+#: A `web_fetch` eddig csak a szöveget adta: az alapkezelő áttekintő lapjáról az ügynök nem tudott továbblépni, a
+#: KID-/díjtábla-/alapoldal címét KITALÁLTA (`/raiffeisen-megoldas-alapcsalad` → 404), pedig a valódi címek ott voltak a
+#: lap linkjei közt (`/alapok/egyeb-alapok/kotveny-alap`, `/aktualis/priips_kid`). Most a saját webhely linkjei is
+#: mennek (szöveg → cím), a dokumentumok (PDF) is; a kivonatoló a linket szó szerint megtartja.
+LINK_MAX_DB = 60
+LINK_SZOVEG_MAX = 70
+_LINK_RE = re.compile(r'<a\b[^>]*?href\s*=\s*["\']([^"\'#][^"\']*)["\'][^>]*>(.*?)</a>', re.I | re.S)
+_LINK_KIHAGY = re.compile(r"\.(css|js|png|jpe?g|gif|svg|webp|ico|woff2?|ttf)(\?|$)|^(mailto|tel|javascript):", re.I)
+
+
+def _alap_domain(host: str) -> str:
+    reszek = (host or "").lower().split(".")
+    return ".".join(reszek[-2:]) if len(reszek) >= 2 else (host or "").lower()
+
+
+def oldal_linkek(raw_html: str, url: str, max_db: int = LINK_MAX_DB) -> list[tuple[str, str]]:
+    """A lap SAJÁT webhelyre (azonos alap-domain) mutató linkjei: [(szöveg, abszolút cím)], ismétlés nélkül."""
+    if not raw_html:
+        return []
+    alap = _alap_domain(urlsplit(url).hostname or "")
+    ki, latott = [], {url.rstrip("/")}
+    for href, belso in _LINK_RE.findall(raw_html):
+        href = _unescape(href.strip())
+        if not href or _LINK_KIHAGY.search(href):
+            continue
+        cel = urljoin(url, href).split("#")[0]
+        if not cel.startswith(("http://", "https://")) or _alap_domain(urlsplit(cel).hostname or "") != alap:
+            continue
+        if cel.rstrip("/") in latott:
+            continue
+        szoveg = " ".join(_unescape(re.sub(r"<[^>]+>", " ", belso)).split())[:LINK_SZOVEG_MAX]
+        if not szoveg:
+            continue
+        latott.add(cel.rstrip("/"))
+        ki.append((szoveg, cel))
+        if len(ki) >= max_db:
+            break
+    return ki
+
+
 # ══ A BELÉPŐ ═══════════════════════════════════════════════════════════════
 
 async def oldal(url: str, *, max_kar: int = MAX_KAR, timeout: float = TIMEOUT_S) -> dict:
@@ -374,6 +418,10 @@ async def oldal(url: str, *, max_kar: int = MAX_KAR, timeout: float = TIMEOUT_S)
            "via": via}
     if tls and via == "echolot-engine":
         out["tls"] = "nem ellenőrzött"
+    if not pdf and raw_html:
+        linkek = oldal_linkek(raw_html, url)
+        if linkek:
+            out["linkek"] = [f"{t} → {c}" for t, c in linkek]
     if megj:
         out["megjegyzes"] = "; ".join(megj)
     return out

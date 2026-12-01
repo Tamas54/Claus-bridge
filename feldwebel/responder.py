@@ -381,7 +381,7 @@ TOOLS = [
             "limit": {"type": "integer", "description": "Utolsó N adatpont", "default": 12},
         }, "required": ["series_id"]}}},
     {"type": "function", "function": {
-        "name": "policy_rates", "description": "Jegybanki alapkamatok — MNB, ECB, Fed, CNB, NBP, BNR, BoE, stb. BIS/DBnomics forrás.",
+        "name": "policy_rates", "description": "Jegybanki alapkamatok — MNB, ECB, Fed, CNB, NBP, BNR, BoE, stb. A friss, hivatalos érték (HU: az MNB saját honlapja, a döntés dátumával) a StatData get_macro_indicator-án; tartalék: BIS.",
         "parameters": {"type": "object", "properties": {
             "countries": {"type": "string", "description": "BIS kódok: HU (MNB), XM (ECB), US (Fed), CZ, PL, RO, GB, JP, CH, TR", "default": "HU,XM,US,CZ,PL"},
         }}}},
@@ -1568,6 +1568,44 @@ _ECON_STATDATA_MAP = {
     "fred_data":     "get_fred_data",
     "econ_calendar": "get_economic_calendar",
 }
+
+
+#: 12-01: a `policy_rates` ELSŐ útja a StatData `get_macro_indicator(policy_rate)`-je országonként (az MNB-nél a saját
+#: honlapja, hivatalos, másodpercek alatt). A `get_policy_rates` (BIS) 60 s után transport-hibát adott, a tükör 14 hónapot
+#: késik — a #26-os ügynök Raiffeisen-portfóliójából így maradt ki az MNB-alapkamat (élőben 5,50%, 11-17-i döntés).
+_BIS_ISO = {"XM": "EA"}
+POLICY_MACRO_TIMEOUT_S = 30.0
+
+
+async def _policy_rates_macro(countries: str) -> dict | None:
+    """Országonként a friss jegybanki alapkamat a StatData router-eszközén. → {kamatok, hianyzik} vagy None. Sose dob."""
+    try:
+        import _statdata_client as _sd
+        if not getattr(_sd, "STATDATA_URL", ""):
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    cc = [c.strip().upper() for c in str(countries or "HU,XM,US").split(",") if c.strip()][:8]
+
+    async def egy(c: str):
+        try:
+            r = await asyncio.wait_for(_sd._call("get_macro_indicator", {"country": _BIS_ISO.get(c, c),
+                                                                        "indicator": "policy_rate"}),
+                                       POLICY_MACRO_TIMEOUT_S)
+            if isinstance(r, str):
+                r = json.loads(r)
+            if isinstance(r, dict) and r.get("value") is not None:
+                return c, {k: r.get(k) for k in ("value", "unit", "period", "status", "measure", "source_used",
+                                                 "source_url", "decision_date", "last_change") if r.get(k) is not None}
+        except Exception as e:  # noqa: BLE001
+            logger.warning("policy_rates %s: a get_macro_indicator nem adott értéket (%s)", c, str(e)[:120])
+        return c, None
+    eredm = dict(await asyncio.gather(*(egy(c) for c in cc)))
+    kamatok = {c: v for c, v in eredm.items() if v}
+    if not kamatok:
+        return None
+    return {"forras": "StatData get_macro_indicator (policy_rate; HU: az MNB saját honlapja)", "kamatok": kamatok,
+            "hianyzik": [c for c, v in eredm.items() if not v]}
 
 
 async def _econ_via_statdata(name: str, args: dict):
@@ -2890,6 +2928,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         elif name == "fred_data":
             _sd_args = {k: v for k, v in args.items() if k in
                         ("series_id", "limit", "sort_order", "frequency", "units")}
+        # 12-01: az alapkamat ELŐSZÖR a gyors, hivatalos úton (get_macro_indicator; HU: az MNB saját honlapja)
+        _pr = (await _policy_rates_macro(args.get("countries") or "HU,XM,US")) if name == "policy_rates" else None
+        if _pr is not None:
+            return json.dumps(_pr, ensure_ascii=False, default=str)
         _sd_res = await _econ_via_statdata(name, _sd_args)
         if _sd_res is not None:
             if isinstance(_sd_res, str):

@@ -6921,15 +6921,23 @@ async def _fetch_page_contents(urls: list, limit: int = 2,
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=True,
                                          event_hooks={"request": [_lekeres._ssrf_hook]}) as client:
                 resp = await client.get(url, headers={"User-Agent": random.choice(DDG_USER_AGENTS)})
-            raw = resp.text
-            text, extractor = extract_article_text(raw, url)
+            body = getattr(resp, "content", b"") or b""
+            ctype = (getattr(resp, "headers", None) or {}).get("content-type", "")
+            if isinstance(body, (bytes, bytearray)) and _lekeres.pdf_e(url, ctype, bytes(body[:16]) or b" "):
+                # 12-01: a Liferay-féle `…/ALAP-LAP-RAPAN-1908.pdf/<uuid>` cím nem `.pdf`-re végződik — a PDF-et HTML-nek
+                # vettük, és 60 ezer karakter bináris szemét ment az ügynöknek („olvashatatlan bináris adat”)
+                text, _, _ = await asyncio.to_thread(_lekeres.pdf_szoveg, body)
+                extractor = "pdf"
+            else:
+                raw = resp.text
+                text, extractor = extract_article_text(raw, url)
         except Exception as e:
             # Not `debug`: a tier that fails invisibly is how a dead fetch layer
             # survives for weeks. The round continues, but the loss is on record.
             logger.info("Tier1 plain GET failed %s: %s: %s", url[:60], type(e).__name__, e)
 
         via = f"http/{extractor}" if text else "http"
-        if LIGHTPANDA_ENABLED and _looks_js_rendered(text, raw):
+        if LIGHTPANDA_ENABLED and extractor != "pdf" and _looks_js_rendered(text, raw):
             lp_text = await _lightpanda_markdown(url)
             if lp_text and len(lp_text) > len(text):
                 text, via = lp_text, "lightpanda"
