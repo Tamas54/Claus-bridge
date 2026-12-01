@@ -1482,7 +1482,9 @@ nyitott kérdések), a végén a források listája linkkel; dokumentumnál a St
 dokumentumot, a következő ellenőrzést); ami kifelé hat, az csak tervezet.
 - NINCS „nem találtam” kibúvó, amíg van kör és keret (házi szabály): minden hiányra legalább két MÁSIK úton keress — \
 más keresőkifejezés, a hivatalos forrás (NJT, MNB, KSH, a cég hirdetménye/díjtáblázata/ÁSZF-je), és ha egy oldalt a \
-`web_fetch` nem nyit meg, próbáld `web_scrape`-pel. Hiányt csak IGAZOLT hiányként írhatsz, mellé, hogy mit néztél meg.
+`web_fetch` nem nyit meg, próbáld `web_scrape`-pel, majd az `echolot` `scrape_url`-jét (`robust: true`: 7 szintű \
+anti-bot lánc). Csak menüt, süti-szöveget kaptál? Az adat egy szinttel lejjebb van: az alap, a termék saját oldala, \
+a KID/díjtáblázat PDF-je. Hiányt csak IGAZOLT hiányként írhatsz, mellé, hogy mit néztél meg.
 - Egy URL-t egyszer tölts le: a nagy eredményből kivonatot kapsz, a teljes szöveg az `eredmeny_lapoz`-zal olvasható; \
 más szemponthoz a `web_fetch` `kerdes`-ét add meg (új kivonat, letöltés nélkül).
 - HOSSZÚ DOKUMENTUM (tanulmány, fejezet, szerződés): a kivonat helyett a TELJES dokumentum térképét kapod (minden \
@@ -1516,7 +1518,8 @@ Az első jelentés összegzése: {osszegzes}
 
 Most CSAK ezekre keress, tételenként legalább két MÁSIK úton: más keresőkifejezés, a hivatalos forrás (Magyar \
 Közlöny: `magyar_kozlony`; NJT, MNB, KSH, az intézmény saját dokumentuma, a cég hirdetménye/díjtáblázata/ÁSZF-je), a \
-forrás TELJES szövege (PDF is), és ha egy oldalt a `web_fetch` nem nyit meg, `web_scrape`. Ha elakadtál, kérdezd meg \
+forrás TELJES szövege (PDF is), és ha egy oldalt a `web_fetch` nem nyit meg, `web_scrape`, majd `echolot` \
+`scrape_url` (`robust: true`). Ha elakadtál, kérdezd meg \
 (`megvitat`), hol keresd — az Opus a legerősebb második vélemény. Legfeljebb {max_kor} kör.
 - NE írd újra a jelentést, és ne ismételd meg, ami benne van.
 - Korábbi állítást NEM vonhatsz vissza. Egyetlen kivétel: ha egy forrás kifejezetten cáfolja — akkor egy sor: \

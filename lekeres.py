@@ -160,7 +160,23 @@ async def _lightpanda(url: str) -> str | None:
     import server
     if not server.LIGHTPANDA_ENABLED:
         return None
-    return await server._lightpanda_markdown(url)
+    return await server._lightpanda_markdown(url, cikk=False)     # kért URL: az adatlap sem „cikk alakú”
+
+
+async def renderelt(url: str) -> dict | None:
+    """KÉNYSZERÍTETT render a Brave nélkül (a `web_scrape` tartaléka, 12-01): Lightpanda → Echolot Engine. A Brave
+    leállása (25 s-os időtúllépés minden lapon) ne vakítsa meg az ügynököt. → {content, via} vagy None."""
+    if await asyncio.to_thread(ssrf_ok, url):
+        return None
+    for nev, fok in (("lightpanda", _lightpanda), ("echolot-engine", lambda u: _engine(u, tls_kihagy=False))):
+        try:
+            t = await fok(url)
+        except Exception as e:  # noqa: BLE001
+            logger.info("renderelt %s %s: %s", nev, url[:60], e)
+            t = None
+        if t:
+            return {"content": t, "via": nev}
+    return None
 
 
 async def _brave(url: str) -> str | None:

@@ -406,6 +406,9 @@ TOOLS = [
 #: Egy válaszban legfeljebb ennyi modellkör (az utolsó eszköz nélkül, a szintézisé). A kombinált feladat (hír + szám
 #: + jog + dokumentum) 4-6 kör; a régi 5-ös plafon (4 eszközkör) a kombinálást vágta el.
 MAX_KOR = 12
+#: 12-01: a `web_scrape` plafonja (eddig 6000 — az alaplapon a menü és a süti-szöveg ennyi volt, az adat utána jött);
+#: a hosszú lapot a hurok kivonatolója (kivonat.py, 4000 karakter fölött) kezeli, `eredmeny_lapoz`-zal
+WEB_SCRAPE_MAX = 40_000
 CONFIRM_TOOLS = {"send_email", "calendar_create", "tweet_tervezet"}
 #: A KÓD IS kapu (2026-11-22): ezeknél a modell hívása csak javaslat (action_drafts), a valódi írás a Kommandant
 #: kifejezett igenje után történik (feldwebel/jovahagyas.py). A `send_email` egyelőre a leírás szerinti kérdésen át.
@@ -2408,18 +2411,25 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             wait_time = 3000
         try:
             from server import _brave_mcp_scrape, BRAVE_MCP_ENABLED
-            if not BRAVE_MCP_ENABLED:
-                return json.dumps({"error": "web_scrape disabled (BRAVE_MCP_URL env missing)"})
-            result = await _brave_mcp_scrape(url, wait_time=wait_time)
-            if not result:
-                return json.dumps({"error": "brave-mcp-server scrape failed"})
-            md = (result.get("markdown") or result.get("text") or "").strip()
-            if len(md) > 6000:
-                md = md[:6000] + f"\n\n[...truncated, total {len(md)} chars]"
+            result = await _brave_mcp_scrape(url, wait_time=wait_time) if BRAVE_MCP_ENABLED else None
+            md = ((result or {}).get("markdown") or (result or {}).get("text") or "").strip()
+            via = "brave"
+            if len(md) < 200:
+                # 12-01: a Brave leállt (minden lap 25 s-os időtúllépés) — a render tartaléka a Lightpanda, majd az
+                # Engine; az ügynök nem marad vak („a feladatkezelő ügynöknek is el kell tudnia érnie a tooljainkat”)
+                tart = await lekeres.renderelt(url)
+                if tart and len(tart["content"]) > len(md):
+                    md, via, result = tart["content"].strip(), tart["via"], result or {}
+            if not md:
+                return json.dumps({"error": "a lap egyik böngészővel sem renderelődött (Brave, Lightpanda, Engine)",
+                                   "url": url}, ensure_ascii=False)
+            # a hosszú lapot a hurok kivonatolója kezeli (eredmeny_lapoz); a plafon csak a szélsőség ellen
+            if len(md) > WEB_SCRAPE_MAX:
+                md = md[:WEB_SCRAPE_MAX] + f"\n\n[...truncated, total {len(md)} chars]"
             return json.dumps({
-                "url": result.get("url", url),
-                "title": (result.get("title") or "").strip(),
-                "markdown": md,
+                "url": (result or {}).get("url", url),
+                "title": ((result or {}).get("title") or "").strip(),
+                "markdown": md, "via": via,
             }, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"error": f"web_scrape exception: {type(e).__name__}: {e}"})

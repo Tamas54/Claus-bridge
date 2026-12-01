@@ -6740,8 +6740,12 @@ _LP_BLOCKER_RE = _re_module.compile(
 
 
 async def _lightpanda_markdown(url: str, max_bytes: int = 20000,
-                               timeout: float | None = None) -> str | None:
+                               timeout: float | None = None, *, cikk: bool = True) -> str | None:
     """One page through Lightpanda's native MCP → markdown, or None.
+
+    `cikk=False` (12-01): a KONKRÉTAN kért URL (web_fetch, web_scrape) — az alaplista, a kamattábla, az adatlap nem
+    „cikk alakú”, de pont az kell; a hosszú-mondat szűrő csak a keresési találatoknál (cikk=True) dob. A Raiffeisen
+    alaplapját a Lightpanda kiolvasta, és ez a szűrő dobta el („not article-shaped”), az ügynök vázlatot írt.
 
     Returns None for EVERY failure mode (unreachable, RPC error, blocked page,
     consent wall, suspiciously short body) so the caller can degrade to the
@@ -6840,7 +6844,7 @@ async def _lightpanda_markdown(url: str, max_bytes: int = 20000,
             1 for part in _re_module.split(r"[.!?\n]", text)
             if len(part.strip()) >= _LP_LONG_SENTENCE_CHARS
         )
-        if long_sentences < _LP_MIN_LONG_SENTENCES:
+        if cikk and long_sentences < _LP_MIN_LONG_SENTENCES:
             logger.info("lightpanda %s not article-shaped (%d long sentences) — degrading",
                         url[:60], long_sentences)
             return None
@@ -10878,7 +10882,7 @@ def _probe_searxng() -> selfdiag.ProbeResult:
 
 
 def _probe_brave_mcp() -> selfdiag.ProbeResult:
-    """Valódi MCP-kézfogás (initialize), nem csak a konfiguráció megléte."""
+    """Valódi MCP-kézfogás (initialize), nem csak a konfiguráció megléte. (A renderelést a `scrape` próba méri.)"""
     if not BRAVE_MCP_ENABLED:
         return selfdiag.ProbeResult("endpoint", None, "BRAVE_MCP_URL nincs beállítva")
     r, botlasok = _proba_keres("POST", os.environ.get("BRAVE_MCP_URL", "").strip(), timeout=20, json={
@@ -11014,6 +11018,34 @@ _echolot_base = (os.getenv("ECHOLOT_URL", "") or "").strip().rstrip("/")
 selfdiag.register_probe("echolot", "api",
                         _probe_http_get("api", f"{_echolot_base}/health" if _echolot_base else ""))
 selfdiag.register_probe("brave_mcp", "endpoint", _probe_brave_mcp)
+
+
+def _probe_brave_scrape() -> selfdiag.ProbeResult:
+    """12-01: VALÓDI render (example.com), nem csak kézfogás — a böngésző 25 s-os időtúllépéssel minden lapon elhalt,
+    a kézfogás-próba közben zöld volt („Megvan, tehát működik” csapda), a Feldwebel és a feladat-ügynök vakon maradt."""
+    if not BRAVE_MCP_ENABLED:
+        return selfdiag.ProbeResult("scrape", None, "BRAVE_MCP_URL nincs beállítva")
+    t0 = time.time()
+    r, botlasok = _proba_keres("POST", os.environ.get("BRAVE_MCP_URL", "").strip(), timeout=40, json={
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "brave_scrape", "arguments": {"url": _LP_PROBA_URL, "waitTime": 500}}},
+        headers={"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+                 "User-Agent": "claus-bridge/1.0", "X-Client-Id": "brave-mcp-client"})
+    mp = time.time() - t0
+    if r is None:
+        return _proba_bukott("scrape", botlasok)
+    ok = r.status_code == 200 and ("Example Domain" in r.text or _LP_PROBA_JEL in r.text)
+    if ok:
+        return selfdiag.ProbeResult("scrape", True, f"render rendben ({mp:.0f} s)")
+    try:
+        hiba = str(((r.json() or {}).get("error") or {}).get("message") or "")[:120]
+    except Exception:  # noqa: BLE001
+        hiba = ""
+    return selfdiag.ProbeResult("scrape", False, f"a böngésző nem renderelt (HTTP {r.status_code}, {mp:.0f} s"
+                                + (f": {hiba}" if hiba else "") + ")" + _botlas_utoirat(botlasok))
+
+
+selfdiag.register_probe("brave_mcp", "scrape", _probe_brave_scrape)
 # ⭐ ADAT-UT PROBA — a Kommandant leletére (2026-08-30):
 # "erre már le kellett volna csapnia az önjavító eszköznek".
 # Igaza volt, és a MIÉRT a fontos: a `daily_news_brief` Echolot-szekciója
