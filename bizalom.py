@@ -1801,9 +1801,18 @@ def _json(d: dict) -> str:
     return json.dumps(d, ensure_ascii=False, default=str)
 
 
+#: 12-01 (OpenMausBot `decision-log.ts`, „unattended”): a kapu éppen melyik körről dönt — a naplósor ebből tudja, hogy
+#: a döntés FELÜGYELET NÉLKÜL (háttérkörben: cron, Nachtschicht, feladat-ügynök, esemény) született-e, és kinek a köréből.
+#: A `kapu` állítja be a hívás idejére; a kabin-jóváhagyás útján nincs kör (ott a Kommandant maga dönt).
+_AKTIV_KOR: contextvars.ContextVar = contextvars.ContextVar("bizalom_kor", default=None)
+
+
 def _naplo(it: Itelet, *, arnyek: bool, lefutott: bool, eredmeny=None, bizonytalan: bool = False) -> None:
     """„Mert ezt mondtad”: az ítélet a kör nyomába (`nyom.jel("bizalom", […])`). Kör nélkül csak a napló. Sosem dob."""
+    k = _AKTIV_KOR.get()
     e = {"ido": _most_iso(), "muvelet": it.muvelet, "osztaly": it.osztaly, "cimzettek": it.cimzettek[:6],
+         "felugyelet_nelkul": bool(k.hatter) if isinstance(k, Kor) else None,
+         "kor_forras": (k.forras or ("hatter" if k.hatter else "beszelgetes")) if isinstance(k, Kor) else "",
          "dontes": it.dontes, "ut": it.ut, "forras": it.forras, "idezet": _rovid(it.idezet, 300),
          "kerdes": _rovid(it.kerdes, 300), "indok": _rovid(it.indok, 300), "biro_usd": round(it.usd, 6),
          "modell": it.modell, "arnyek": arnyek, "lefutott": lefutott, "draft_id": it.draft_id,
@@ -1850,6 +1859,23 @@ def _toldas(res, kulcs: str, ertek: str):
 
 async def kapu(muvelet: str, args: dict | None, kor, vegrehajt: Callable[[], Awaitable], *, get_db=None,
                biro=None, tar=None, ha_kerdez: Callable[[Itelet], Awaitable] | None = None):
+    """A kapu (`_kapu`) a kör jelölésével: a naplósor tudja, felügyelet nélküli (háttér) körben dőlt-e el (12-01)."""
+    k = None
+    if mod() != "ki" and osztaly(muvelet, args if isinstance(args, dict) else {}) not in FUTO_OSZTALY:
+        try:
+            k = kor() if callable(kor) else kor
+        except Exception:  # noqa: BLE001 — a kör építése a kapuban is megismétlődik, ott derül ki a hiba
+            k = None
+    tok = _AKTIV_KOR.set(k if isinstance(k, Kor) else None)
+    try:
+        return await _kapu(muvelet, args, (k if isinstance(k, Kor) else kor), vegrehajt, get_db=get_db, biro=biro,
+                           tar=tar, ha_kerdez=ha_kerdez)
+    finally:
+        _AKTIV_KOR.reset(tok)
+
+
+async def _kapu(muvelet: str, args: dict | None, kor, vegrehajt: Callable[[], Awaitable], *, get_db=None,
+                biro=None, tar=None, ha_kerdez: Callable[[Itelet], Awaitable] | None = None):
     """A végrehajtók (Feldwebel, feladat-ügynök, Nachtschicht) EGY kapuja. `kor`: `Kor` vagy azt adó függvény (lusta:
     csak nem-olvasó műveletnél épül). `vegrehajt`: a művelet maga (argumentum nélküli korutin-gyár).
 

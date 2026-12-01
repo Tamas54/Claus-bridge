@@ -265,6 +265,7 @@ def test_arnyekban_a_level_ugyanugy_kimegy_es_az_itelet_a_nyomba_kerul(fw, get_d
     b = gy.nyom.jelek["bizalom"]
     assert len(b) == 1 and b[0]["arnyek"] and b[0]["lefutott"] and b[0]["dontes"] == "kerdez"
     assert b[0]["muvelet"] == "send_email" and b[0]["cimzettek"] == [VIRI] and _sorok(get_db) == []
+    assert b[0]["felugyelet_nelkul"] is False and b[0]["kor_forras"]       # 12-01: a Kommandant körében dőlt el
 
 
 def test_arnyekban_a_hatterkor_is_valtozatlan_es_modell_nelkul_itel(fw, get_db, monkeypatch):
@@ -274,6 +275,7 @@ def test_arnyekban_a_hatterkor_is_valtozatlan_es_modell_nelkul_itel(fw, get_db, 
         out = _run(responder._execute_tool("send_email", dict(VALASZ), ctx))
     assert json.loads(out)["status"] == "sent" and len(naplo["kuldott"]) == 1
     assert gy.nyom.jelek["bizalom"][0]["ut"] == "hatter"
+    assert gy.nyom.jelek["bizalom"][0]["felugyelet_nelkul"] is True        # 12-01: háttérkör = felügyelet nélkül
 
 
 def test_ki_modban_nincs_itelet(fw, get_db, monkeypatch):
@@ -794,3 +796,8 @@ def test_a_forras_mellett_az_ido_nem_rontja_el_az_ellenorzest():
     it = B.biro_ellenoriz({"dontes": "fut", "forras": "uzenet:tg:L07-2 · 2026-11-29T10:00", "idezet": "igen"},
                           "send_email", {"to": "a@b.hu"}, "kuld", ["a@b.hu"], kor, [])
     assert it.dontes == "fut" and it.forras == "uzenet:tg:L07-2"
+
+
+def test_a_kor_jelolese_nem_szivarog_a_kovetkezo_hivasba():
+    """12-01: a kapu a hívás idejére jelöli a kört (contextvar) — utána visszaáll."""
+    assert B._AKTIV_KOR.get() is None
