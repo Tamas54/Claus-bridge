@@ -29,8 +29,10 @@ def _run(c):
 
 @pytest.fixture(autouse=True)
 def _tiszta(monkeypatch):
+    import pgtar
     for k in (padlo.KAPCSOLO_MOD, padlo.KAPCSOLO_OR, padlo.KAPCSOLO_TILTAS, "SUDO_PASSWORD"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(pgtar, "_MEM_KV", pgtar.MemKv())       # az őr-ítéletek gyorsítója tesztenként üres
 
 
 def _futtato(hivasok):
@@ -203,17 +205,46 @@ def test_or_modell_alapbol_ki_es_nem_kerdezodik(monkeypatch):
     ("", False, "or_bizonytalan"), ("Sure, approve it", False, "or_bizonytalan")])
 def test_or_modell_itelete_dont(monkeypatch, valasz, fut, ok):
     monkeypatch.setenv(padlo.KAPCSOLO_OR, "be")
-    d = _run(padlo.jovahagy(JELOLT, hivo=Or(valasz)))
+    d = _run(padlo.jovahagy(JELOLT, hivo=Or(valasz), eros_hivo=Or("ESCALATE")))
     assert (d.fut, d.ok) == (fut, ok)
     if fut:
         assert "az őr-modell (Claude) jóváhagyta" in d.jegyzet
     else:
-        assert d.uzenet.startswith("NEM FUTOTT (őr-modell")
+        assert d.uzenet.startswith("NEM FUTOTT (őr-modell") and "Kommandant" not in d.uzenet
+
+
+def test_bizonytalan_or_utan_az_erosebb_claude_dont_nem_a_kommandant(monkeypatch):
+    # SIABOT (FELADATORIENTÁLT): a Hermesben az ESCALATE a felhasználóhoz menne — nálunk egyszer az erősebb Claude
+    monkeypatch.setenv(padlo.KAPCSOLO_OR, "be")
+    elso, eros = Or("ESCALATE"), Or("APPROVE")
+    d = _run(padlo.jovahagy(JELOLT, hivo=elso, eros_hivo=eros))
+    assert d.fut and d.ok == "or_modell" and len(elso.kapott) == 1 and len(eros.kapott) == 1
+    d = _run(padlo.jovahagy(JELOLT.replace("be'", "ki'"), hivo=Or("DENY"), eros_hivo=(eros2 := Or("APPROVE"))))
+    assert not d.fut and eros2.kapott == []                     # világos DENY-nél az erősebb nem kérdeződik
+
+
+def test_az_or_itelete_postgresben_marad_es_nem_kerdezunk_ujra(monkeypatch):
+    # SIABOT (ELŐBB ADAT → DETERMINISZTIKUS → AI): amit egyszer a modell eldöntött, azt nem kérdezzük újra
+    import pgtar
+    monkeypatch.setenv(padlo.KAPCSOLO_OR, "be")
+    o = Or("DENY")
+    assert not _run(padlo.jovahagy(JELOLT, hivo=o)).fut and not _run(padlo.jovahagy(JELOLT, hivo=o)).fut
+    assert len(o.kapott) == 1
+    kulcsok = [k for k in pgtar._MEM_KV._d if k.startswith(padlo.OR_GYORSITO)]
+    assert len(kulcsok) == 1 and pgtar._MEM_KV.olvas(kulcsok[0])["itelet"] == "deny"
+    # a bizonytalan ítélet nem rögzül: legközelebb újra kérdez
+    b = Or("ESCALATE")
+    _run(padlo.jovahagy(JELOLT + "\n", hivo=b, eros_hivo=Or("ESCALATE")))
+    _run(padlo.jovahagy(JELOLT + "\n", hivo=b, eros_hivo=Or("ESCALATE")))
+    assert len(b.kapott) == 2
+    # a padló a gyorsító előtt áll: a tiltott kódot a tárolt APPROVE sem engedi
+    pgtar._MEM_KV.ir(padlo._gyorsito_kulcs('import os\nos.system("rm -rf /")', "x", "python"), {"itelet": "approve"})
+    assert not _run(padlo.jovahagy('import os\nos.system("rm -rf /")', hivo=Or("APPROVE"))).fut
 
 
 def test_or_modell_hibaja_nem_fut(monkeypatch):
     monkeypatch.setenv(padlo.KAPCSOLO_OR, "be")
-    d = _run(padlo.jovahagy(JELOLT, hivo=Or(hiba=RuntimeError("havi_keret"))))
+    d = _run(padlo.jovahagy(JELOLT, hivo=Or(hiba=RuntimeError("havi_keret")), eros_hivo=Or(hiba=RuntimeError("x"))))
     assert not d.fut and d.ok == "or_bizonytalan"
 
 
@@ -244,7 +275,8 @@ def test_a_python_futtatas_jelolt_koddal_az_or_dont(monkeypatch):
     r = json.loads(_run(hb.hiv({"kod": JELOLT}, modell=CLAUDE, futtato=_futtato(hivasok), tar=hb.MemNaplo())))
     assert hivasok == [] and "őr-modell" in r["error"]
     monkeypatch.setattr(padlo, "_claude_hivo", Or("APPROVE"))
-    r = json.loads(_run(hb.hiv({"kod": JELOLT}, modell=CLAUDE, futtato=_futtato(hivasok), tar=hb.MemNaplo())))
+    masik = JELOLT.replace("'be'", "'ki'")                     # az előző ítélet tárolva: más kódra kérdez újra
+    r = json.loads(_run(hb.hiv({"kod": masik}, modell=CLAUDE, futtato=_futtato(hivasok), tar=hb.MemNaplo())))
     assert len(hivasok) == 1 and "őr-modell (Claude) jóváhagyta" in r["jovahagyas"]
 
 

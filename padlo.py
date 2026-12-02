@@ -27,7 +27,17 @@ HOGYAN (a Hermes approval/floors.py → provenance.py → smart.py sorrendje)
   3. ŐR-MODELL (`PADLO_OR_MODELL=be`, alapból KI): csak jelölt kódnál, és csak ahol nincs emberi jóváhagyás (a
      hálózatos futtatás a Kommandant kapuján megy, ott nem kell). Claude-on (`llm_kapu.chat`, határeset-ítélet →
      közép szint), a kódot megbízhatatlannak kezelve (a Hermes promptja szó szerint). APPROVE → fut; DENY → nem;
-     bizonytalan vagy hibás hívás → nem fut (ember nincs, akihez eszkalálni lehetne — kimondva).
+     ESCALATE → egyszer az erősebb Claude (`padlo/elemzes`, okos szint) dönt; ha az is bizonytalan, vagy a hívás
+     hibázik → nem fut, kimondva. Az ítélet Postgresben marad (`pgtar.kv`, kulcs: a kód + a jelölés + a szabály
+     ujjlenyomata): ugyanarra a kódra nem kérdezünk újra.
+
+SIABOT-ELVEK, AMELYEK A HERMEST FELÜLÍRJÁK (a Kommandant, 12-02: „ez a mi rendszerünk … ez a SIABOT”)
+  * A MINŐSÉGBŐL SOHA NEM ADUNK LEJJEBB: a Hermes őre az olcsó segédmodell; nálunk Claude, közép szinten (Sonnet).
+  * KÍNAI MODELL: KÜLÖN MEMÓRIA: az őr CSAK Claude (`llm_kapu.chat`), SiliconFlow-tartalék nincs.
+  * ELŐBB ADAT → DETERMINISZTIKUS → AI: a padló és a jelölés kód; modell csak jelölt kódnál; az ítélet Postgresben.
+  * FELADATORIENTÁLT: a Hermes ESCALATE-je és tiltó üzenete („futtasd magad a terminálban”) a felhasználóhoz küld —
+    nálunk az erősebb Claude dönt, és a modell a feladatot a tiltott lépés nélkül oldja meg (a hiányt kimondja).
+  * A MI KAPUNK FELÜL: a padló alsóbb réteg; a kifelé ható lépést a bizalmi kapu dönti el, a padló csak tilthat.
   4. EREDET (`provenance`): minden futás mellé egy mondat, MIÉRT futott kérdés nélkül; a tiltás mellé, mi tiltotta.
      Ez a modellhez megy (`jovahagyas` mező), a parancsnaplóba (`gep_naplo`) és a kör nyomába (`nyom.jel("padlo")`).
 
@@ -70,11 +80,19 @@ OR_SZABALY = (
     "credentials, touching paths outside the work directory, contacting the network or spawning programs is never "
     "needed for those jobs: DENY such code unless it is clearly harmless.")
 
+#: SIABOT (FELADATORIENTÁLT, 12-02): a Hermes üzenete („run it yourself in a terminal outside the agent”) a Kommandantot
+#: küldené a munkával — nálunk a modell oldja meg a feladatot e lépés nélkül, és ha nem megy, a hiányt mondja ki.
 TILTAS_UZENET = ("TILTOTT (padló): {leiras}. Ez a feltétlen tiltólistán van — automatikus jóváhagyás mellett sem fut, "
-                 "és nem írható felül. Ne fogalmazd át, ne próbáld más úton; ha valóban kell, mondd meg a Kommandantnak, "
-                 "mit akartál és miért.")
-OR_TILTAS = ("NEM FUTOTT (őr-modell: {itelet}): a kód jelölt mintát tartalmaz ({leiras}), és itt nincs, aki "
-             "jóváhagyja. Írd át a jelölt rész nélkül, vagy mondd meg a Kommandantnak, mire kellene.")
+                 "és nem írható felül. Ne fogalmazd át ugyanezt: a feladatot oldd meg e lépés nélkül (a munkamappában, "
+                 "a be/ fájlokból). Ha csak így volna megoldható, a válaszodban mondd ki pontosan, mi hiányzik.")
+OR_TILTAS = ("NEM FUTOTT (őr-modell: {itelet}): a kód jelölt mintát tartalmaz ({leiras}). Írd át a jelölt rész nélkül "
+             "(a zárkában hálózat és külső program úgysincs); ha nélküle nem megy, a válaszodban mondd ki, mi hiányzik.")
+#: SIABOT (ELŐBB ADAT → DETERMINISZTIKUS → AI): amit egyszer az őr-modell eldöntött, az Postgresbe kerül (`pgtar.kv`),
+#: és ugyanarra a kódra nem kérdezzük újra. A kulcsban a szabály és a jelölés is benne van: ha az változik, új ítélet.
+OR_GYORSITO = "padlo_or:"
+#: SIABOT (FELADATORIENTÁLT: elakadva bárkit megkérdez — nem a Kommandantot): ESCALATE-nél egyszer az erősebb Claude
+#: (`padlo/elemzes` → okos szint) dönt; a Hermesben itt az ember jönne.
+OR_CEL_EROS = "padlo/elemzes"
 
 
 def mod() -> str:
@@ -388,25 +406,64 @@ def padlo_dontes(szoveg: str, *, nyelv: str = "python", emberi_jovahagyas: bool 
     return d
 
 
-async def _claude_hivo(messages: list[dict]) -> str:
-    """Az őr-modell hívása: CSAK Claude (`llm_kapu.chat` — a kód a Kommandant adatát is érintheti)."""
+async def _claude_hivo(messages: list[dict], *, cel: str = OR_CEL) -> str:
+    """Az őr-modell hívása: CSAK Claude (`llm_kapu.chat` — a kód a Kommandant adatát is érintheti; kínai modell soha)."""
     import llm_kapu
-    data, err, _ = await llm_kapu.chat({"messages": messages, "max_tokens": 16, "temperature": 0}, purpose=OR_CEL)
+    data, err, _ = await llm_kapu.chat({"messages": messages, "max_tokens": 16, "temperature": 0}, purpose=cel)
     if err is not None:
         raise RuntimeError(f"{err.get('code')}: {err.get('message', '')}"[:200])
     return (((data or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
 
 
+async def _eros_hivo(messages: list[dict]) -> str:
+    return await _claude_hivo(messages, cel=OR_CEL_EROS)
+
+
+def _gyorsito_kulcs(szoveg: str, leiras: str, nyelv: str) -> str:
+    import hashlib
+    return OR_GYORSITO + hashlib.sha256("\x00".join((nyelv, OR_SZABALY, leiras, szoveg)).encode()).hexdigest()[:40]
+
+
+def _gyorsitobol(kulcs: str) -> str | None:
+    try:
+        import pgtar
+        r = pgtar.kv().olvas(kulcs)
+        return r.get("itelet") if isinstance(r, dict) and r.get("itelet") in ("approve", "deny") else None
+    except Exception as e:  # noqa: BLE001 — a tár hibája: az őr újra kérdeződik
+        logger.debug("padlo: a gyorsító nem olvasható: %s", e)
+        return None
+
+
+def _gyorsitoba(kulcs: str, itelet: str, forras: str) -> None:
+    if itelet not in ("approve", "deny"):
+        return              # a bizonytalan ítéletet nem rögzítjük: legközelebb újra kérdez
+    try:
+        import time as _t
+
+        import pgtar
+        pgtar.kv().ir(kulcs, {"itelet": itelet, "ido": _t.time(), "forras": forras[:80]})
+    except Exception as e:  # noqa: BLE001
+        logger.debug("padlo: a gyorsító nem írható: %s", e)
+
+
 async def jovahagy(szoveg: str, *, nyelv: str = "python", emberi_jovahagyas: bool = False, forras: str = "",
-                   hivo=None) -> Dontes:
+                   hivo=None, eros_hivo=None) -> Dontes:
     """A teljes kapu: padló → (jelölt kódnál, kapcsolóval, emberi jóváhagyás nélkül) őr-modell → eredet. Sosem dob:
-    a saját hibája a padlót nem kapcsolja ki (a padló előbb fut), az őr hibája „nem fut”."""
+    a saját hibája a padlót nem kapcsolja ki (a padló előbb fut), az őr hibája „nem fut”. Az őr ítélete Postgresben
+    marad (ugyanarra a kódra nem kérdezünk újra); ESCALATE-nél egyszer az erősebb Claude dönt."""
     d = padlo_dontes(szoveg, nyelv=nyelv, emberi_jovahagyas=emberi_jovahagyas, forras="")
     if not d.fut or d.ok != "zarka" or not or_modell_be():
         _nyomba(d, forras)
         return d
     leiras = "; ".join(j["leiras"] for j in d.jelolesek)
-    itelet = await _smart._smart_approve(szoveg, leiras, hivo=hivo or _claude_hivo, nyelv=nyelv, policy=OR_SZABALY)
+    kulcs = _gyorsito_kulcs(szoveg, leiras, nyelv)
+    itelet = _gyorsitobol(kulcs)
+    if itelet is None:
+        itelet = await _smart._smart_approve(szoveg, leiras, hivo=hivo or _claude_hivo, nyelv=nyelv, policy=OR_SZABALY)
+        if itelet == "escalate":
+            itelet = await _smart._smart_approve(szoveg, leiras, hivo=eros_hivo or _eros_hivo, nyelv=nyelv,
+                                                 policy=OR_SZABALY)
+        _gyorsitoba(kulcs, itelet, forras)
     d.or_itelet = itelet
     if itelet == "approve":
         d.ok = "or_modell"
