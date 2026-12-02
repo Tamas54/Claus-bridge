@@ -24,6 +24,13 @@ MI VAN BENNE
   vagy a kérelem keretéből nem jut legalább `FABER_KERET_MIN_USD` (1), a kérelem nem indul: vár, és a kabin kimondja.
   Az árnyékfutás is a keretből megy (valódi pénz).
 
+* ÖNFEJLESZTŐ (12-02, #3383–3384, `faber_fejleszt.py`): a FEJLESZT új forrásai (hiány, tanulság, használat, ötlet)
+  ugyanezen a kapun mennek (`GEPI_FORRASOK`). A FEJLESZT-kérelem az (a) kapu kártyájával indul: `inditasra_var`
+  állapotban születik (a `felvesz` csak az `uj`-at adja ki, az árnyékfutás sem veszi fel), és csak a Kommandant
+  gombjára lesz `uj`. A keret elfogyása megállás (`keret_elfogyott`), nem hiba.
+* ALKOTMÁNY (`faber_alkotmany.py`): gépi forrás kérelme, amely a Faber kapujára, a jóváhagyási útra, a
+  jogosultságaira, a védett listára vagy az őrző tesztekre mutat, NEM INDUL (`kihagyva`: „ALKOTMÁNY: …”).
+
 DSN nélkül (teszt, helyi gép) memória-sor fut ugyanazzal a felülettel, és ezt a `pg()` kimondja (pgtar-szabály).
 """
 from __future__ import annotations
@@ -34,13 +41,19 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 
+import faber_alkotmany
 import pgtar
 
 ALLAPOTOK = ("uj", "dolgozik", "jovahagyasra_var", "elesitve", "bukott", "elvetve", "nincs_valtozas", "nem_tudta",
-             "visszaallitva", "cli_clausnak")
+             "visszaallitva", "cli_clausnak", "inditasra_var", "keret_elfogyott", "alkotmany_tiltva")
 #: ezekben az állapotokban a kérelem még a műhelyé vagy a Kommandanté (a kabin „mi vár” listája)
-NYITOTT = ("uj", "dolgozik", "jovahagyasra_var")
-GEPI_FORRASOK = ("hopsz", "tanulo")
+NYITOTT = ("uj", "dolgozik", "jovahagyasra_var", "inditasra_var")
+#: a gépi forrás EGY kapuja (HOPSZ, tanuló, és az önfejlesztő új forrásai: hiány, tanulság, használat, ötlet)
+GEPI_FORRASOK = ("hopsz", "tanulo", *faber_alkotmany.FEJLESZT_FORRASOK)
+#: új kérelem ezekkel az állapotokkal születhet (a FEJLESZT-forrásé mindig `inditasra_var`: az (a) kapu előtt áll)
+KEZDO_ALLAPOTOK = ("uj", "cli_clausnak", "inditasra_var")
+#: az árnyékfutás ezeket NEM veszi fel (a jóváhagyatlan ötlet és az alkotmány tiltotta kérelem nem fut, pénzért sem)
+ARNYEK_KIZART = ("cli_clausnak", "inditasra_var", "alkotmany_tiltva")
 MUNKASOK = ("gep", "felho")
 FUTAS_ALLAPOTOK = ("fut", "kesz", "bukott", "megszakitva")
 #: a kérelem mezői, amelyeket a műhely (gépi vagy felhős) írhat — a `gazda`, a `forras`, a `kivansag` nem ilyen
@@ -214,9 +227,10 @@ class MemSor:
                 for s in self.sorok.values():
                     if s["forras_kulcs"] == forras_kulcs:
                         return {"id": s["id"], "uj": False, "kihagyva": None, "gazda": s["gazda"]}
-            ok = self._kapu(forras, alairas, kivansag, most)
+            ok = _alkotmany_kapu(forras, kivansag) or self._kapu(forras, alairas, kivansag, most)
             if ok:
                 return {"id": None, "uj": False, "kihagyva": ok, "gazda": gazda(repo)}
+            allapot = _kezdo_allapot(forras, allapot)
             kid = next(self._kid)
             while kid in self.sorok:
                 kid = next(self._kid)
@@ -295,7 +309,7 @@ class MemSor:
                 arnyekolt = {f["kerelem_id"] for f in self.futasok.values() if f["arnyek"]}
                 jeloltek = [s for s in sorted(self.sorok.values(), key=lambda x: x["id"])
                             if s["gazda"] == "gep" and s["repo"] in muhelyek and s["id"] not in arnyekolt
-                            and s["allapot"] != "cli_clausnak" and s["letrehozva"] > most - timedelta(days=3)]
+                            and s["allapot"] not in ARNYEK_KIZART and s["letrehozva"] > most - timedelta(days=3)]
             else:
                 jeloltek = [s for s in sorted(self.sorok.values(), key=lambda x: x["id"])
                             if s["allapot"] == "uj" and s["gazda"] == munkas and s["repo"] in muhelyek]
@@ -384,9 +398,25 @@ def _ido(v):
         return None
 
 
+def _alkotmany_kapu(forras, kivansag) -> str | None:
+    """Gépi forrás kérelme, amely alkotmányos célra mutat (`faber_alkotmany.kapu`) → az ok; különben None. A
+    Kommandant forrásának kérelme itt átmegy: a diffnél a kapu kimondja, és a gombjára vár."""
+    if not faber_alkotmany.gepi_forras(forras):
+        return None
+    k = faber_alkotmany.kapu(forras, kivansag)
+    return k["ok"] if k["tiltva"] else None
+
+
+def _kezdo_allapot(forras, allapot) -> str:
+    """A FEJLESZT-forrás kérelme az (a) kapu előtt áll: `inditasra_var`, nem `uj` (nem a JAVÍT útján indul)."""
+    if str(forras or "").lower() in faber_alkotmany.FEJLESZT_FORRASOK and allapot == "uj":
+        return "inditasra_var"
+    return allapot
+
+
 def _uj_sor(kid, forras, repo, kivansag, allapot, alairas, forras_kulcs, most) -> dict:
-    if allapot not in ("uj", "cli_clausnak") and not forras_kulcs.startswith("gep:"):
-        raise SorHiba(f"új kérelem csak 'uj' vagy 'cli_clausnak' állapottal jöhet, nem {allapot}")
+    if allapot not in KEZDO_ALLAPOTOK and not forras_kulcs.startswith("gep:"):
+        raise SorHiba(f"új kérelem csak {'/'.join(KEZDO_ALLAPOTOK)} állapottal jöhet, nem {allapot}")
     if not str(repo or "").strip() or not str(kivansag or "").strip():
         raise SorHiba("a repó és a kívánság kötelező")
     return {"id": kid, "letrehozva": most, "frissitve": most, "forras": forras, "repo": repo,
@@ -441,7 +471,7 @@ class PgSor:
     def uj(self, *, forras: str, repo: str, kivansag: str, alairas: str = "", forras_kulcs: str = "",
            allapot: str = "uj", most: datetime | None = None) -> dict:
         most = most or datetime.now(timezone.utc)
-        s = _uj_sor(0, forras, repo, kivansag, allapot, alairas, forras_kulcs, most)
+        s = _uj_sor(0, forras, repo, kivansag, _kezdo_allapot(forras, allapot), alairas, forras_kulcs, most)
         with self._k() as k:
             self._sema(k)
             k.execute("SELECT pg_advisory_xact_lock(hashtext('faber_sor_kapu'))")
@@ -449,7 +479,7 @@ class PgSor:
                 r = k.execute("SELECT id, gazda FROM faber_sor WHERE forras_kulcs = %s", [forras_kulcs]).fetchone()
                 if r:
                     return {"id": r["id"], "uj": False, "kihagyva": None, "gazda": r["gazda"]}
-            ok = self._kapu(k, forras, alairas, most)
+            ok = _alkotmany_kapu(forras, kivansag) or self._kapu(k, forras, alairas, most)
             if ok:
                 return {"id": None, "uj": False, "kihagyva": ok, "gazda": s["gazda"]}
             r = k.execute("INSERT INTO faber_sor (letrehozva, frissitve, forras, repo, kivansag, allapot, gazda, "
@@ -549,9 +579,10 @@ class PgSor:
                 if n >= arnyek_max():
                     return {"kerelem": None, "ok": f"az árnyékfutások száma elérte a {arnyek_max()}-t"}
                 s = k.execute(
-                    "SELECT * FROM faber_sor s WHERE gazda = 'gep' AND repo = ANY(%s) AND allapot <> 'cli_clausnak' "
+                    "SELECT * FROM faber_sor s WHERE gazda = 'gep' AND repo = ANY(%s) AND allapot <> ALL(%s) "
                     "AND letrehozva > %s AND NOT EXISTS (SELECT 1 FROM faber_futas f WHERE f.kerelem_id = s.id AND "
-                    "f.arnyek) ORDER BY id LIMIT 1", [list(muhelyek), most - timedelta(days=3)]).fetchone()
+                    "f.arnyek) ORDER BY id LIMIT 1",
+                    [list(muhelyek), list(ARNYEK_KIZART), most - timedelta(days=3)]).fetchone()
             else:
                 s = k.execute("SELECT * FROM faber_sor WHERE allapot = 'uj' AND gazda = %s AND repo = ANY(%s) "
                               "ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED", [munkas, list(muhelyek)]).fetchone()

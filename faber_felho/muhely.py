@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 import bizalom
+import faber_alkotmany
 import faber_or
 
 from . import futtato, homokozo, muhelyek
@@ -269,7 +270,8 @@ class Muhely:
         return self.b.munka
 
     def _kiad(self, k, fid, arnyek, profil, folt: Folt, jelentes: str, alap_mezok: dict) -> dict:
-        it = faber_or.itelet(folt.fajlok, profil, hopsz_e=k.get("forras") in GEPI_FORRASOK)
+        it = faber_or.itelet(folt.fajlok, profil, hopsz_e=k.get("forras") in GEPI_FORRASOK,
+                             gepi=faber_alkotmany.gepi_forras(k.get("forras")))
         jelek = it["figyelmeztetes"] + [f"védett fájl: {f}" for f in it["vedett"]] + it["titok"]
         if it["vedett"] or it["titok"]:
             mi = ", ".join(it["vedett"]) or "; ".join(it["titok"])

@@ -15,6 +15,9 @@ Az alkotmány (`~/faber/alkotmany.md`) öt pontja, és ahol a gép ellenőrzi a 
      pontos változaton.
   5. „Meglévő tesztet nem gyengít.” — `teszt_gyengites`: a gépi Faber `teszt_gyengites`-ének párja, de a PR fájl-
      listáján és foltjain (a GitHub `pulls/{n}/files` alakja: filename, status, patch), nem helyi git-parancson.
+  + Az ALKOTMÁNY, KÓDBAN (12-02, #3383): `itelet(…, gepi=True)` — gépi forrás változata, amely a `faber_alkotmany`
+     védett útjára vagy a jóváhagyási út egy nevére mutat, védett találatként bukik (nincs ág, nincs kártya); a
+     Kommandant kérésénél figyelmeztetés a kártyán.
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ import json
 import os
 import re
 
+import faber_alkotmany
 import hopsz
 
 #: minden műhelyben védett (alkotmány 2.): titok, kulcs, hitelesítő, a Claude-beállítás, a CI és a Faber saját kódja
@@ -179,18 +183,32 @@ def titok_a_fajlokban(fajlok: dict[str, str], env: dict | None = None) -> list[s
     return [f"{nev}: {x}" for nev, tartalom in fajlok.items() for x in titok_a_payloadban({"t": tartalom}, env)]
 
 
-def itelet(fajlok: list[dict], profil: dict, *, hopsz_e: bool = False) -> dict:
+def alkotmany_talalat(fajlok: list[dict]) -> list[str]:
+    """A PR alkotmányos találatai: védett út (`faber_alkotmany.VEDETT_UTAK`) vagy a jóváhagyási út egy neve a változott
+    sorokban (a GitHub-foltból)."""
+    valtozott = {f.get("filename") or "": _sorok(f.get("patch") or "", "+") + _sorok(f.get("patch") or "", "-")
+                 for f in fajlok}
+    return faber_alkotmany.talalat(pr_fajlnevek(fajlok)) + faber_alkotmany.azonosito_talalat(valtozott)
+
+
+def itelet(fajlok: list[dict], profil: dict, *, hopsz_e: bool = False, gepi: bool = False) -> dict:
     """A PR-diff összesített ítélete a kártyához és a merge-hez: `jovahagyhato` csak akkor igaz, ha nincs védett fájl
-    és nincs bevitt titok. A teszt-gyengítés és a hiányzó teszt figyelmeztetés (a kártyán), nem tiltás."""
+    és nincs bevitt titok. A teszt-gyengítés és a hiányzó teszt figyelmeztetés (a kártyán), nem tiltás.
+    `gepi`: a kérelem gépi forrásból jött — az alkotmányos találat ekkor VÉDETT (tiltás), különben figyelmeztetés."""
     nevek = pr_fajlnevek(fajlok)
     vedett = vedett_talalat(nevek, profil)
+    alk = alkotmany_talalat(fajlok)
+    if gepi:
+        vedett = sorted(set(vedett) | {f"alkotmány: {x}" for x in alk})
     titok = titok_a_diffben(fajlok)
     gyengit = teszt_gyengites(fajlok)
     figyel = list(gyengit)
+    if alk and not gepi:
+        figyel.append("alkotmányt érint (" + ", ".join(alk[:6]) + ") — csak a Kommandant kifejezett parancsára")
     if hopsz_e and not van_teszt(fajlok):
         figyel.append("a gép szerint nincs új vagy módosított teszt a hibára (a HOPSZ-kérés: „teszt a hibára”)")
     return {"fajlok": nevek, "vedett": vedett, "titok": titok, "gyengites": gyengit, "figyelmeztetes": figyel,
-            "jovahagyhato": not vedett and not titok and bool(nevek)}
+            "alkotmany": alk, "jovahagyhato": not vedett and not titok and bool(nevek)}
 
 
 def ci_itelet(check_runs: list[dict], nev: str) -> tuple[bool | None, str]:
