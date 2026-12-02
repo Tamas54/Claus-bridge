@@ -305,7 +305,9 @@ KATEGORIAK: dict[str, dict] = {
         # 11-29: a bizalmi szabály (bizalom.py — mikor kérdezzen a Bridge, mit tehet magától) is itt: önállóság-ügy,
         # mint az ügynököké; külön kategória a stabil előtagot, a levelezésben pedig minden levél-kört drágítana
         "leiras": "feladat, ügynök, Pyramid-vita, bizalmi szabály",
-        "eszkozok": ("ugynok", "vita", "bizalmi_szabaly", "feladat"),
+        # 12-02 (H2, teendolista.py): + a hosszú munka teendőlistája — csak a modell kérésére (az előtöltés kihagyja)
+        "eszkozok": ("ugynok", "vita", "bizalmi_szabaly", "feladat", "teendo"),
+        "elotoltes_nelkul": ("teendolista",),
         "minta": r"ugynok|figyelo\b|figyeld|szolj,?\s+ha|"
                  # 11-30 (08/B): a feladat-főkönyv — kifejezett jel (#F12), a több lépéses munka kimondott formái
                  r"#\s?f-?\d|feladat(ot|ok|okat|om|aim)?\s+(allitsd|all\b|hol\s+tart|allapota)|"
@@ -574,6 +576,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # a kód tölti elő (`erintettseg.szandek`). Csak Claude-körben van az eszköz a készletben.
     "erintettseg": {"leiras": "mi érinti a Kommandantot (Érintettség)", "eszkozok": ("erintettseg",),
                     "utmutato": U_ERINTETTSEG},
+    # 12-02 (H2, Hermes 2. hullám, teendolista.py): a több lépéses munka verziózott teendőlistája (`teendo`) — a
+    # `feladat_ugynokok` betöltésekor a modell kérésére jön; a leírása maga az útmutató (külön szöveg nem kell)
+    "teendolista": {"leiras": "teendőlista a hosszú munkához", "eszkozok": ("teendo",), "utmutato": ""},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

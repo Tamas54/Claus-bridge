@@ -115,6 +115,7 @@ import elokeszites
 import feladat_fokonyv
 import bejovo
 import ai_task_or
+import alugynok                      # H2 (12-02): alügynök-fegyelem + auto-resume (Hermes 2. hullám)
 # FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszélése → átirat → teendő-javaslat → tudásbázis
 import ful
 # PULT (2026-11-30, Opus-prompt 12/8): a saját termékek telemetriája + a Faber-érzékelő (alapból árnyék: csak napló)
@@ -9524,6 +9525,9 @@ def _ai_task_szintezis(task_id: int) -> str:
 def _ai_task_kor(fut, cel: str, task_id: int, title: str, description: str):
     """Az ai_task háttérszálának célfüggvénye kör-gyűjtővel (01): a szál nem örökli a hívó kontextusát, ezért a kör a
     szálban nyílik; az ügynökök és a szintézis hívásai ide könyvelnek, a válasz a kész szintézis."""
+    # H2 (alugynok.py): a szál a gyerek mélységén fut, nyilvántartva; kivételnél az ai_tasks sora azonnal bukott
+    fut = alugynok.szalban(fut, "ai_task", task_id, cel=title, hibanal=alugynok.ai_task_bukott(get_db, task_id))
+
     def _szal():
         try:
             with nyom.kor(cel, f"{title}\n{description}", beszelgetes=f"ai_task:{task_id}") as gy:
@@ -10127,6 +10131,9 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
             idősorok a `context` ELÉ kerülnek, mind a 3 agent megkapja.
             news_context-tel kombinálható.
     """
+    # ALÜGYNÖK-FEGYELEM (12-02, Hermes 2. hullám, alugynok.py): mélység, legfeljebb 10 gyerek, szünet; az args a folytatáshoz
+    if (_tilt := alugynok.ai_task_elott(locals())):
+        return _tilt
     # Pull in uploaded file content if file_id provided
     if file_id:
         conn = get_db()
@@ -14846,6 +14853,8 @@ async def _cron_loop():
             feladat_fokonyv.cron_lepes(now_local)
             # AI-TASK ŐR (2026-12-01, ai_task_or.py): az induláskor lezárt (újraindulás) és a futás közben elakadt
             # Pyramid-feladatokról EGY értesítés — a csend helyett kimondott bukás; a Coordinator ügye így lezárulhat
+            # H2 AUTO-RESUME (alugynok.py, ALUGYNOK_FOLYTATAS=be): a nyitott ügy újraindulás szakította ai_task-ja magától fut tovább
+            await alugynok.cron_lepes(ai_task=ai_task, get_db=get_db, indulaskor=_AI_TASK_INDULASKOR)
             if _AI_TASK_INDULASKOR:
                 _uzenet = ai_task_or.ertesites(_AI_TASK_INDULASKOR)
                 _AI_TASK_INDULASKOR.clear()

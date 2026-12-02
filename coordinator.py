@@ -63,9 +63,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+import alugynok
 import cimzett
 import feladat_fokonyv as ff
 import llm_kapu
+import megallasi_kapu
 
 logger = logging.getLogger("coordinator")
 
@@ -740,7 +742,8 @@ def _frissit_ai_task(p: dict, get_db) -> None:
     conn = get_db()
     try:
         t = conn.execute("SELECT status FROM ai_tasks WHERE id = ?", (tid,)).fetchone()
-        if t is None or t["status"] not in ("completed", "failed"):
+        # H2 (alugynok.py): az újraindulás szakította, automatikusan folytatódó feladat még nem bukott
+        if t is None or t["status"] not in ("completed", "failed") or alugynok.varakozik(f"ai_task:{tid}"):
             return
         sorok = conn.execute("SELECT agent, content FROM ai_task_results WHERE task_id = ? ORDER BY id", (tid,)).fetchall()
     finally:
@@ -1001,7 +1004,12 @@ async def _dont(f, d: Osszevetes, ertekelt: set | None = None) -> None:
             f"Nem sikerült végigvinnem: {_rovid(utvonal_nelkul(d.indok) or f.cim, 300)}. Mit tegyek?"))
     if kov == "lezar":
         if d.teljesult:
-            await _zar(f, d.jelentes)
+            # MEGÁLLÁSI KAPU (12-02, Hermes 2. hullám, megallasi_kapu.py): igazolás nélkül a „kész” visszamegy
+            vissza, cimke = await asyncio.to_thread(megallasi_kapu.ugy_zaras, f, max_proba=PROBA_MAX)
+            if vissza:
+                await _vegrehajt(f, vissza)
+                return
+            await _zar(f, f"{d.jelentes} {cimke}".strip())
         else:
             await asyncio.to_thread(_modosit, fid, lambda x: _lezar(x, "leallitva", "lezárva: elvetetted", most))
         return
@@ -1191,6 +1199,7 @@ async def _vegrehajt_alap(f, utasitas: str) -> tuple[str, str | None]:
             logger.exception("coordinator: a végrehajtó kör (%s) kivétellel állt meg", ff.jel(f.id))
             hk.hibak.append(f"{type(e).__name__}: {str(e)[:300]}")
         gy.valasz = valasz or ""
+        await asyncio.to_thread(megallasi_kapu.nyombol, f"ugy:{f.id}", gy.nyom)    # H2: az eszközei bizonyítékok
     valasz = (valasz or "").strip()
     return valasz, (None if valasz else ("; ".join(dict.fromkeys(_rovid(x, 300) for x in hk.hibak if x)) or "üres"))
 
@@ -1237,6 +1246,41 @@ def elnyel_faber(kerelem, szoveg: str = "", *, gombos: bool = False) -> bool:
         return _ugy_resztvevoi("faber", lambda r: str(r.get("kerelem")) == str(int(kerelem)))
     except Exception:  # noqa: BLE001
         return False
+
+
+def resztvevo_var(fajta: str, ref: dict) -> bool:
+    """H2 (alugynok.py, auto-resume): van-e NYITOTT ügy, amelynek ez (fajta + hivatkozás) a még le nem zárt
+    résztvevője — a szülő, aki a megállt alügynököt még „akarja”."""
+    return any(p.get("fajta") == fajta and all((p.get("ref") or {}).get(k) == v for k, v in ref.items())
+               and not p.get("ertekelve") for f in _nyitott_ugyek() for p in f.resztvevok)
+
+
+def resztvevo_atkot(fajta: str, regi: dict, uj: dict | None, mi: str) -> int:
+    """H2 (alugynok.py, auto-resume): a megállt résztvevő az automatikusan folytatott utódjára köt (`uj`: az új
+    hivatkozás, dolgozik), vagy — ha a folytatás feladta (`uj` None) — EGYSZER bukott, az okkal. → hány ügy."""
+    most, n = _most(), 0
+    for f in _nyitott_ugyek():
+        if not any(p.get("fajta") == fajta and all((p.get("ref") or {}).get(k) == v for k, v in regi.items())
+                   for p in f.resztvevok):
+            continue
+
+        def fv(x):
+            for p in x.resztvevok:
+                if p.get("fajta") == fajta and all((p.get("ref") or {}).get(k) == v for k, v in regi.items()):
+                    if uj is not None:
+                        p.update({"ref": {**(p.get("ref") or {}), **uj}, "allapot": FUT, "eredmeny": "",
+                                  "eredmeny_rovid": "", "ertekelve": False})
+                    else:
+                        p.update({"allapot": HIBA, "eredmeny": _rovid(mi, EREDMENY_KAR), "vege": most})
+                    p["allapot_nev"] = ALLAPOT_NEV.get(p["allapot"], p["allapot"])
+            x.esemeny(f"{FAJTA_NEV.get(fajta, fajta)}: {_rovid(mi, 160)}", "resztvevo", most=most)
+            x.ebresztes = min(float(x.ebresztes or most + KOVETES_S), most + 5)
+            return x
+        ff.fokonyv().modosit(f.id, fv)
+        n += 1
+    if n:
+        ff._frissult()
+    return n
 
 
 def faber_relay_adat(adat: dict, kor: dict | None) -> dict:

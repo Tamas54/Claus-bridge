@@ -280,6 +280,39 @@ def test_a_fitnesz_eset_mehet_kimegy_elesitve_utan_a_coordinator_valaszol(ugy):
                                                        "coordinator/osszevetes"]
 
 
+def test_h2_megallasi_kapu_a_faber_elesitese_igazolt_a_zarojelentes_kimondja(ugy, monkeypatch):
+    """H2 (megallasi_kapu.py, be-mód): a Faber kódból olvasott „élesítve” (a saját zöld tesztje után) a teljes
+    bizonyíték; a zárás átmegy, és a jelentés egy mondatban kimondja, mi igazolt."""
+    import bizonyiteknaplo
+    monkeypatch.setenv("MEGALLASI_KAPU", "be")
+    bizonyiteknaplo.beallit(bizonyiteknaplo.MemNaplo())
+    try:
+        test_a_fitnesz_eset_mehet_kimegy_elesitve_utan_a_coordinator_valaszol(ugy)      # ugyanaz az eset, be-módban
+        assert "Igazolás: igazolt" in ugy.kuldott[0]
+    finally:
+        bizonyiteknaplo.beallit(None)
+
+
+def test_h2_megallasi_kapu_igazolatlan_zaras_visszamegy_a_vegrehajtonak(ugy, monkeypatch):
+    """H2 (be-mód): csak a saját végrehajtó kör szövege (bizonyíték nélkül) → a „kész” a visszatoló üzenettel újra a
+    végrehajtóhoz megy (a próbák plafonján belül), a Kommandant még nem kap zárójelentést."""
+    import bizonyiteknaplo
+    monkeypatch.setenv("MEGALLASI_KAPU", "be")
+    bizonyiteknaplo.beallit(bizonyiteknaplo.MemNaplo())
+    try:
+        f, _ = FK.fokonyv().uj(FK.Feladat(kulcs="ugy:h2", tipus="ugy", cim="h2", cel="nézd meg a számlát",
+                                          forras={"tipus": "ugy", "csatorna": "telegram", "chat_id": "42"},
+                                          ugy={"probak": 0}))
+        C._resztvevo_hozzaad(f.id, {"fajta": "coordinator", "ref": {"kor": 1}, "allapot": C.KESZ,
+                                    "eredmeny": "Megnéztem."})
+        f = FK.fokonyv().olvas(f.id)
+        _run(C._dont(f, C.Osszevetes(teljesult=True, kovetkezo="lezar", jelentes="Kész: megnéztem.")))
+        assert len(ugy.vegrehajtas) == 1 and "TÉNYLEG megtörtént" in ugy.vegrehajtas[0]
+        assert ugy.kuldott == []
+    finally:
+        bizonyiteknaplo.beallit(None)
+
+
 # ══ 3. VÁRAKOZÁS: „holnap 14:00 után” ═══════════════════════════════════════════════════════════════════════════
 
 def test_ido_kifejezes():

@@ -552,6 +552,9 @@ def letrehoz(tema: str, kontextus: str = "", kezdo: str = "", ki: str = "kommand
     if not tema:
         return _hiba("a vitának téma kell")
     st = _uj_allapot(resztvevok, korok, varj_ram)
+    import alugynok                     # H2 (alugynok.py): a szólók alügynökök — mélység, legfeljebb 10, szünet
+    if (tilt := alugynok.indithat("vita", gyerekek=len(st.get("resztvevok") or []))):
+        return _hiba(tilt)
 
     def _t(conn):
         cur = conn.execute("INSERT INTO discussions (topic, context, status, created_by, created_at) "
