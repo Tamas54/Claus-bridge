@@ -1,4 +1,4 @@
-# Forrás: hermes-agent approval/threat_patterns.py @ 90f5ed2 (MIT) — változatlan.
+# Forrás: hermes-agent approval/threat_patterns.py @ 90f5ed2 (MIT) — változatlan; az EGYETLEN példány (egyesítés 12-02): innen olvas a skills_guard és a memória-tár (h1), a fenyegetes.py, a padlo.py (h4) és a tervrajz.py (h3).
 """Shared threat-pattern library (prompt injection / promptware / exfiltration).
 Each pattern is ``(regex, pattern_id, scope)``; scope is cumulative: ``"all"`` everywhere,
 ``"context"`` adds promptware / C2 / role hijack for context files, memory and tool results

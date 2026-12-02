@@ -93,7 +93,17 @@ def ellenoriz(payload: dict, env: dict | None = None) -> list[str]:
         # a magán-repó olvasó tokenje szándékos, és a git-proxyban marad — a többi mezőt ugyanúgy nézzük
         vizsgalt = {**payload, "resources": [{k: v for k, v in r.items() if k != "authorization_token"}
                                              for r in payload.get("resources") or []]}
-    return faber_or.titok_a_payloadban(vizsgalt, env)
+    # 12-02 PADLÓ (padlo.py): a munkamenet `auto` engedéllyel futtatja a kérelem parancsait — tiltott parancs → nincs
+    # munkamenet. A felhős kép (Dockerfile) a padlo.py-t és az atvett/hermes_agent/approval/-t még nem másolja: addig
+    # kimondott figyelmeztetés, és a titok-őr egyedül áll.
+    try:
+        import padlo
+        padlo_leletek = padlo.faber_kerelem_leletek(payload)
+    except ImportError as e:
+        import logging
+        logging.getLogger("faber_felho").warning("a padló nincs a képben (%s) — csak a titok-őr fut", e)
+        padlo_leletek = []
+    return faber_or.titok_a_payloadban(vizsgalt, env) + padlo_leletek
 
 
 def beallit(client) -> dict:

@@ -1,6 +1,6 @@
 __pycache__/
 os
-CLAUDE.md
+# CLAUDE.md 2026-12-02 óta a gitben (a házi szabály + az AGENTS.md-mutató); a claude-mem 11-19 óta KI, gépi blokk nem kerül bele
 .env
 *.db
 devlog*.md

@@ -545,6 +545,11 @@ def adatblokk(forras: str, szoveg, *, cimke: str = KULSO_CIMKE, elotag: str = ""
     c = cimke if _CIMKE_JO.match(cimke or "") else KULSO_CIMKE
     f = re.sub(r"[^\w .:/#@-]", "", str(forras or "?"))[:80] or "?"
     fej = f"{elotag.strip()} {ADAT_MONDAT}" if elotag and elotag.strip() else ADAT_MONDAT
+    try:    # 12-02 FENYEGETÉS-JELÖLÉS (fenyegetes.py, Hermes threat_patterns): a gyanús tartalom egy mondata a fejléc elején
+        import fenyegetes
+        fej = fenyegetes.fejlec(szoveg, f) + fej
+    except Exception:  # noqa: BLE001 — a horog sosem dob (a felhős Faber képében nincs fenyegetes.py)
+        pass
     return f"<{c} forras=\"{f}\">\n{fej}\n{semlegesit(szoveg, c)}\n</{c}>"
 
 

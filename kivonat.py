@@ -515,8 +515,17 @@ class EredmenyTar:
                 f" Más szemponthoz: ugyanez az eszköz `kerdes`-sel (új kivonat a tárolt szövegből).]")
 
     async def feldolgoz(self, nev: str, args: dict | None, eredmeny: str, *, feladat: str = "") -> str:
-        """A kontextusba menő alak (`_feldolgoz`), a hurok-őr figyelmeztetésével, ha az azonos hívás már ismétlődik."""
-        return await self._feldolgoz(nev, args, eredmeny, feladat=feladat) + self.hurok_figyelmeztetes(nev, args)
+        """A kontextusba menő alak (`_feldolgoz`), a hurok-őr figyelmeztetésével, ha az azonos hívás már ismétlődik.
+        12-02 (fenyegetes.py): ha kivonat lett, a TELJES szöveg is a fenyegetés-szűrőn megy át — a kivonat elhagyhatja
+        az injekciót, a jelölés nem."""
+        ki = await self._feldolgoz(nev, args, eredmeny, feladat=feladat)
+        if isinstance(eredmeny, str) and len(eredmeny) > self.kuszob and ki != eredmeny:
+            try:
+                import fenyegetes
+                ki = fenyegetes.kivonat_fej(eredmeny) + ki
+            except Exception:  # noqa: BLE001 — a horog sosem dob
+                pass
+        return ki + self.hurok_figyelmeztetes(nev, args)
 
     async def _feldolgoz(self, nev: str, args: dict | None, eredmeny: str, *, feladat: str = "") -> str:
         """A kontextusba menő alak: a kuszob alatt változatlan; fölötte kimondott kivonat (plafonnal) + lapozható
