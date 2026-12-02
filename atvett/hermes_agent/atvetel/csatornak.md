@@ -172,6 +172,7 @@ a név, és két kapcsoló (`CSATORNA_<NÉV>_ENGEDETT` a Kommandant azonosítój
 | Matrix, Google Chat, Mattermost, LINE, IRC, BlueBubbles | OpenJarvis (csak küldés) | Csak értesítésre alkalmasak. A Hermes-változat a következő körben jön. | — | Válaszolni rajtuk nem lehet. |
 | Teams | OpenJarvis — **hibás** | Ne kapcsoljuk be: a küldés mindig 401-et kap. | — | — |
 | Telegram | a meglévő út | Változatlan. | — | — |
+| **Signal — a SAJÁT fiókod** (8. pont) | signal-cli összekapcsolt eszközként a LAPTOPON (`~/faber/signal_gep.py`) | A telefonnal egy QR-kód beolvasása (a gépen: `signal_gep.py osszekapcsol`), a gépen a `signal-gep` szolgáltatás. Env: `CSATORNAK=signal-gep`, `CSATORNA_SIGNALGEP_ENGEDETT=<a saját számod>`, `CSATORNA_SIGNALGEP_KULDES=1`. Új szám, új Railway-szolgáltatás, webhook nem kell; a bizalmi kapu élesítése sem (8. pont). | 10 perc | Csak a „Megjegyzés magamnak” megy fel; ha a laptop ki van kapcsolva, a csatorna hallgat. |
 
 **Javaslat a sorrendre:** az **ntfy** elsőnek (10 perc, nem kell webhook és új függőség, és megoldja a kabin-jelzést).
 Utána a **Signal**, ha a Kommandant kéri a legbiztonságosabb kétirányú csatornát. Az **e-mail** akkor, ha a Bridge-nek
@@ -222,4 +223,59 @@ nyitva. Ha nem, akkor amikor azzá válik.
 
 `python gazda_jelzes.py proba`, 12-02: egy egyszer használatos, véletlen témára, „próba” tartalommal, a teljes úton
 (Kozpont → Hermes ntfy-illesztő), árnyékban lévő bizalmi kapuval. Az ntfy.sh válasza: **HTTP 200**.
+
+---
+
+## 8. A saját Signal a gépen (12-02)
+
+A Kommandant, 12-02: „nekem van signalom. de hogyan tudom a saját signalomat erre kötni?” A választott út („mehet”):
+a signal-cli ÖSSZEKAPCSOLT ESZKÖZKÉNT (mint a Signal Desktop) a LAPTOPON fut, a futár mellett, nem a Railway-en. A
+Signal-fiók kulcsai és a többi beszélgetés így soha nem hagyják el a gépet.
+
+### Felülírás: miben tér el a Hermes Signal-illesztőjétől (a SIABOT-elv nyert)
+| Hermes (`plugins/platforms/signal/adapter.py`) | Nálunk | Melyik elv |
+|---|---|---|
+| A signal-cli démon a szerver mellett fut, a bot SAJÁT számával; minden engedett feladó beszélhet vele. | A Kommandant SAJÁT fiókja, összekapcsolt eszközként a laptopon. A gép a legelső lépésben eldob mindent, ami nem a „Megjegyzés magamnak”; csak az megy fel. | Személyes adat csak a gépen; a kapu felül |
+| A Note to Self egy a sok beszélgetés közül (`_unwrap_sync_message`), a csoport is bejöhet. | CSAK a Note to Self: a saját eszközről, magának, nem csoportba küldött, sima szöveges, friss (24 óra) üzenet. Melléklet le sem töltődik. | Személyes adat |
+| A válasz bárkinek mehet, akitől kérdés jött. | A válasz CSAK a Note to Self-be megy: a gép kódja a címzettet rögzíti (`noteToSelf`), a Bridge nem tudja máshová irányítani. | A mi kapunk felül |
+| Visszhang-szűrő: az elküldött időbélyegek (LRU + TTL). | ÁTVÉVE (`Visszhang`), és mellé egy láthatatlan jel a válasz elején (U+2063): a saját válasz akkor sem megy fel, ha a gép újraindult. | — |
+
+Átvett minta (nem a fájl): a `_unwrap_sync_message` (a Note to Self felismerése a `syncMessage.sentMessage`-ből) és a
+`_track_sent_timestamp`/`_consume_sent_timestamp` (visszhang-szűrő). A gépi fájl első sora a forrást megnevezi.
+
+### Az út
+- **A gép** (`~/faber/signal_gep.py`, systemd: `signal-gep.service`): a signal-cli `jsonRpc` módban, KÜLÖN
+  FOLYAMATKÉNT (stdin/stdout, soronként egy JSON). Kapcsolói: `--ignore-attachments --ignore-stories --ignore-avatars
+  --ignore-stickers`, `--disable-send-log` (az elküldött szöveget a signal-cli nem tárolja újraküldésre), `--scrub-log`
+  (a saját naplójából a szám kitakarva). Olvasási nyugta nincs (`--send-read-receipts` nincs).
+- **Fel:** `POST /api/signal-gep/be` a gép munkáskulcsával (sha256("munkas:" + bot-token)) — CSAK azzal: a kabin
+  sütije, a DELPHOI-kulcs, a `BRIDGE_MUNKAS_KULCSOK` ezen az úton nem nyit. A `csatornak.Kozpont`-ba megy
+  (engedélylista: `CSATORNA_SIGNALGEP_ENGEDETT`; ismétlés-szűrő; közös előzmény a kabinnal és a Telegrammal).
+  A kör MINDIG személyes (`csatornak.MINDIG_SZEMELYES`): csak Claude kapja.
+- **Le:** a válasz a `signal_gep_kimeno` sorba (Postgres, a `pgtar.sema` hozza létre), a gép `GET /api/signal-gep/ki`
+  hosszú lekérdezéssel veszi fel, elküldi, `POST /api/signal-gep/nyugta`. Bérlet 120 mp, legfeljebb 5 próba, 24 óra után
+  elavul; a kézbesített sor szövege törlődik. Az OpenUI szöveges tartaléka itt is fut (`Kozpont._kuld`).
+
+### A bizalmi kapu MÁSODIK kivétele: a GAZDA-VÁLASZ (`gazda_jelzes.valasz_szabad`)
+A gazda-jelzés (7. pont) tartalom nélküli. Itt a szöveg TARTALOM (a kör válasza), mert a Signal végponttól végpontig
+titkosít, és a címzett maga a Kommandant. A Kommandant ezt is jóváhagyta (12-02). Élesített kapu nélkül CSAK akkor megy,
+ha MIND a négy igaz: (1) a csatorna a `signal-gep`; (2) `CSATORNA_SIGNALGEP_KULDES=1`; (3) a címzett az engedélylistán
+van (a gazda); (4) a szöveg a kör válasza a gazda üzenetére (a `Kozpont.kuld_naplozva` és a napló újraküldése; a
+közvetlen `kuld` — értesítés, jelentés, a modell saját küldése — NEM). Minden más a kapura vár; a közös értesítő
+(`ERTESITES_CSATORNA=signal-gep`) élesítetlen kapuval Telegramra esik vissza. Tesztek: `tests/test_csatorna_signal_gep.py`
+(a Bridge, mindkét irány) és `~/faber/teszt/teszt_signal_gep.py` (a gépi szűrő).
+
+### Licenc
+A signal-cli GPL-3.0 (github.com/AsamK/signal-cli). Külön folyamatként futtatjuk, a parancssorán és a JSON-RPC-jén át;
+nem importáljuk, nem linkeljük, nem módosítjuk, és a repóba nem kerül. A telepített kiadás: 0.14.10, a natív Linux-build
+(`~/.local/opt/signal-cli-0.14.10/`, a `~/.local/bin/signal-cli` erre mutat), az aláírása ellenőrizve (AsamK,
+FA10 826A 7490 7F9E C6BB B7FC 2BA2 CD21 B5B0 9570). Java nem kell. A QR-képhez a `segno` (BSD-3, tiszta Python) a
+`~/memoria-rag/.venv`-ben.
+
+### Mi marad a gépen
+- A signal-cli kulcstára és a fiók adatai: `~/.local/share/signal-cli` (könyvtár 700, fájl 600; a `signal_gep.py` minden
+  indításkor rendbe teszi, a szolgáltatás `UMask=0077`-tel fut). A signal-cli ezt a saját formátumában tartja; ez a
+  signal-cli belügye, a mi adatunk Postgresben van.
+- A helyi beállítás (a szám, az összekapcsolás ideje): `~/.config/signal-gep/beallitas.json` (600, nincs gitben).
+- A gép naplója (journal): csak óránkénti számsor (hány üzenet esett ki és miért); szöveg, szám, név nem.
 
