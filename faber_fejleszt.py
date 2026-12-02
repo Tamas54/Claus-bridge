@@ -183,7 +183,7 @@ def merce_alap(forras: str, hiany: str, epit: str) -> str:
                  "használja",
         "tanulsag": "a tanulókör ugyanezt a tanulságot 30 napig nem hozza újra, és az érintett osztály sikeraránya nem "
                     "romlik",
-        "hasznalat": "az érintett lépés költsége vagy ideje a következő heti insights-jelentésben csökken",
+        "hasznalat": "az érintett lépés költsége vagy ideje a következő heti használati jelentésben (hasznalat.py) csökken",
         "otlet": "az új képességet 30 napon belül legalább egy kör használja (különben a kurátor archiválja)",
     }.get(f, "a Kommandant legközelebb ugyanezt kéri, és a Bridge az új képességgel megoldja (HOPSZ nem jelez rá); "
              "30 nap használat nélkül a kurátor archiválja")

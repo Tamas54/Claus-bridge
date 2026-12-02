@@ -344,15 +344,15 @@ def atad(nev: str, hatokor: str = SK.KOMMANDANT, konyvtar: SK.Konyvtar | None = 
         if t.fajl(hatokor, nev, "SKILL.md") is None:
             if nev in kv.utmutatok():
                 return False, f"'{nev}' útmutató (a repó része) — a kurátor nem kezeli"
-            return False, f"skill '{nev}' not found"
+            return False, f"nincs ilyen skill: '{nev}'"
         rec = SK._backfilled(t.allapot(hatokor, nev))
         if rec.get("created_by") == "installed":
             return False, f"'{nev}' telepített skill; a forrása gondozza"
         if SK._is_curator_managed_record(rec):
-            return True, f"'{nev}' is already curator-managed"
+            return True, f"'{nev}' már a kurátor kezelésében van"
         rec["created_by"] = "agent"
         t.allapot_ir(hatokor, nev, rec)
-    return True, f"adopted '{nev}' into curator management"
+    return True, f"'{nev}' átadva a kurátornak (ezentúl az életciklusát ő viszi; visszahozható)"
 
 
 def kezi_archival(napok: int | None = None, *, proba: bool = False, most: datetime | None = None,
