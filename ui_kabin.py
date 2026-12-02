@@ -147,6 +147,7 @@ FAJLOK = {
     "app.css": "text/css; charset=utf-8",
     "diktalas.js": "text/javascript; charset=utf-8",
     "utazas.js": "text/javascript; charset=utf-8",        # 12-01: az Utazás nézet
+    "memoria.js": "text/javascript; charset=utf-8",       # 12-02: a Memória nézet (Hermes h1, memoria_kabin.py)
     "belepes.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",

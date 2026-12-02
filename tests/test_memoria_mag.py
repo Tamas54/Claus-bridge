@@ -325,6 +325,9 @@ def test_kabin_utjai_belepve(tar, db):
                                                                "szoveg": "x" * 2000}))
     assert r.status_code == 400 and "túl hosszú" in r.json()["hiba"]
     assert _run(_keres(app, "GET", "/api/ui/memoria", suti=False)).status_code == 401
+    # a nézet modulja a statikus fehérlistán (különben az app.js importja a héjat kapná, és a kabin nem indulna)
+    js = _run(_keres(app, "GET", "/app/memoria.js", suti=False))
+    assert js.status_code == 200 and "javascript" in js.headers["content-type"] and "memoriaRajzol" in js.text
 
 
 @pytest.fixture
