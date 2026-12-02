@@ -13446,6 +13446,14 @@ try:
 except Exception as _posta_e:  # noqa: BLE001 — a jelző sosem akadályozhatja a bootot
     logger.error("Postajelző middleware NOT registered: %s", _posta_e)
 
+# FENYEGETÉS-JELÖLÉS (12-02, Hermes 4. hullám, fenyegetes.py): a webes Claude levél- és web-eszközeinek válaszában a
+# prompt-injekció `_gyanus` mezővel megjelölve (eldobás nélkül)
+try:
+    import fenyegetes
+    mcp.add_middleware(fenyegetes.build_middleware())
+except Exception as _fenyegetes_e:  # noqa: BLE001 — a jelző sosem akadályozhatja a bootot
+    logger.error("Fenyegetés-jelölő middleware NOT registered: %s", _fenyegetes_e)
+
 _init_google_services_with_timeout()
 _start_capture_background()
 _start_telegram_polling()
