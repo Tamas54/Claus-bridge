@@ -262,3 +262,51 @@ def test_cel_csalad():
     assert vk.cel_csalad("agent_with_tools/zai-org/GLM-5.3/round2") == "agent_with_tools/zai-org"
     assert vk.cel_csalad("agora/komment/kimi3") == "agora/komment"
     assert vk.cel_csalad("") == "?"
+
+
+# ══ 4. ESZKÖZ NÉLKÜLI HÍVÁS: NINCS ESZKÖZ-DIREKTÍVA ════════════════════════════════════════════════════════════
+
+@pytest.fixture
+def ai_kapu(monkeypatch):
+    """Hamis `sf_chat` az `ai_query` alá: feljegyzi a payloadot, szöveges választ ad."""
+    import server
+    hivasok = []
+
+    async def sf_chat(payload, *, purpose="", **kw):
+        hivasok.append(json.loads(json.dumps(payload, default=str)))
+        return {"choices": [{"message": {"role": "assistant", "content": "Na rynkach spokojnie."},
+                             "finish_reason": "stop"}], "model": payload.get("model"),
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5}}, None, []
+    monkeypatch.setattr(server, "sf_chat", sf_chat)
+    monkeypatch.setattr(server, "SILICONFLOW_API_KEY", "k")
+    monkeypatch.setattr(server, "PYRAMID_ENABLED", False, raising=False)
+    monkeypatch.delenv("NOTOOLS_KARCSU", raising=False)
+    return server, hivasok
+
+
+def _rendszer(server, hivasok, **kw) -> str:
+    import asyncio
+    hivasok.clear()
+    asyncio.run(server.ai_query(model="dsflash", prompt="TASK: Write a short market report in Polish.", **kw))
+    return hivasok[0]["messages"][0]["content"]
+
+
+def test_eszkoz_nelkuli_ai_query_nem_kap_eszkoz_direktivat(ai_kapu, monkeypatch):
+    """A piaci pulzus, a makró-szemle és a gazdasági brief eszköz nélkül fut: a ~7,5 ezer karakteres magyar
+    eszköz-direktíva ott ellentmondás (mérve: a lengyel pulzus tőle lett magyar). Az eszközös hívás megkapja."""
+    server, hivasok = ai_kapu
+    eszkozos = _rendszer(server, hivasok)
+    eszkoz_nelkul = _rendszer(server, hivasok, no_tools=True, no_thinking=True)
+    assert server.SUBAGENT_TOOLS_DIRECTIVE in eszkozos
+    assert server.SUBAGENT_TOOLS_DIRECTIVE not in eszkoz_nelkul
+    assert "tools" not in hivasok[0]
+    # a többi réteg (globális szabályok, dátum) marad
+    assert eszkoz_nelkul == eszkozos.replace(server.SUBAGENT_TOOLS_DIRECTIVE, "")
+    # kapcsoló: a régi viselkedés
+    monkeypatch.setenv("NOTOOLS_KARCSU", "0")
+    assert server.SUBAGENT_TOOLS_DIRECTIVE in _rendszer(server, hivasok, no_tools=True)
+
+
+def test_eszkoz_direktiva_kell():
+    assert vk.eszkoz_direktiva_kell(False) is True
+    assert vk.eszkoz_direktiva_kell(True) is False

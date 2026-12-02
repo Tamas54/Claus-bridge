@@ -3712,7 +3712,9 @@ async def ai_query(model: str, prompt: str, system_prompt: str = "", temperature
 
         # Tell the agent which tools it has (the whole SF set: web, Echolot, browser, StatData, own MCPs)
         # — by Kommandant's policy: every agent has free access, no cost concern.
-        system_prompt += SUBAGENT_TOOLS_DIRECTIVE
+        # 12-02: eszköz nélküli hívásba nem (venice_koltseg.eszkoz_direktiva_kell — mérve: a pulzus nyelve)
+        if venice_koltseg.eszkoz_direktiva_kell(no_tools):
+            system_prompt += SUBAGENT_TOOLS_DIRECTIVE
 
         # Strong temporal directive — prevents Kimi/V4 from overriding runtime date.
         system_prompt += _temporal_directive(model)

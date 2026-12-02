@@ -37,6 +37,10 @@ HOGYAN (a Claude-ág mintája; a minőség nem változik: ugyanaz a modell, ugya
     jelennek meg (az OpenAI-alakú API-n nincs `defer_loading`). KÉPESSÉG NEM VÉSZ EL: minden halasztott eszköz egy
     betöltő-hívásnyira van, ahogy a Claude-ágon. A betöltött eszköz a lista VÉGÉRE kerül, a betöltés sorrendjében (a
     már elküldött előtag így nem mozdul). (`llm_kapu.sf_tisztit` hívja.)
+  * `eszkoz_direktiva_kell(no_tools)` — az `ai_query` eszköz NÉLKÜLI hívása (piaci pulzus, makró-szemle, gazdasági
+    brief) nem kapja a ~7,5 ezer karakteres eszköz-direktívát: ott nincs eszköz, a direktíva csak ellentmondás. MÉRVE:
+    vele a lengyel pulzus magyarul készült (élesben is, és a kód 12 nyelvből 7–8-at eldobott); nélküle 8/8 célnyelven,
+    8/8 átment az ellenőrzőn, a bemenet −32%. (`server.ai_query` hívja.)
   * `konyvel(data, modell, purpose)` — MÉRÉS. Minden Venice-válasz egy naplósort kap a hívó céljával, a
     cache-ből olvasott tokennel és a Venice által mondott árral (az Anthropic-ág `llm_kapu[…]` sorának párja), a kör
     nyoma a `venice_cache_olvas` jelet, és a napi összesítő célcsaládonként gyűlik (`osszesito()` → `/api/status`).
@@ -46,7 +50,9 @@ KAPCSOLÓK (Railway-változó; alapból BE, mert csak olcsóbb utat választanak
 ---------
   VENICE_CACHE_KULCS=0        a `prompt_cache_key` nem megy ki (a régi kérés, bájtra)
   VENICE_ESZKOZ_HALASZTAS=0   a Venice-ág minden halasztott eszközt megkap (a régi viselkedés)
-SiliconFlow-módban (`LLM_SZOLGALTATO` nem `venice`) egyik sem hat: a régi út érintetlen.
+SiliconFlow-módban (`LLM_SZOLGALTATO` nem `venice`) ez a kettő nem hat: a régi út érintetlen.
+  NOTOOLS_KARCSU=0            az eszköz nélküli `ai_query` is megkapja az eszköz-direktívát (a régi viselkedés);
+                              szolgáltatótól független (az eszköz nélküli hívásnak a direktíva sehol sem kell)
 
 ADATVÉDELEM: semmi új nem megy ki. A kulcs hash; a naplósor tokenszámot és árat ír, tartalmat nem.
 """
@@ -168,6 +174,20 @@ def eszkoz_lab(tools: list, messages: list) -> list:
     except Exception as e:  # noqa: BLE001 — a horog hibája nem állíthatja meg a hívást: akkor a teljes lista megy
         logger.warning("venice_koltseg.eszkoz_lab: %s", e)
         return tools
+
+
+def eszkoz_direktiva_kell(no_tools: bool) -> bool:
+    """Kell-e az `ai_query` rendszerszövegébe az eszköz-direktíva (`server.SUBAGENT_TOOLS_DIRECTIVE`, ~7,5 ezer
+    karakter, magyarul: milyen eszközei vannak, és mikor KÖTELEZŐ hívni őket). Eszköz nélküli hívásba (`no_tools`)
+    NEM: ott a modellnek nincs eszköze, a direktíva csak ellentmondás.
+
+    MÉRVE (12-02, DeepSeek V4.1 Flash a Venice-en, a piaci pulzus promptjával, `_pulse_prompt`, 4 nyelv × 2):
+    ugyanazzal a magyar globális szabállyal és szereppel az eszköz-direktívával a lengyel pulzus 2/2 esetben MAGYARUL
+    készült (élesben is: 12-02 06:11 a pl, el, tr, es, fr kiadás szövege magyar volt); nélküle 8/8 a célnyelven, és
+    8/8 átment a kód saját ellenőrzőjén (`validate_review`); a bemenet 64 912 → 43 880 token. A három eszköz nélküli
+    hívó (piaci pulzus, makró-szemle, gazdasági brief) mind kimondja: „minden adat a promptban van; a tool itt csábítás”.
+    Kapcsoló: `NOTOOLS_KARCSU=0` → a régi viselkedés (a direktíva mindig megy)."""
+    return (not no_tools) or not _kapcsolo("NOTOOLS_KARCSU")
 
 
 # ══ 3. MÉRÉS ═══════════════════════════════════════════════════════════════════════════════════════════════════
