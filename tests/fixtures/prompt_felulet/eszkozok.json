@@ -1647,6 +1647,36 @@
  },
  {
   "defer_loading": true,
+  "description": "A SIABOT (a Claus Bridge) képességlapja a futó kódból: ügynökök és modelljük, eszközök kategóriánként, a webes Claude MCP-eszközei, csatornák élő állapottal, skillek, kapcsolók, a jóváhagyási szabály, a legutóbbi élesítések. „Mit tudsz?”, „mutasd be magad / a SIABOT-ot” → ezt hívd; a régi memória-leírás meghaladott.",
+  "input_schema": {
+   "properties": {
+    "oldal": {
+     "description": "a lap oldala (40 sor oldalanként), alap 1",
+     "type": "integer"
+    },
+    "resz": {
+     "description": "melyik szakasz (alap: osszefoglalo; teljes = minden, lapozva)",
+     "enum": [
+      "osszefoglalo",
+      "ugynokok",
+      "eszkozok",
+      "mcp",
+      "csatornak",
+      "skillek",
+      "kapcsolok",
+      "jovahagyas",
+      "elesitesek",
+      "teljes"
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "kepessegek"
+ },
+ {
+  "defer_loading": true,
   "description": "Lexonomics — magyar és uniós jogszabályok (hatályos szöveg, módosítások), bírósági és hatósági döntések (Kúria, Alkotmánybíróság, NAIH, MNB, GVH, NAV), a honlap statisztikai és gazdasági adatai. Jogi kérdésnél EZT használd, és forrással (jogszabályhely, döntés száma, link) idézz.\nEszközei (a ?-es paraméter nem kötelező):\n\nEgy eszköz teljes leírásához és sémájához hívd így: eszkoz=\"sugo\", parameterek={\"nev\": \"<eszköz>\"}.",
   "input_schema": {
    "properties": {
