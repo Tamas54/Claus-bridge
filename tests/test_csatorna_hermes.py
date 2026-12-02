@@ -55,7 +55,10 @@ def _tiszta(monkeypatch, tmp_path):
     monkeypatch.setenv("CSATORNA_MEDIA_KONYVTAR", str(tmp_path / "media"))
     _kompat.atfedes_torol()
     CB.beallit_kozpont(None, None)
+    tg_elotte = dict(CB._TG)                     # a közös értesítő Telegram-kötése: a teszt után vissza
     yield
+    CB._TG.clear()
+    CB._TG.update(tg_elotte)
     CB.beallit_kozpont(None, None)
     _kompat.atfedes_torol()
 
