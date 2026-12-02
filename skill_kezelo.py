@@ -402,6 +402,7 @@ class IrasKor:
     irhat: bool = False
     titkok: list = field(default_factory=list)
     olvasott: set = field(default_factory=set)        # (név, út) — olvasás írás előtt
+    lat_faber: bool = False                           # 12-02: a Faber-futás tanulóköre a „faber” útmutatókat is látja
 
     @property
     def hatter(self) -> bool:
@@ -428,18 +429,19 @@ class IrasKor:
     @property
     def vegrehajto(self) -> str:
         """A Faber (forrás: `faber…`) a „faber” jelölésű útmutatókat is látja; mindenki más csak a Bridge-éit."""
-        return "faber" if self.forras.startswith("faber") else "bridge"
+        return "faber" if self.forras.startswith("faber") or self.lat_faber else "bridge"
 
 
 _KOR: contextvars.ContextVar[IrasKor | None] = contextvars.ContextVar("skill_iras_kor", default=None)
 
 
 @contextmanager
-def kor(*, forras: str = "feldwebel", hatokor: str = KOMMANDANT, irhat: bool = False, titkok=()):
+def kor(*, forras: str = "feldwebel", hatokor: str = KOMMANDANT, irhat: bool = False, titkok=(),
+        lat_faber: bool = False):
     """Az író környezete (contextvar). A `tanulokor`, a `kommandant`, a `kurator` és a `telepites` forrás `irhat`
     nélkül is írhat; minden más (előtérbeli ügynök) csak `irhat=True` körben."""
     k = IrasKor(forras=str(forras or "feldwebel"), hatokor=str(hatokor or KOMMANDANT), irhat=bool(irhat),
-                titkok=list(titkok or ()))
+                titkok=list(titkok or ()), lat_faber=bool(lat_faber))
     tok = _KOR.set(k)
     try:
         yield k
@@ -447,10 +449,11 @@ def kor(*, forras: str = "feldwebel", hatokor: str = KOMMANDANT, irhat: bool = F
         _KOR.reset(tok)
 
 
-def tanulokor(*, hatokor: str = KOMMANDANT, titkok=()):
+def tanulokor(*, hatokor: str = KOMMANDANT, titkok=(), faber: bool = False):
     """A tanulókör (Hermes background review) környezete: szabadon ír skillt (a Kommandant 12-02-i döntése), az
-    őrökkel (olvasás írás előtt, zár, archiválás `absorbed_into`-val, kötelező szkenner)."""
-    return kor(forras=FORRAS_TANULOKOR, hatokor=hatokor, irhat=True, titkok=titkok)
+    őrökkel (olvasás írás előtt, zár, archiválás `absorbed_into`-val, kötelező szkenner). `faber`: a Faber-futás
+    tanulóköre a „faber” végrehajtójú útmutatókat is látja (tanulokor.py)."""
+    return kor(forras=FORRAS_TANULOKOR, hatokor=hatokor, irhat=True, titkok=titkok, lat_faber=faber)
 
 
 def aktiv() -> IrasKor:

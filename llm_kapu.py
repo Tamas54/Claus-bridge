@@ -267,6 +267,10 @@ SZINT_TABLA = (
     # álláspont, kérdés; a reggeli nyitó és a havi pontozás is. A Kommandant: „A STRATÉGIAI LÁTÁSMÓD” a mi előnyünk.
     ("strategiai", "a stratégiai mód (`…/strategiai/…`): helyzetértékelés, álláspont, vita a Kommandanttal, a reggeli "
                    "nyitó és a havi pontozás — saját napi kerettel (`STRATEGIAI_NAPI_KERET_USD`)", "okos"),
+    # 12-02, TANULÓKÖR (tanulokor.py, Hermes h1): a beszélgetés utáni felülvizsgálat — skill és jegyzet a Kommandant
+    # javításából, kéréséből, ütemre. A Kommandant beszélgetése: csak Claude (`SZEMELYES_CELOK`); közép (a lecke minősége)
+    ("tanulokor", "a tanulókör (`tanulokor/…`): a beszélgetés utáni skill- és memória-felülvizsgálat — csak Claude",
+     "kozep"),
     ("cel_okos", "a `purpose` okos munka: synth, brief, elemzés, dispatch, essay, nowcast", "okos"),
     # 11-22, Kommandant: „8 cent nagyon sok egy válaszra” — a Feldwebel alapból olcsó, és csak a mélyebb kérésnél közép
     ("feldwebel_melyebb", "a Feldwebel, és a Kommandant üzenete elemzést/tervet/összevetést kér vagy hosszú", "kozep"),
@@ -371,7 +375,7 @@ SZEMELYES_JEL = "[[SZEMELYES-ADAT:CSAK-CLAUDE]]"
 #: 11-30: a Coordinator (`coordinator/`) a Kommandant ügyeit viszi (az eredeti szava, a résztvevők eredménye).
 SZEMELYES_CELOK = ("email_triage/", "levelterv/", "szal_osszegzes/", "kinyeres/action_extract", "elokeszites/",
                    "feladat/", "irattar/", "merleg/szemelyes/", "emberek/", "ful/", "ugyvivo/", "erintettseg/",
-                   "coordinator/")
+                   "coordinator/", "tanulokor/")
 
 #: CSAK CLAUDE ÜGYNÖKÖK (11-30, leutnant.py): a Leutnant MINDEN köre személyesnek számít — tudásbázist, levelet,
 #: naptárt is kaphat. Ha a cél BÁRMELY szava a nevét viseli (`leutnant/telegram`, `dispatch/leutnant`,
@@ -495,6 +499,8 @@ def szint_valaszt(payload: dict, purpose: str = "") -> tuple[str, str]:
         szabaly = "coordinator"
     elif cel.startswith("leutnant/"):          # a cél bármely szava („dispatch”, „brief”…) előtt: a Leutnant Sonnet
         szabaly = "leutnant"
+    elif cel.startswith("tanulokor/"):         # 12-02: a tanulókör (a „feldwebel” szó előtt: tanulokor/feldwebel)
+        szabaly = "tanulokor"
     elif "strategiai" in cel.split("/"):
         szabaly = "strategiai"
     elif any(c in cel for c in OKOS_CELOK):

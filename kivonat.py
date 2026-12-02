@@ -93,7 +93,11 @@ KIVETEL = frozenset({"eszkoztar", "eredmeny_lapoz", "ugynok", "faber", "dontes_s
                      "bongeszo",
                      # 11-29 (04): az útmutató és a megtanult eljárás SZÓ SZERINT kell (a lépései, a buktatói); a mérete
                      # korlátos (törzs ≤ 6000, a katalógus ~6000 karakter — eljaras.TORZS_MAX)
-                     "eljaras"})
+                     "eljaras",
+                     # 12-02 (Hermes h1, tanulókör): a skill és a memória is SZÓ SZERINT — az írás előtti olvasás
+                     # (`skill_view`) alapján megy a `skill_manage` patch-e (pontos `old_string`), és a betelt memória
+                     # hibája a mostani bejegyzéseket adja vissza; kivonatolva a javítás nem találna egyezést
+                     "skill_view", "skills_list", "skill_manage", "memory"})
 OLVASO_CEL = "kivonat/kinyeres"
 
 LAPOZ_NEV = "eredmeny_lapoz"

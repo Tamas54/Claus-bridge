@@ -620,7 +620,7 @@ def _link_nelkul(szoveg: str) -> str:
     return " ".join(re.sub(r"\[\[[^\[\]\n]{2,100}\]\]", "", str(szoveg or "")).split())
 
 
-def _jegyzet_elo(st: MemoryStore, target: str, ops: list, gazda: str) -> tuple[list, list, str | None]:
+def _jegyzet_elo(st: MemoryStore, target: str, ops: list, gazda: str, jt=None) -> tuple[list, list, str | None]:
     """A műveletek előkészítése: a `note` kivétele és érvényesítése (a mi formánk), az `add` bejegyzésének végére
     `[[név]]`. → (a Hermesnek menő műveletek, a megírandó jegyzetek, hiba | None). Nem ír semmit."""
     import memoria_jegyzet as J
@@ -642,7 +642,7 @@ def _jegyzet_elo(st: MemoryStore, target: str, ops: list, gazda: str) -> tuple[l
                 adat["nev"] = (J.linkek(op.get("old_text") or "") or J.linkek(tartalom_) or [""])[-1]
         elif act == "add" and tartalom_:
             lk = J.linkek(tartalom_)
-            if not (lk and J.keres(gazda, lk[-1]) is not None):
+            if not (lk and J.keres(gazda, lk[-1], t=jt) is not None):
                 adat = {"tipus": _alap_tipus(target), "nev": lk[-1] if lk else "",
                         "leiras": _link_nelkul(tartalom_)[:J.LEIRAS_MAX], "torzs": _link_nelkul(tartalom_)}
         if adat is not None:
@@ -651,9 +651,9 @@ def _jegyzet_elo(st: MemoryStore, target: str, ops: list, gazda: str) -> tuple[l
             except J.JegyzetHiba as e:
                 return [], [], f"operations[{i}] ({act}): {e}"
             if act == "add" and not (isinstance(n, dict) and n.get("name")):
-                v["nev"] = J.egyedi_nev(gazda, v["nev"])        # az automatikus név ne írjon felül meglévőt
+                v["nev"] = J.egyedi_nev(gazda, v["nev"], t=jt)      # az automatikus név ne írjon felül meglévőt
                 while v["nev"] in foglalt:
-                    v["nev"] = J.egyedi_nev(gazda, v["nev"] + "_x")
+                    v["nev"] = J.egyedi_nev(gazda, v["nev"] + "_x", t=jt)
             foglalt.add(v["nev"])
             if act == "add" and f"[[{v['nev']}]]" not in tartalom_:
                 op["content"] = f"{tartalom_} [[{v['nev']}]]"
@@ -663,17 +663,19 @@ def _jegyzet_elo(st: MemoryStore, target: str, ops: list, gazda: str) -> tuple[l
 
 
 def memory_jegyzettel(st: MemoryStore, *, action=None, target=None, content=None, old_text=None, new_text=None,
-                      operations=None, note=None, read_note=None, munkamenet: str = "") -> dict:
+                      operations=None, note=None, read_note=None, munkamenet: str = "", jt=None) -> dict:
     """A `memory` eszköz a jegyzet-réteggel: a Hermes logikája változatlanul fut (`_mt.memory_tool`), előtte a
     jegyzetek érvényesítése, sikeres írás UTÁN a jegyzetek megírása (a mi formánkban, a jegyzettárba). A jegyzet
-    olvasása: `read_note`. → a Hermes eredmény-szótára + `notes_written` / `note_log_ids`. Sosem dob."""
+    olvasása: `read_note`. `jt`: a jegyzettár (alap: `memoria_jegyzet.tar()`; a tanulókör árnyékmódja másolatot ad).
+    → a Hermes eredmény-szótára + `notes_written` / `note_log_ids`. Sosem dob."""
     import memoria_jegyzet as J
     gazda = jegyzet_gazda(st)
     if read_note:
         kulcs = _link_nelkul(str(read_note)).split(" — ")[0]
-        j = J.keres(gazda, str(read_note)) or J.keres(gazda, kulcs) or J.keres(gazda, kulcs.split(":")[0])
+        j = (J.keres(gazda, str(read_note), t=jt) or J.keres(gazda, kulcs, t=jt)
+             or J.keres(gazda, kulcs.split(":")[0], t=jt))
         lk = J.linkek(str(read_note))
-        j = j or (J.keres(gazda, lk[-1]) if lk else None)
+        j = j or (J.keres(gazda, lk[-1], t=jt) if lk else None)
         if not j:
             return {"success": False, "error": f"No note found for '{str(read_note)[:120]}'. Use the entry's title or "
                                                f"its [[name]]."}
@@ -686,7 +688,7 @@ def memory_jegyzettel(st: MemoryStore, *, action=None, target=None, content=None
     if not isinstance(ops, list) or not ops or not isinstance(target, str):
         return json.loads(_mt.memory_tool(action=action, target=target, content=content, old_text=old_text,
                                           new_text=new_text, operations=operations, store=st))
-    ops, irando, hiba = _jegyzet_elo(st, target, ops, gazda)
+    ops, irando, hiba = _jegyzet_elo(st, target, ops, gazda, jt)
     if hiba:
         return {"success": False, "error": hiba + " Nothing was written."}
     if egyes:
@@ -701,10 +703,9 @@ def memory_jegyzettel(st: MemoryStore, *, action=None, target=None, content=None
     for v in irando:
         try:
             _, azon = J.ir(gazda, v, ki=st.ki, forras=st.forras or "feldwebel", munkamenet=munkamenet,
-                           ervenyesitve=True)
+                           ervenyesitve=True, t=jt)
             irt.append(v["nev"])
-            if azon:
-                azonok.append(azon)
+            azonok.append(azon)                     # 0: nem változott (nincs napló-sor) — a sorrend a nevekével azonos
         except J.JegyzetHiba as e:
             hibak.append(str(e)[:300])
         except Exception as e:  # noqa: BLE001 — a jegyzettár hibája a már kész memória-írást nem vonja vissza
@@ -762,7 +763,8 @@ _TANULO_TAR: dict[tuple[str, str, str], MemoryStore] = {}
 def tanulokor_memoria(muveletek: list[dict] | None = None, *, cel: str = "memory", gazda: str, ki: str,
                       forras: str = "tanulokor", action: str | None = None, content: str | None = None,
                       old_text: str | None = None, new_text: str | None = None, uj_kor: bool = False,
-                      t=None, note: dict | None = None, read_note: str | None = None, munkamenet: str = "") -> dict:
+                      t=None, note: dict | None = None, read_note: str | None = None, munkamenet: str = "",
+                      jt=None) -> dict:
     """A `memory` műveletek Python-függvényként (modell nélkül), a jegyzet-réteggel (`memory_jegyzettel`: a `note` a mi
     formánkban, `read_note`). → a Hermes-féle eredmény-szótár + `notes_written`. Sosem dob."""
     try:
@@ -777,7 +779,7 @@ def tanulokor_memoria(muveletek: list[dict] | None = None, *, cel: str = "memory
         st.forras, st.ki = str(forras or ""), str(ki or "")
         return memory_jegyzettel(st, action=action, target=cel, content=content, old_text=old_text,
                                  new_text=new_text, operations=muveletek, note=note, read_note=read_note,
-                                 munkamenet=munkamenet)
+                                 munkamenet=munkamenet, jt=jt)
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
 

@@ -81,6 +81,7 @@ import nachtschicht as ns
 import nyom as kornyom              # a kör-nyom (nyom.py) — a `nyom` név itt a futás `Nyom`-ja (helyi változó)
 
 import bizalom
+import tanulokor                    # 12-02 (Hermes h1): a futás utáni tanulókör (háttérben, sosem dob)
 from pyramid.prompt_layers import load_ajanlasi_szabaly
 logger = logging.getLogger("feladat_ugynok")
 
@@ -2650,6 +2651,7 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
         # a kör válasza a kész futás eredménye; a félbemaradt (keret, hiba, időtúllépés) üres, az állapota jelként
         gy.valasz = eredmeny if allapot == "kesz" else ""
         eljaras_bekotes.zar(ek, gy.valasz)          # a beolvasott eljárások visszamérése, a feljegyzett mentések
+        tanulokor.ugynok_utan(rid, nev, u["feladat"], eredmeny, ek=ek, allapot=allapot, eszkozok=t.eszkozok)  # 12-02
         if allapot != "kesz":
             kornyom.jel("allapot", allapot)
         gy.nyom.csak_claude = gy.nyom.csak_claude or nyom.tudasbazis
