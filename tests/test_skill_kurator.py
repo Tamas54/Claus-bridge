@@ -138,7 +138,7 @@ def test_atadas_es_kezi_archival(kv):
     assert KU.kezi_archival(30, konyvtar=kv, most=MOST) == []           # nem kurátor-kezelt
     kv.zarol("kezi", False)
     ok, uzenet = KU.atad("kezi", konyvtar=kv)
-    assert ok and "adopted" in uzenet
+    assert ok and "átadva a kurátornak" in uzenet
     assert KU.kezi_archival(30, proba=True, konyvtar=kv, most=MOST) == ["kommandant/kezi"]
     assert _allapot(kv, "kezi") == "active"
     assert KU.kezi_archival(30, konyvtar=kv, most=MOST) == ["kommandant/kezi"] and _allapot(kv, "kezi") == "archived"
