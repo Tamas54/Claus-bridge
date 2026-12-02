@@ -598,7 +598,10 @@ def elesites_adat(*, kv=None, env=None, git: bool = True, szemelyes: bool = True
 
 # ══ 3. A LAP ═════════════════════════════════════════════════════════════════════════════════════════════════════
 
-IDENTITAS = ("A SIABOT a Claus Bridge: a Kommandant saját ügynökrendszere a Railway-en. A régi asztali SIaBot-héj "
+#: A nevek (12-03, a Kommandant és Claus): a SIABOT a nagy kalap — a rendszer; Claus benne önálló entitás, az asszisztens
+#: (a Feldwebel és a Leutnant a beosztásai); a „Bridge” a Claude-példányok közti posta és MCP-réteg funkcióneve.
+IDENTITAS = ("A SIABOT a Kommandant saját ügynökrendszere (a Railway-en és a gépén); Claus az asszisztense, a Feldwebel és "
+             "a Leutnant az ő beosztásai, a Faber a műhely; a Bridge a posta és az MCP-réteg. A régi asztali SIaBot-héj "
              "(OpenMausBot-fork, 2026-08) és az Operation Umbau terve meghaladott.")
 
 

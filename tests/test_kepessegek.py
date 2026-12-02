@@ -225,7 +225,7 @@ def test_a_kor_a_lapot_kapja_vissza(kor, monkeypatch):
     monkeypatch.setattr(fw._ctx, "llm_chat", kapu)
     _run(responder.respond("mutasd be magad", "42"))
     m = [x for x in hivasok[1]["messages"] if x.get("tool_call_id") == "k1"][0]
-    assert m["content"].startswith("## ÖSSZEFOGLALÓ") and "A SIABOT a Claus Bridge" in m["content"]
+    assert m["content"].startswith("## ÖSSZEFOGLALÓ") and "Claus az asszisztense" in m["content"]
     assert "Eszközök:" in m["content"] and "Kapcsolók:" in m["content"]
 
 
