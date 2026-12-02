@@ -517,7 +517,8 @@ def atemel_terv(memory_md: str, olvaso, *, limit: int | None = None, ki_keret: i
     * a mindig-promptban (USER) sorok: a „Ki kicsoda” sorainak alanya, ha user- vagy feedback-típusú jegyzet („<cím>:
       <rövid leírás>”, a `ki_keret`-ig; a sor többi linkje kapcsolódó jegyzet, pl. Réka a Kommandant sorában), aztán az alapelvek címe sorrendben (a „FŐ ALAPELV” elöl), a Hermes-plafonig; ami nem fér be, a
       `kimaradt`-ba (jegyzetként megvan). A sorrend az index sorrendje."""
-    from atvett.hermes_agent.tools.memory_tool_store import ENTRY_DELIMITER, USER_CHAR_LIMIT
+    from atvett.hermes_agent.tools.memory_tool_store import ENTRY_DELIMITER
+    from memoria_mag import USER_CHAR_LIMIT
     limit = USER_CHAR_LIMIT if limit is None else int(limit)
     sz = memory_md_szakaszok(memory_md)
     jegyzetek, hianyzik, latott = [], [], set()
@@ -594,7 +595,8 @@ def atemel(memory_md_ut, *, mappa=None, eles: bool = False, gazda: str = KOMMAND
         except JegyzetHiba as e:
             hibas.append({"fajl": j["eredeti"], "hiba": str(e)[:200]})
     import memoria_mag
-    from atvett.hermes_agent.tools.memory_tool_store import ENTRY_DELIMITER, USER_CHAR_LIMIT
+    from atvett.hermes_agent.tools.memory_tool_store import ENTRY_DELIMITER
+    from memoria_mag import USER_CHAR_LIMIT
     plafon = USER_CHAR_LIMIT if limit is None else int(limit)
     kimaradt_tarbol = []
 

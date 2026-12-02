@@ -156,6 +156,8 @@ def test_a_olvasas_iras_elott_az_or_megallitja(k):
 # ── (b) betelt memória: hiba, aztán köteges kidobás ─────────────────────────────────────────────────────────────────
 
 def test_b_betelt_memoria_hiba_majd_koteges_kidobas(k, monkeypatch):
+    import memoria_mag as _mm
+    monkeypatch.setattr(_mm, "USER_CHAR_LIMIT", _mm.HERMES_USER_CHAR_LIMIT)   # a próba szövegei a Hermes-plafonra
     regi = ["Elavult: a Venice még nem éles. " * 10, "Régi tény a Haiku-szintről. " * 10,
             "A Kommandant tömör, kijelentő mondatokat kér. " * 8, "Budapesti időzóna. " * 6]
     k.mt.modosit("user", "kommandant", lambda r, z: (list(regi), z))

@@ -47,7 +47,8 @@ def _kommandant(t, ki="feldwebel", forras="feldwebel"):
 
 # ── (b) a plafon: hiba, nem csonkolás; köteges kidobás után megy ─────────────────────────────────────────────────
 
-def test_betelt_memoria_hibat_ad_nem_csonkol_es_a_koteg_utan_megy(tar):
+def test_betelt_memoria_hibat_ad_nem_csonkol_es_a_koteg_utan_megy(tar, monkeypatch):
+    monkeypatch.setattr(M, "USER_CHAR_LIMIT", M.HERMES_USER_CHAR_LIMIT)   # a próba szövegei a Hermes-plafonra méretezve
     st = _kommandant(tar)
     regi = ["A Kommandant tömör, kijelentő mondatokat kér. " * 8, "Régi tény a Haiku-szintről. " * 10,
             "Elavult: a Venice még nem éles. " * 10, "Budapesti időzóna. " * 6]
@@ -272,7 +273,8 @@ def test_a_tokenhatas_merese(kor, tar):
     reszek = [b["text"] for m in kw1["messages"] for b in m["content"] if M.JEL_ELEJE in b.get("text", "")]
     assert len(reszek) == 1 and blokk in reszek[0]                         # a töréspont mögötti üzenet-részben
     tobblet = round(len(blokk) / SZOVEG_OSZTO)
-    assert tobblet <= 2_250, tobblet                                        # legfeljebb ~2,2 ezer token / kör
+    # a Kommandant (12-02) a USER-plafont 2750 karakterre emelte (mind az 51 alapelv-sor befér): tele ~3 ezer token / kör
+    assert tobblet <= 3_100, tobblet
     print(f"\nMEMÓRIA-MAG TOKENHATÁS (tele): a blokk {len(blokk)} karakter ≈ {tobblet} becsült token / kör, a "
           f"töréspont mögött; a stabil előtag {b1['stabil']} becsült token, változatlan; a kör üres memóriával "
           f"{b0['teljes']}, tele {b1['teljes']} becsült token")
@@ -327,7 +329,7 @@ def test_kabin_utjai_belepve(tar, db):
     r = _run(_keres(app, "GET", "/api/ui/memoria/letolt?hatokor=user&gazda=kommandant"))
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"] and "Letölthető tény." in r.text
     r = _run(_keres(app, "POST", "/api/ui/memoria/ment", json={"hatokor": "user", "gazda": "kommandant",
-                                                               "szoveg": "x" * 2000}))
+                                                               "szoveg": "x" * (M.USER_CHAR_LIMIT + 1)}))
     assert r.status_code == 400 and "túl hosszú" in r.json()["hiba"]
     assert _run(_keres(app, "GET", "/api/ui/memoria", suti=False)).status_code == 401
     # a nézet modulja a statikus fehérlistán (különben az app.js importja a héjat kapná, és a kabin nem indulna)
@@ -347,7 +349,8 @@ def db(get_db):
 
 # ── a tanulókör API-ja ────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_tanulokor_api_a_hermes_eredmenyt_adja(tar):
+def test_tanulokor_api_a_hermes_eredmenyt_adja(tar, monkeypatch):
+    monkeypatch.setattr(M, "USER_CHAR_LIMIT", M.HERMES_USER_CHAR_LIMIT)   # a próba szövegei a Hermes-plafonra méretezve
     r = M.tanulokor_memoria([{"action": "add", "content": "A Kommandant tömör választ kér."}], cel="user",
                             gazda="kommandant", ki="tanulokor/feldwebel", uj_kor=True)
     assert r["success"] is True and r["done"] is True and r["usage"].endswith("/1,375 chars")
