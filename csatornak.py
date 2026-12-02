@@ -36,13 +36,18 @@ A SZABÁLYOK (kódban)
    (`Kozpont.jelez`). A Kommandant, 11-29: „A bizalmi kaput még nem élesítjük.”; 12-02: „A csatornák közül valamit
    ki kéne próbálni.” A kapu a MÁSNAK menő küldést őrzi; a saját telefonjára menő jelzés olyan, mint a Telegram-
    értesítés neki. Minden más küldés (más címzett, más csatorna, a modell szövege) változatlanul a kapura vár.
+   MÁSODIK KIVÉTEL (12-02, `gazda_jelzes.valasz_szabad`): a GAZDA-VÁLASZ — a kör válasza, TARTALOMMAL, a Kommandant
+   saját, végpont-titkosított Signaljára a gépen át (`signal-gep`, `csatorna_signal_gep.py`). Csak ezen a csatornán,
+   csak a gazdának (engedélylista), csak a kör válaszaként (`kuld_naplozva` és az újraküldés; a `kuld` NEM), és csak
+   `CSATORNA_SIGNALGEP_KULDES=1`-gyel. Ilyenkor a kör élesítetlen kapuval is fut.
 7. (12-02) BOT-HUROK-ŐR (a Hermes `bot_loop_guard.py`-ja szó szerint): a bot-feladó (`metadata["is_bot"]`, vagy a
    `CSATORNA_<NÉV>_BOTOK` listán) üzenete láncot nyit; legfeljebb 4 ugrás, ugyanaz a kérés kétszer nem, a válaszunkra
    adott válaszára nem felelünk, és 5 percenként legfeljebb 20 — két bot nem pingpongozhat (`CSATORNA_BOTHUROK=0`: ki).
 8. (12-02) KÉZBESÍTÉS-NAPLÓ: a válasz kötelezettségként kerül a naplóba a küldés ELŐTT; a kézbesített válasz soha nem
    megy ki kétszer, a bukott a Hermes ütemén újra (`ujrakuld`), jelöléssel, ha már megjöhetett.
 9. (12-02) SZEMÉLYES TARTALOM CSAK CLAUDE-HOZ: a `metadata["szemelyes"]` jelű üzenet (a levél, a csatolt irat) és a
-   `SZEMELYES_CSATORNAK` (alap: e-mail) minden üzenete a `llm_kapu.SZEMELYES_JEL`-lel megy a körbe.
+   `SZEMELYES_CSATORNAK` (alap: e-mail) minden üzenete a `llm_kapu.SZEMELYES_JEL`-lel megy a körbe. A Kommandant saját
+   Signalja (`signal-gep`) MINDIG személyes (`MINDIG_SZEMELYES`): a beállítás nem veheti ki.
 10. (12-02) BEJÖVŐ-JELÖLŐ HOROG (`bejovo_jelolo`): a prompt-injekció jelölése (a h4 csomagé) az egyesítéskor ide köt;
     a horog hibája a kört nem állítja meg.
 11. (12-02) CSAK KIMENŐ CSATORNA (`CSAK_KIMENO`, ma: ntfy): az ntfy-témán bárki írhat, aki ismeri — az onnan jövő
@@ -74,7 +79,8 @@ logger = logging.getLogger("csatornak")
 
 #: Csatornánkénti üzenethossz (karakter). Ami nincs itt: `ALAP_HOSSZ`.
 HOSSZ = {"telegram": 4000, "discord": 1900, "whatsapp": 3900, "signal": 3900, "twilio": 1500, "sendblue": 1500,
-         "slack": 3500, "matrix": 8000, "mastodon": 480, "twitter": 270, "irc": 400, "twitch": 480, "ntfy": 4000}
+         "slack": 3500, "matrix": 8000, "mastodon": 480, "twitter": 270, "irc": 400, "twitch": 480, "ntfy": 4000,
+         "signal-gep": 4000}
 ALAP_HOSSZ = 3500
 LATOTT_MAX = 2000
 UJRAKULDO_PERC = 1.0
@@ -82,6 +88,8 @@ IGEN = ("1", "be", "igen", "true", "on", "yes")
 NEM = ("0", "ki", "nem", "false", "off", "no")
 #: Ezeken a bejövő irány ZÁRVA, az engedélylistától függetlenül (11. szabály): az ntfy-témára bárki írhat, aki ismeri.
 CSAK_KIMENO = frozenset({"ntfy"})
+#: Ezek minden üzenete személyes (csak Claude kaphatja), a `SZEMELYES_CSATORNAK`-tól függetlenül (9. szabály).
+MINDIG_SZEMELYES = frozenset({"signal-gep"})
 
 
 def modul_nev(csatorna: str) -> str:
@@ -97,8 +105,13 @@ def _lista(valtozo: str) -> set[str]:
     return {s.strip() for s in nyers.split(",") if s.strip()}
 
 
+def env_nev(csatorna: str) -> str:
+    """A csatorna neve a környezeti változóban: nagybetűvel, kötőjel nélkül (`signal-gep` → `SIGNALGEP`)."""
+    return (csatorna or "").upper().replace("-", "")
+
+
 def engedett(csatorna: str) -> set[str]:
-    return _lista(f"CSATORNA_{csatorna.upper()}_ENGEDETT")
+    return _lista(f"CSATORNA_{env_nev(csatorna)}_ENGEDETT")
 
 
 def engedett_e(felado: str, csatorna: str) -> bool:
@@ -109,7 +122,7 @@ def engedett_e(felado: str, csatorna: str) -> bool:
 
 def botok(csatorna: str) -> set[str]:
     """`CSATORNA_<NÉV>_BOTOK`: az engedett feladók közül azok, akik botok (a Hermes `bot_users`-e)."""
-    return {b.lower() for b in _lista(f"CSATORNA_{csatorna.upper()}_BOTOK")}
+    return {b.lower() for b in _lista(f"CSATORNA_{env_nev(csatorna)}_BOTOK")}
 
 
 def _kapcsolo(nev: str, alap: bool) -> bool:
@@ -171,7 +184,8 @@ def bejovo_jelolo(fn) -> None:
 
 def _szemelyes_csatornak() -> set[str]:
     nyers = os.environ.get("SZEMELYES_CSATORNAK")
-    return {"email"} if nyers is None else {s.strip().lower() for s in nyers.split(",") if s.strip()}
+    alap = {"email"} if nyers is None else {s.strip().lower() for s in nyers.split(",") if s.strip()}
+    return alap | MINDIG_SZEMELYES
 
 
 async def _horog(fn, *args) -> None:
@@ -225,6 +239,15 @@ class Kozpont:
             return bool(self.kuldhet(csatorna))
         except Exception as e:  # noqa: BLE001 — a kapcsoló hibája: zárva
             logger.warning("csatornak: a %s küldési kapcsolója hibás (%s) — zárva", csatorna, e)
+            return False
+
+    def valasz_szabad(self, csatorna: str, cimzett: str) -> bool:
+        """GAZDA-VÁLASZ (6. szabály, második kivétel): a kör válasza a gazdának a saját, végpont-titkosított
+        csatornáján élesítetlen kapuval is mehet (`gazda_jelzes.valasz_szabad`). A hibája: zárva."""
+        try:
+            return bool(__import__("gazda_jelzes").valasz_szabad(csatorna, cimzett, kor_valasz=True)[0])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("csatornak: a gazda-válasz szabálya nem értékelhető (%s) — zárva", type(e).__name__)
             return False
 
     # ── indítás ──
@@ -375,12 +398,12 @@ class Kozpont:
                     return None
             except Exception as e:  # noqa: BLE001 — a napló hibája nem állítja meg a kört (a memória-szűrő él)
                 logger.warning("csatornak: a bejövő napló nem írható (%s) — a memória-szűrő véd", type(e).__name__)
-        if not self.kuldes_szabad(csatorna):
+        cel_hely = m.conversation_id or m.sender
+        if not self.kuldes_szabad(csatorna) and not self.valasz_szabad(csatorna, cel_hely):
             self.nem_eles += 1
             logger.warning("csatornak: %s — a gazda üzenete megjött, de a küldés nincs élesítve: a kör nem fut",
                            csatorna)
             return None
-        cel_hely = m.conversation_id or m.sender
         beszelgetes = f"{csatorna}:{cel_hely}"
         bot = bool(meta.get("is_bot")) or str(m.sender).lower() in botok(csatorna)
         mehet, allas = self.bothurok.chain_admit(beszelgetes, str(m.sender), szoveg, is_bot=bot)
@@ -483,7 +506,7 @@ class Kozpont:
 
     # ── kimenő ──
     async def _kuld(self, csatorna: str, cimzett: str, szoveg: str, *, valasz_erre: str = "",
-                    jelzes=None) -> tuple[bool, str]:
+                    jelzes=None, kor_valasz: bool = False) -> tuple[bool, str]:
         cs = self.csatornak.get(csatorna)
         if cs is None:
             logger.warning("csatornak: a %s nem él, az üzenet nem ment el", csatorna)
@@ -493,7 +516,8 @@ class Kozpont:
             szoveg, meta = jelzes.szoveg(), jelzes.fejlecek()
         if not self.kuldes_szabad(csatorna) and not (
                 jelzes is not None and __import__("gazda_jelzes").szabad(
-                    csatorna, cimzett, jelzes, getattr(cs, "adapter", None))[0]):
+                    csatorna, cimzett, jelzes, getattr(cs, "adapter", None))[0]) and not (
+                kor_valasz and jelzes is None and self.valasz_szabad(csatorna, cimzett)):
             logger.warning("csatornak: a %s csatornán a küldés nincs élesítve — az üzenet nem ment el", csatorna)
             return False, "nincs élesítve"
         # 12-02 (OpenUI): a ```openui blokk helyett szöveges tartalék — nyers Lang nem megy ki (openui_bekotes.py); a
@@ -549,7 +573,8 @@ class Kozpont:
                             beszelgetes: str) -> bool:
         """A válasz a kézbesítés-naplón át: felvétel a küldés ELŐTT, a kézbesített nem megy ki kétszer, a bukott
         újrapróbára marad. A napló hibája a küldést nem állítja meg."""
-        if csatorna not in self.csatornak or not self.kuldes_szabad(csatorna):
+        if csatorna not in self.csatornak or not (self.kuldes_szabad(csatorna)
+                                                  or self.valasz_szabad(csatorna, cimzett)):
             return await self.kuld(csatorna, cimzett, szoveg, valasz_erre=valasz_erre)
         kid, sor = csatorna_naplo.kot_id(beszelgetes, valasz_erre, szoveg), None
         try:
@@ -566,7 +591,7 @@ class Kozpont:
         except Exception as e:  # noqa: BLE001
             logger.warning("csatornak: a kézbesítés-napló nem írható (%s) — a küldés megy", type(e).__name__)
             sor = None
-        ok, hiba = await self._kuld(csatorna, cimzett, szoveg, valasz_erre=valasz_erre)
+        ok, hiba = await self._kuld(csatorna, cimzett, szoveg, valasz_erre=valasz_erre, kor_valasz=True)
         if sor is not None:
             try:
                 if ok:
@@ -593,12 +618,13 @@ class Kozpont:
                     await asyncio.to_thread(self.naplo.feladva, s["kot_id"])
                     logger.warning("csatornak: %s — a válasz %d próba után feladva", s["csatorna"], s["probak"])
                     continue
-                if dontes != "kuld" or s["csatorna"] not in self.csatornak or not self.kuldes_szabad(s["csatorna"]):
+                if dontes != "kuld" or s["csatorna"] not in self.csatornak or not (
+                        self.kuldes_szabad(s["csatorna"]) or self.valasz_szabad(s["csatorna"], s["cimzett"])):
                     continue
                 if not await asyncio.to_thread(self.naplo.foglal_kuldesre, s["kot_id"], s["allapot"], s["frissitve"]):
                     continue
                 ok, hiba = await self._kuld(s["csatorna"], s["cimzett"], csatorna_naplo.jel(s) + s["szoveg"],
-                                            valasz_erre=s["valasz_erre"])
+                                            valasz_erre=s["valasz_erre"], kor_valasz=True)
                 if ok:
                     await asyncio.to_thread(self.naplo.kezbesitve, s["kot_id"])
                     kiment += 1

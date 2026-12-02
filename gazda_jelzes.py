@@ -28,8 +28,23 @@ Az ntfy-témán bárki írhat, aki ismeri. Az onnan jövő üzenet ezért NEM le
 nem indul (`csatorna_hermes` ntfy-alosztálya), és ha mégis jönne valami, a `csatornak.Kozpont` eldobja
 (`csatornak.CSAK_KIMENO`).
 
+A MÁSODIK KIVÉTEL: A GAZDA-VÁLASZ (12-02, a Signal a gépről — `csatorna_signal_gep.py`)
+------------------------------------------------------------------------------------------
+A Kommandant, 12-02: „nekem van signalom. de hogyan tudom a saját signalomat erre kötni?” — és a választott útra
+(signal-cli összekapcsolt eszközként a laptopon, csak a „Megjegyzés magamnak” megy fel, a válasz oda jön vissza)
+„mehet”. Itt a szöveg TARTALOM (a kör válasza), mert a Signal végponttól végpontig titkosít, és a címzett maga a
+Kommandant: a gép kódja CSAK a „Megjegyzés magamnak” beszélgetésbe küld (a címzett ott rögzített, nem a Bridge adja).
+A bizalmi kapu élesítése nélkül ennyi mehet. `valasz_szabad()` — MIND a négy kell, különben a kapu dönt:
+1. a CSATORNA a `VALASZ_CSATORNAK` egyike: ma CSAK a `signal-gep`;
+2. a csatorna kapcsolója be: `CSATORNA_SIGNALGEP_KULDES=1`;
+3. a CÍMZETT a gazda: a csatorna engedélylistáján van (`CSATORNA_SIGNALGEP_ENGEDETT`; üres lista = nincs gazda);
+4. a szöveg a KÖR VÁLASZA a gazda üzenetére (a `csatornak.Kozpont` a `kuld_naplozva`-ban és a napló újraküldésében
+   jelzi így; a közvetlen `kuld` — értesítés, jelentés, a modell saját küldése — NEM).
+Minden más (más csatorna, más címzett, értesítés ezen a csatornán is, kikapcsolt kapcsoló) változatlanul a kapura vár.
+
 MIT AD
 ------
+* `valasz_szabad(csatorna, cimzett, *, kor_valasz)` → (bool, ok): a gazda-válasz kivétele áll-e.
 * `Jelzes(sablon, nezet="")` — a jelzés (megváltoztathatatlan); `szoveg()`, `cim()`, `link()`, `fejlecek()`.
 * `szabad(csatorna, cimzett, jelzes, illeszto=None)` → (bool, ok): a kivétel áll-e.
 * `cim()` — a gazda címe az ntfy-n (`NTFY_TOPIC`).
@@ -52,6 +67,9 @@ logger = logging.getLogger("gazda_jelzes")
 
 #: A Kommandant saját jelzőcsatornái. Ma csak az ntfy: push a telefonra, fiók és webhook nélkül.
 JELZO_CSATORNAK = frozenset({"ntfy"})
+#: GAZDA-VÁLASZ: ahol a kör válasza (tartalommal) a gazdának kapu nélkül is mehet. Ma csak a Kommandant saját Signalja,
+#: a gépen át (végpont-titkosított; a gép csak a „Megjegyzés magamnak”-ba ír).
+VALASZ_CSATORNAK = frozenset({"signal-gep"})
 #: A gépi jelzés-sablonok: kulcs → (szöveg, cím). Tartalom nélkül: se a válasz, se a kérdés, se név.
 SABLONOK: dict[str, tuple[str, str]] = {
     "kabin_kesz": ("Kész a válasz a kabinban · Claus", "Claus"),
@@ -116,7 +134,23 @@ def cim(csatorna: str = "ntfy") -> str:
 
 
 def kapcsolo(csatorna: str = "ntfy") -> bool:
-    return _env(f"CSATORNA_{csatorna.upper()}_KULDES").lower() in IGEN
+    return _env(f"CSATORNA_{csatorna.upper().replace('-', '')}_KULDES").lower() in IGEN
+
+
+def valasz_szabad(csatorna: str, cimzett: str, *, kor_valasz: bool) -> tuple[bool, str]:
+    """A GAZDA-VÁLASZ kivétele áll-e (a modul fejlécének „második kivétel” 1–4. pontja)."""
+    if csatorna not in VALASZ_CSATORNAK:
+        return False, f"a {csatorna} nem a gazda-válasz csatornája"
+    if kor_valasz is not True:
+        return False, "nem a kör válasza (értesítés, jelentés, a modell saját küldése): a kapu dönt"
+    if not kapcsolo(csatorna):
+        return False, f"a {csatorna} kapcsolója ki (CSATORNA_{csatorna.upper().replace('-', '')}_KULDES)"
+    import csatornak
+    if not csatornak.engedett(csatorna):
+        return False, "nincs gazda (üres engedélylista)"
+    if not csatornak.engedett_e(cimzett, csatorna):
+        return False, "a címzett nem a gazda"
+    return True, ""
 
 
 def szabad(csatorna: str, cimzett: str, jelzes, illeszto=None) -> tuple[bool, str]:

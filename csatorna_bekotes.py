@@ -35,6 +35,11 @@ Hiányzó titok → 503 (zárva bukik, kimondva); hiányzó vagy hamis aláírá
 (a szolgáltató ne ismételje), a kör nem fut. A hiteles kérésre AZONNAL 200 megy; a kör a csatorna-szál eseményhurkán,
 háttérben fut. Ugyanaz az üzenet kétszer → egy kör (`Kozpont`, üzenetazonosító szerint).
 
+SIGNAL A GÉPRŐL (12-02, `csatorna_signal_gep.py`): a Kommandant SAJÁT Signalja, összekapcsolt eszközként a laptopon
+(`~/faber/signal_gep.py`). A gép csak a „Megjegyzés magamnak” üzeneteit engedi fel (`/api/signal-gep/be`, a gép
+munkáskulcsával), a válasz a kimenő sorba megy, a gép onnan veszi fel (`/api/signal-gep/ki`). A kör válasza a
+GAZDA-VÁLASZ kivételén élesítetlen kapuval is megy (`gazda_jelzes.valasz_szabad`, `CSATORNA_SIGNALGEP_KULDES=1`).
+
 HANG: a WhatsApp `audio` üzenete és a Signal hangmelléklete a meglévő `hang.py` átírójához megy — csak a gazda
 üzeneténél (az engedélylista UTÁN tölti le).
 
@@ -78,6 +83,7 @@ from typing import Awaitable, Callable
 import atvett  # noqa: F401 — az `openjarvis` csomag importálhatósága
 import bizalom
 import csatorna_hermes
+import csatorna_signal_gep
 import csatornak
 import pgtar
 
@@ -87,9 +93,9 @@ logger = logging.getLogger("csatorna_bekotes")
 SORREND = ("signal", "whatsapp", "discord", "email")
 WEBHOOKOS = ("whatsapp", "signal", "twilio")
 NEV = {"signal": "Signal", "whatsapp": "WhatsApp", "discord": "Discord", "email": "E-mail", "twilio": "SMS (Twilio)",
-       "ntfy": "ntfy (push a telefonra)"}
+       "ntfy": "ntfy (push a telefonra)", "signal-gep": "Signal — a saját fiókod, a gépen át (Megjegyzés magamnak)"}
 #: A kabin listája: az alap sorrend, utána a többi bekötött csatorna.
-KABIN_LISTA = SORREND + ("twilio", "ntfy")
+KABIN_LISTA = SORREND + ("signal-gep", "twilio", "ntfy")
 #: A Telegram a meglévő úton marad: az átvett illesztő mellé nem indul.
 KIZART = frozenset({"telegram", "whatsapp_baileys"})
 KV_BEALLITAS = "csatorna_beallitas"
@@ -116,6 +122,8 @@ KELL: dict[str, list[tuple[str, str]]] = {
         ("TWILIO_PHONE_NUMBER", "Twilio-szám; a bejövő SMS webhookja: https://<bridge>/hook/twilio"),
     ],
     "discord": [("DISCORD_BOT_TOKEN", "Discord-bot a Developer Portalon, meghívva a Kommandant szerverére")],
+    "signal-gep": [("CSATORNA_SIGNALGEP_ENGEDETT", "a Kommandant Signal-száma (+36…): a gépen az összekapcsolás után a "
+                                                   "`signal_gep.py szam` írja ki")],
     "email": [("EMAIL_SMTP_HOST", "SMTP-kiszolgáló (csak kimenő)"), ("EMAIL_USERNAME", "a küldő fiók"),
               ("EMAIL_PASSWORD", "alkalmazásjelszó")],
 }
@@ -130,7 +138,7 @@ def kapcsolo(nev: str) -> bool:
 
 
 def kuldes_valtozo(csatorna: str) -> str:
-    return f"CSATORNA_{csatorna.upper()}_KULDES"
+    return f"CSATORNA_{csatornak.env_nev(csatorna)}_KULDES"
 
 
 def kuldhet(csatorna: str) -> bool:
@@ -181,10 +189,11 @@ def elsodleges() -> str:
 def gazda(csatorna: str) -> str:
     """A Kommandant címe a csatornán: `CSATORNA_<NÉV>_GAZDA`, különben az engedélylista első tagja; az ntfy-n (csak
     kimenő, engedélylista nélkül) a `NTFY_TOPIC` téma."""
-    g = (os.environ.get(f"CSATORNA_{csatorna.upper()}_GAZDA") or "").strip()
+    g = (os.environ.get(f"CSATORNA_{csatornak.env_nev(csatorna)}_GAZDA") or "").strip()
     if g:
         return g
-    lista = [s.strip() for s in (os.environ.get(f"CSATORNA_{csatorna.upper()}_ENGEDETT") or "").split(",") if s.strip()]
+    lista = [s.strip() for s in (os.environ.get(f"CSATORNA_{csatornak.env_nev(csatorna)}_ENGEDETT") or "").split(",")
+             if s.strip()]
     if not lista and csatorna == "ntfy":
         return (os.environ.get("NTFY_TOPIC") or "").strip()
     return lista[0] if lista else ""
@@ -248,7 +257,8 @@ def _osztalyok() -> dict:
         def on_message(self, handler) -> None:
             logger.info("csatorna_bekotes: az e-mail csatorna bejövő iránya zárva (csak kimenő)")
 
-    return {"signal": BridgeSignal, "whatsapp": BridgeWhatsApp, "email": BridgeEmail}
+    return {"signal": BridgeSignal, "whatsapp": BridgeWhatsApp, "email": BridgeEmail,
+            "signal-gep": csatorna_signal_gep.SignalGepCsatorna}
 
 
 # ══ 3. AZ ASSZISZTENS (a Bridge agya csatornán) ═══════════════════════════════════════════════════════════════════
@@ -547,6 +557,7 @@ UTAK = [
     ("/hook/whatsapp", ["GET", "POST"], hook_whatsapp),
     ("/hook/signal/{titok}", ["POST"], hook_signal),
     ("/hook/twilio", ["POST"], hook_twilio),
+    *csatorna_signal_gep.UTAK,          # /api/signal-gep/*: az api_kapu mögött, és csak a gép munkáskulcsával
 ]
 
 
@@ -631,6 +642,7 @@ def kabin_allapot() -> dict:
             allapot = "nincs kérve"
         kuld = kuldhet(n)
         hermes = csatorna_hermes.illeszto(n) == "hermes"
+        gep = n == csatorna_signal_gep.NEV
         if n == "email" and not hermes:
             bejovo = "zárva (csak kimenő)"
         elif n in csatornak.CSAK_KIMENO:
@@ -640,14 +652,18 @@ def kabin_allapot() -> dict:
         hook = {"whatsapp": "/hook/whatsapp", "twilio": "/hook/twilio"}.get(n, "")
         if n == "signal":
             hook = "nem kell (a Bridge kapcsolódik a signal-cli démonhoz)" if hermes else "/hook/signal/<titok>"
+        if gep:
+            hook = "nem kell (a laptop hozza: ~/faber/signal_gep.py, a signal-gep szolgáltatás)"
         kuldes = "élesítve" if kuld else (
             f"nincs élesítve (kapu: {bizalom.MOD_NEV.get(bizalom.mod(), bizalom.mod())}; "
             f"{kuldes_valtozo(n)}: {'be' if kapcsolo(kuldes_valtozo(n)) else 'ki'})")
         if n == "ntfy":
             kuldes += _gazda_jelzes_sor()
+        if gep:
+            kuldes += csatorna_signal_gep.kabin_sor()
         lista.append({
             "nev": n, "cim": NEV.get(n, n), "kert": n in kert, "allapot": allapot, "ok": kp["kimaradt"].get(n, ""),
-            "illeszto": "Hermes" if hermes else "OpenJarvis", "bejovo": bejovo,
+            "illeszto": "signal-cli a gépen" if gep else "Hermes" if hermes else "OpenJarvis", "bejovo": bejovo,
             "kuldes": kuldes,
             "kuldes_el": kuld, "hook": hook,
             "hianyzik": hianyzik(n),
