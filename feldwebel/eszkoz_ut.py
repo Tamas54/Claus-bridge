@@ -434,10 +434,13 @@ KATEGORIAK: dict[str, dict] = {
         # a kód a rejtett `forraskod` kategóriát tölti elő (egy eszköz)
         # 12-02 (Hermes-átvétel, skill_kezelo.py): a skills_list / skill_view / skill_manage az `eljaras` mellé
         "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat",
-                     "forraskod", "skills_list", "skill_view", "skill_manage", "memory", "session_search"),
+                     "forraskod", "skills_list", "skill_view", "skill_manage", "memory", "session_search",
+                     "kepessegek"),
         # 12-02 (Hermes h1, memoria_mag.py): a `memory` (tartós USER/MEMORY) és a `session_search` (régi beszélgetések)
         # is itt — a leírás nem nő; az előtöltés kihagyja őket, a szándékra a saját rejtett kategóriájuk hozza
-        "elotoltes_nelkul": ("tartos_memoria", "beszelgetesek"),
+        # 12-02 (kepessegek.py): a képességlap is — az előtöltés kihagyja, a „mit tudsz / mutasd be” a rejtett
+        # `onismeret` kategóriával hozza
+        "elotoltes_nelkul": ("tartos_memoria", "beszelgetesek", "onismeret"),
         "minta": r"emlekszel|korabban|multkor|dontott|dontottunk|tudasbazis|elozmen|memori|\bregi\b|chat\s?gpt|"
                  r"gemini|masodik\s+velemeny|ellenorizd|mikor\s+(dont|beszel|volt)",
         "utmutato": U_MEMORIA,
@@ -604,6 +607,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 12-02 (signal_kuld.py): a Signal-üzenet másnak — a „Signalon írd meg …” szándékra a `szandek()` EZT tölti elő a
     # levelezés helyett (a Kommandant: „NEM emailt akartam küldeni, hanem signal üzenetet”); a `levelezes` betöltve hozza
     "signal_uzenet": {"leiras": "Signal-üzenet másnak (tervezet)", "eszkozok": ("signal_kuld",), "utmutato": U_SIGNAL},
+    # 12-02 (kepessegek.py): az önismeret — „mit tudsz”, „mutasd be magad / a SIABOT-ot”, „ki vagy” → a `szandek()`
+    # tölti elő; a lap a futó kódból áll össze (a régi memória-leírás meghaladott)
+    "onismeret": __import__("kepessegek").REJTETT_KATEGORIA,
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.
@@ -720,7 +726,9 @@ def szandek(szoveg: str, elozo: str = "") -> list[str]:
     signal = bool(_SIGNAL_MINTA.search(s))
     if signal and not _EMAIL_MINTA.search(s):
         kat = [k for k in kat if k != "levelezes"]
-    return [k for k in KATEGORIAK if k in kat] + (["signal_uzenet"] if signal else [])
+    onismeret = __import__("kepessegek").szandek(szoveg)      # 12-02: „mit tudsz / mutasd be a SIABOT-ot”
+    return ([k for k in KATEGORIAK if k in kat] + (["signal_uzenet"] if signal else [])
+            + (["onismeret"] if onismeret else []))
 
 
 # ══ STRATÉGIAI MÓD (2026-11-24, strategiai.py) ═════════════════════════════════════════════════════════════════

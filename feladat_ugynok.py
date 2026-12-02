@@ -1072,7 +1072,8 @@ FELDWEBEL_ENGEDETT = frozenset({
     "gmail_search", "read_gmail_attachment", "search_memory", "read_memory", "list_tasks", "tudasbazis",
     "helyi_fajl",           # 11-23: a Kommandant gépén lévő fájl (Downloads, Desktop) — csak Claude-modellű ügynöknek
     "magyar_kozlony",       # 11-24: kinevezés, kitüntetés a hivatalos lapban (nyilvános adat — SF-ügynöknek is)
-    "utazas"})              # 12-01: repülő (Google Flights, Ryanair), szállás (Booking), csomag (irodák) — nemzetközi ár
+    "utazas",               # 12-01: repülő (Google Flights, Ryanair), szállás (Booking), csomag (irodák) — nemzetközi ár
+    "kepessegek"})          # 12-02: a SIABOT képességlapja (mit tud ma a rendszer) — csak olvas, nem-Claude: nevek nélkül
 #: Külső MCP-k: tiszta adatkeresők (a Kommandant döntése, 11-22 — a Nachtschichtével azonos lista).
 #: 12-01: + Trivago (szállásár-metakereső, kulso_mcp) — a feladat-ügynöknek igen; a Nachtschichtnek nem (az a
 #: Kommandant leveleiből, naptárából dolgozik, kimenő webút nélkül)

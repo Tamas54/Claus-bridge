@@ -101,6 +101,9 @@ import coordinator as _coordinator
 import openui_bekotes as _openui
 # SIGNAL MÁSNAK (2026-12-02): tervezet → a Kommandant jóváhagyása → aláírt tétel a gépnek (signal_kuld.py)
 import signal_kuld as _signal_kuld
+# KÉPESSÉGLAP (2026-12-02, kepessegek.py): a SIABOT önismerete a futó kódból (`kepessegek`) — halasztva, a `memoria` és a
+# rejtett `onismeret` kategóriában („mit tudsz”, „mutasd be magad / a SIABOT-ot”: a `szandek()` tölti elő); csak olvas
+import kepessegek as _kepessegek
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -421,6 +424,7 @@ TOOLS.append(__import__("utazas").UTAZAS_DEF)
 # 12-02 (Hermes h1, memoria_mag.py): `memory` (USER/MEMORY) + `session_search` — halasztva, a `memoria` kategóriában
 TOOLS += _memoria.eszkoz_definiciok()
 TOOLS += [_signal_kuld.ESZKOZ_DEF]
+TOOLS += [_kepessegek.ESZKOZ_DEF]
 
 # Tools that need confirmation before execution
 #: Egy válaszban legfeljebb ennyi modellkör (az utolsó eszköz nélkül, a szintézisé). A kombinált feladat (hír + szám
@@ -2079,6 +2083,11 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # TARTÓS MEMÓRIA + RÉGI BESZÉLGETÉSEK (12-02, Hermes h1): csak Claude-modellnek (a Kommandant személyes adata)
         import asyncio as _aio
         return await _aio.to_thread(_memoria.vegrehajt, name, args or {}, kor=kor, modell=modell, get_db=ctx.get_db)
+    if name == _kepessegek.ESZKOZ:
+        # KÉPESSÉGLAP (12-02): az eszközkészlet, a kapcsolók, a csatornák élőben; nem-Claude modell a Kommandant saját
+        # neveit nem kapja (`kepessegek.hiv`). Csak olvas, sosem dob
+        return await _kepessegek.hiv(args or {}, keszlet=_eszkozkeszlet, get_db=getattr(ctx, "get_db", None),
+                                     modell=modell)
     if name in _ugyintezes.ESZKOZOK:
         return await _ugyintezes.hiv(name, args or {}, kor=kor)
     if name == "ugynok":

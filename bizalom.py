@@ -231,6 +231,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "session_search": "olvas",
     # 12-02 (signal_kuld.py): a Signal-üzenet másnak — a hívás TERVEZET; a küldés a Kommandant jóváhagyása után
     "signal_kuld": "tervezet", "signal_kuldes": "kuld",
+    # 12-02 (kepessegek.py): a SIABOT képességlapja a futó kódból — csak olvas
+    "kepessegek": "olvas",
 }
 
 #: Az Echolot kifelé ható al-eszközei (a feladat-ügynök `ECHOLOT_KIFELE`-jével egyezik; a teszt őrzi)
@@ -542,6 +544,8 @@ BELSO_EREDMENY = frozenset({
     "szolgaltatas",
     # 11-29 (08/A): az előkészítés ügy-mentésének nyugtája (a Bridge szövege)
     "ugy_ment",
+    # 12-02 (kepessegek.py): a képességlap a Bridge saját szövege a futó kódból (a nevek azonosítók, nem kívülről jött szöveg)
+    "kepessegek",
 })
 
 

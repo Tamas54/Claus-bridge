@@ -98,6 +98,11 @@ def _felulet(s: str) -> bool:
     return openui_bekotes.szandek(s)
 
 
+def _onismeret(s: str) -> bool:
+    import kepessegek
+    return kepessegek.szandek(s)
+
+
 JEGYZEK: tuple[Felismero, ...] = (
     Felismero("faber_onfejleszto", _faber, "server._handle_telegram_message → Faber FEJLESZT", True,
               "állítsd be magadnak az árfolyam-figyelő eszközt", "valasz"),
@@ -113,6 +118,8 @@ JEGYZEK: tuple[Felismero, ...] = (
               "bontsd szét ezt a kutatást, és csinálják párhuzamosan", "elotoltes"),
     Felismero("felulet", _felulet, "responder → openui_bekotes.kell_elotoltes (előtöltés, csak kabin-körben)", False,
               "mutasd táblázatban a három ajánlatot", "elotoltes"),
+    Felismero("onismeret", _onismeret, "responder → eszkoz_ut.szandek (előtöltés: a képességlap, kepessegek.py)", False,
+              "mutasd be a SIABOT-ot", "elotoltes"),
     Felismero("tanulokor_tanuld", _tanuld, "responder._eljaras_kor → tanulokor.kor_utan (a kör UTÁN: skill)", False,
               "ebből csinálj skillt", "utana"),
     # a „jegyezd meg” KÉT réteget indít, szándékosan: a körbe a memória-eszköz (tartos_memoria, előtöltés) ÉS a kör után

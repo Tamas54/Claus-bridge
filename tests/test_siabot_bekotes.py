@@ -55,7 +55,7 @@ def test_a_bekotes_minden_horgot_bekot_es_nem_halmoz():
     import munkasor
     a = SB.bekot()
     assert a == {"munkasor": "ok", "faber_javaslat": "ok", "skill_tervrajz": "ok", "napi_sor": "ok",
-                 "csatorna_jelolo": "ok"}
+                 "csatorna_jelolo": "ok", "elesites_naplo": "ok"}
     SB.bekot()
     assert munkasor.kesz_kapuk().count("bizonyitek") == 1
     assert [n for n, _ in munkasor._JELZES_HORGOK].count("incidens") == 1

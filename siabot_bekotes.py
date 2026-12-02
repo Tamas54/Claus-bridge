@@ -43,6 +43,8 @@ A BEKÖTÉSEK (mi → mivel)
    saját számlálójából (nincs második jel). Kapcsoló: `HASZNALAT_FABER` (alap `be`), `HASZNALAT_FABER_MAX` (3 / hét).
 7. CSATORNÁK ↔ FENYEGETÉS-JELÖLÉS: a bejövő csatornaszöveg (e-mail, Signal …) a modell előtt a h4 jelölőjén megy át
    (`fenyegetes.vizsgal`): gyanús tartalomnál egy figyelmeztető sor kerül elé; eldobás nincs.
+8. ÉLESÍTÉS → KÉPESSÉGLAP (12-02): induláskor a futó commit (`RAILWAY_GIT_COMMIT_SHA`) a képességlap élesítés-
+   naplójába (`kepessegek.elesites_rogzit`, háttérszálon; Railway-változó nélkül semmit nem ír).
 
 MIT AD
 ------
@@ -479,8 +481,15 @@ def bekot(*, get_db: Callable | None = None, bot_token: Callable[[], str] | None
         import csatornak
         csatornak.bejovo_jelolo(csatorna_jelolo)
 
+    def _elesites():
+        # 12-02 (kepessegek.py): a futó commit (RAILWAY_GIT_COMMIT_SHA) a képességlap élesítés-naplójába — háttérszálon,
+        # hogy a Postgres lassúsága az indulást ne tartsa fel; a hívás maga sosem dob
+        import threading
+        import kepessegek
+        threading.Thread(target=kepessegek.elesites_rogzit, daemon=True, name="kepessegek-elesites").start()
+
     for nev, fv in (("munkasor", _munkasor), ("faber_javaslat", _faber), ("skill_tervrajz", _skill),
-                    ("napi_sor", _napi_sor), ("csatorna_jelolo", _csatorna)):
+                    ("napi_sor", _napi_sor), ("csatorna_jelolo", _csatorna), ("elesites_naplo", _elesites)):
         _hivas(nev, fv)
     return allapot()
 
