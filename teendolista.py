@@ -37,8 +37,7 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-import atvett  # noqa: F401 — az atvett/ a sys.path-ra kerül
-from hermes_agent.tools.todo_tool import (MAX_TODO_RESULT_CHARS, TODO_SCHEMA, VALID_STATUSES, TodoStore,
+from atvett.hermes_agent.tools.todo_tool import (MAX_TODO_RESULT_CHARS, TODO_SCHEMA, VALID_STATUSES, TodoStore,
                                           todo_tool, tool_error)
 
 logger = logging.getLogger("teendolista")

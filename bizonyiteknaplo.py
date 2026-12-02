@@ -92,8 +92,7 @@ def bekapcsolva() -> bool:
 
 
 def _osztalyozo():
-    import atvett  # noqa: F401 — az atvett/ a sys.path-ra kerül
-    from hermes_agent.agent import verification_evidence
+    from atvett.hermes_agent.agent import verification_evidence
     return verification_evidence
 
 

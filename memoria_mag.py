@@ -16,7 +16,7 @@ HOGYAN
     teszt alatt memória-tár, ugyanazzal a felülettel (`MemTar`), és ezt a kabin kimondja.
   * A LOGIKA a Hermesé, szó szerint átvéve (`atvett/hermes_agent/tools/memory_tool*.py`): túlírásnál HIBA (nincs csendes
     csonkolás), a hibában a mostani bejegyzések, és az ügynöknek EGY kötegben kell kidobnia/rövidítenie; fenyegetésminta-
-    szűrés minden írásra (`memory_threat_scan`, az ő mintáik); a betöltéskor befagyasztott pillanatkép.
+    szűrés minden írásra (a Hermes `approval/threat_patterns` — az egyetlen példány, szigorú hatókör); a betöltéskor befagyasztott pillanatkép.
   * HATÓKÖR: USER = egy EMBER (a Kommandant; Réka a saját YoungeReka-példányában külön); MEMORY = ügynökönként/botonként
     (feldwebel, leutnant, ugynok:<id>, faber…: a Hermes „bots” mintája). Nem-core példány CSAK a sajátját látja, másét
     soha (`hozzafer`); a Kommandant oldala (core) a nem-core példány tárát sem látja.

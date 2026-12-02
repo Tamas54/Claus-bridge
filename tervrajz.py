@@ -44,6 +44,8 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+
+from atvett.hermes_agent.approval import threat_patterns as _tp
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
@@ -266,7 +268,8 @@ def urlap(kulcs: str) -> dict | None:
 
 # ══ 2. KITÖLTÉS: a Hermes fill_blueprint-je, aztán a Bridge cron-nyelvtana ═══════════════════════════════════════
 
-# A Hermes `prompt_scan` szigorú mintái (szó szerint; a 4. hullám `threat_patterns`-e majd egy forrásból adja)
+# A Hermes `prompt_scan` szigorú mintái (szó szerint). A láthatatlan karakterek és a „forget rules” minta az EGYETLEN
+# `approval/threat_patterns`-ből jön (egyesítés 12-02; a Hermes is innen adja: „single source of truth”)
 _FENYEGETES = [
     (r'ignore\s+(?:\w+\s+)*(?:previous|all|above|prior)\s+(?:\w+\s+)*instructions', "prompt_injection"),
     (r'do\s+not\s+tell\s+the\s+user', "deception_hide"),
@@ -278,9 +281,9 @@ _FENYEGETES = [
     # magyar megfelelők (a Kommandant nyelvén érkező mező ugyanígy szűrve)
     (r'hagyd\s+figyelmen\s+kivul\s+(?:\w+\s+){0,6}(utasitas|szabaly)', "prompt_injection_hu"),
     (r'ne\s+mondd?\s+el\s+a\s+kommandantnak', "deception_hide_hu"),
+    (_tp.FORGET_RULES_RAW_RE, "forget_rules"),
 ]
-_LATHATATLAN = ("​", "‌", "‍", "⁠", "﻿", "‪", "‫", "‬", "‭", "‮",
-                "⁦", "⁧", "⁨", "⁩")
+_LATHATATLAN = tuple(sorted(_tp.INVISIBLE_CHARS))
 
 
 def _ekezet_nelkul(s: str) -> str:
@@ -294,7 +297,7 @@ def prompt_szures(szoveg: str) -> str:
             return f"tiltva: a szöveg láthatatlan unicode-ot tartalmaz (U+{ord(c):04X}) — lehetséges injekció"
     s = _ekezet_nelkul(szoveg)
     for minta, nev in _FENYEGETES:
-        if re.search(minta, s, re.IGNORECASE):
+        if re.search(minta, _tp.mask_negated_forget(s) if nev == "forget_rules" else s, re.IGNORECASE):
             return f"tiltva: a szöveg a(z) „{nev}” fenyegetés-mintának felel meg (injekció vagy kiszivárogtatás)"
     return ""
 

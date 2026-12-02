@@ -27,8 +27,8 @@ import re
 from contextvars import ContextVar
 from typing import Any, Optional
 
-from atvett.hermes_agent.tools.memory_threat_scan import first_threat_message as _first_threat_message
-from atvett.hermes_agent.tools.memory_threat_scan import scan_for_threats
+from atvett.hermes_agent.approval.threat_patterns import first_threat_message as _first_threat_message
+from atvett.hermes_agent.approval.threat_patterns import scan_for_threats
 
 logger = logging.getLogger("memoria.store")
 
