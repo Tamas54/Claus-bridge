@@ -818,6 +818,7 @@ async def _kor_fut(kor: dict) -> None:
     finally:
         k.nyitva = False
         kor["vege"] = _most()
+        __import__("kabin_jelzes").kor_vege(kor)   # 12-02: 45 mp után olvasatlan → ntfy-jelzés (KABIN_JELZES; nem dob)
 
 
 def _kor_kifele(kor: dict) -> dict:
@@ -2557,6 +2558,8 @@ API_UTAK = [
 API_UTAK += __import__("memoria_kabin").utak(_vedett, _torzs)
 # 12-02 (egyesítés, skill_kabin.py): az Eljárások lap skill-műveletei — napló, visszavonás, zár, kitűzés, archívum, telepítés
 API_UTAK += __import__("skill_kabin").utak(_vedett, _torzs)
+# 12-02 (kabin_jelzes.py): az olvasás-nyugta — a kész kört a látható kabin nyugtázza (különben 45 mp után ntfy-jelzés)
+API_UTAK += __import__("kabin_jelzes").utak(_vedett, lambda: _KOROK)
 
 
 def regisztral(app, deps: dict) -> None:

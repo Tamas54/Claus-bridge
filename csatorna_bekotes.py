@@ -6,6 +6,12 @@ A KOMMANDANT DÖNTÉSEI (11-29)
 * A bizalmi kapu tesztfunkció (`BIZALOM_MOD` alapból `arnyek`). Új csatornán KÜLDENI — a válaszra is értve — csak
   akkor lehet, ha `bizalom.elesitve()` igaz ÉS a csatorna saját kapcsolója be van kapcsolva:
   `CSATORNA_<NÉV>_KULDES=1`. Alapból minden KI. Ha a válasz nem mehet ki, a kör NEM fut (`csatornak.Kozpont`).
+* KIVÉTEL — GAZDA-JELZÉS (12-02, `gazda_jelzes.py`; a Kommandant 12-02: „A csatornák közül valamit ki kéne
+  próbálni.”): a Kommandant SAJÁT telefonjára (ntfy, a `NTFY_TOPIC`-ra, `CSATORNA_NTFY_KULDES=1`) menő, gépi sablonú,
+  TARTALOM NÉLKÜLI jelzés élesített kapu nélkül is megy (`Kozpont.jelez`). A kapu a MÁSNAK menő küldést őrzi; ez olyan,
+  mint a Telegram-értesítés neki. Más címzett, más csatorna, a modell szövege → változatlanul ez a `kuldhet` dönt.
+  Ma egy használója van: a KABIN-JELZÉS (`kabin_jelzes.py`, `KABIN_JELZES=ntfy`).
+* Az ntfy CSAK KIMENŐ (`csatornak.CSAK_KIMENO`): a témára bárki írhat, aki ismeri — onnan nem jön parancs.
 * Üres `CSATORNAK` mellett semmi nem indul: se szál, se kapcsolat. A bejövő irány az engedélylista
   (`CSATORNA_<NÉV>_ENGEDETT`) nélkül zárva marad.
 * Alap sorrend (`SORREND`): Signal → WhatsApp → Discord → e-mail, amíg a Kommandant mást nem mond.
@@ -173,11 +179,14 @@ def elsodleges() -> str:
 
 
 def gazda(csatorna: str) -> str:
-    """A Kommandant címe a csatornán: `CSATORNA_<NÉV>_GAZDA`, különben az engedélylista első tagja."""
+    """A Kommandant címe a csatornán: `CSATORNA_<NÉV>_GAZDA`, különben az engedélylista első tagja; az ntfy-n (csak
+    kimenő, engedélylista nélkül) a `NTFY_TOPIC` téma."""
     g = (os.environ.get(f"CSATORNA_{csatorna.upper()}_GAZDA") or "").strip()
     if g:
         return g
     lista = [s.strip() for s in (os.environ.get(f"CSATORNA_{csatorna.upper()}_ENGEDETT") or "").split(",") if s.strip()]
+    if not lista and csatorna == "ntfy":
+        return (os.environ.get("NTFY_TOPIC") or "").strip()
     return lista[0] if lista else ""
 
 
@@ -593,6 +602,17 @@ async def ertesit_surgos(szoveg: str):
 
 # ══ 8. A KABIN „CSATORNÁK” KÁRTYÁJA ═══════════════════════════════════════════════════════════════════════════════
 
+def _gazda_jelzes_sor() -> str:
+    """Az ntfy sorának kiegészítője: a gazda-jelzés (a kapu kivétele) és a kabin-jelzés állása."""
+    try:
+        import kabin_jelzes
+        jel = "be" if kapcsolo(kuldes_valtozo("ntfy")) else "ki"
+        return (f" · saját jelzés a telefonodra (tartalom nélkül, kapu nélkül is): {jel}"
+                f" · kabin-jelzés: {kabin_jelzes.allapot_szoveg()}")
+    except Exception as e:  # noqa: BLE001 — a kártya sora nem állíthatja meg a kártyát
+        return f" · (a jelzés állapota nem olvasható: {type(e).__name__})"
+
+
 def kabin_allapot() -> dict:
     kert = nevek()
     kp = _KOZPONT.allapot() if _KOZPONT is not None else {"elo": {}, "kimaradt": {}, "eldobott_uzenet": 0,
@@ -613,19 +633,22 @@ def kabin_allapot() -> dict:
         hermes = csatorna_hermes.illeszto(n) == "hermes"
         if n == "email" and not hermes:
             bejovo = "zárva (csak kimenő)"
-        elif n == "ntfy":
-            bejovo = ("nyitva · a téma(k) az engedélylistán" if engedettek else "zárva (nincs engedélylista)")
+        elif n in csatornak.CSAK_KIMENO:
+            bejovo = "zárva — csak kimenő jelzés (a témára bárki írhat, aki ismeri: onnan nem jön parancs)"
         else:
             bejovo = (f"nyitva · {len(engedettek)} engedett feladó" if engedettek else "zárva (nincs engedélylista)")
         hook = {"whatsapp": "/hook/whatsapp", "twilio": "/hook/twilio"}.get(n, "")
         if n == "signal":
             hook = "nem kell (a Bridge kapcsolódik a signal-cli démonhoz)" if hermes else "/hook/signal/<titok>"
+        kuldes = "élesítve" if kuld else (
+            f"nincs élesítve (kapu: {bizalom.MOD_NEV.get(bizalom.mod(), bizalom.mod())}; "
+            f"{kuldes_valtozo(n)}: {'be' if kapcsolo(kuldes_valtozo(n)) else 'ki'})")
+        if n == "ntfy":
+            kuldes += _gazda_jelzes_sor()
         lista.append({
             "nev": n, "cim": NEV.get(n, n), "kert": n in kert, "allapot": allapot, "ok": kp["kimaradt"].get(n, ""),
             "illeszto": "Hermes" if hermes else "OpenJarvis", "bejovo": bejovo,
-            "kuldes": "élesítve" if kuld else (
-                f"nincs élesítve (kapu: {bizalom.MOD_NEV.get(bizalom.mod(), bizalom.mod())}; "
-                f"{kuldes_valtozo(n)}: {'be' if kapcsolo(kuldes_valtozo(n)) else 'ki'})"),
+            "kuldes": kuldes,
             "kuldes_el": kuld, "hook": hook,
             "hianyzik": hianyzik(n),
         })

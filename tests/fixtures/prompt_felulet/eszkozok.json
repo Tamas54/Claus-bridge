@@ -1832,7 +1832,7 @@
      "type": "string"
     },
     "szurok": {
-     "description": "Csak ezekből a forrásokból (elhagyható). Döntés: jegyzet, atirat; kód: kod, commit.",
+     "description": "Csak ezekből a forrásokból (elhagyható). Döntés: jegyzet, atirat; a Bridge tanulókörének és ügynökeinek tanulsága: bridge_jegyzet; kód: kod, commit.",
      "items": {
       "enum": [
        "jegyzet",
@@ -1852,7 +1852,8 @@
        "web_memoria",
        "google_sajat",
        "google_profil",
-       "google_havi"
+       "google_havi",
+       "bridge_jegyzet"
       ],
       "type": "string"
      },

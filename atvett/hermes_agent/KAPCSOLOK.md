@@ -83,9 +83,15 @@ A tanulókör (2. kör): `TANULOKOR` = **ÁRNYÉK** (alap; a kör lefut, másola
 | `CSATORNA_GEPELES` / `CSATORNA_MEDIA_KONYVTAR` / `CSATORNA_MEDIA_MAX_BAJT` | BE / temp / — | gépelés-jelzés; a média-gyorsítótár helye és plafonja | — |
 | `SZEMELYES_CSATORNAK` | `email` | ezeken minden üzenet személyes jelet kap (csak Claude) | a levél személyes |
 | `NTFY_TOPIC` / `NTFY_TOKEN`, `SIGNAL_*`, `WHATSAPP_*`, `TWILIO_*`, `EMAIL_*` | — | a csatornák beállításai (csatornak.md 6. pont) | a Kommandant szerzi be őket |
+| `KABIN_JELZES` / `KABIN_JELZES_MP` (12-02) | **KI** / 45 | `ntfy`: ha a kabinból indított kör véget ér, és ennyi mp után is olvasatlan, egy tartalom nélküli push megy a Kommandant ntfy-témájára (a gazda-jelzés kivételén, élesített bizalmi kapu NÉLKÜL is) | új csatorna a telefonon: cli-Claus kapcsolja be, amikor a Kommandant feliratkozott |
+
+**A gazda-jelzés (12-02, `gazda_jelzes.py`, csatornak.md 7. pont):** a bizalmi kapu szűk kivétele. Kapu nélkül CSAK
+akkor megy, ha (1) a csatorna az ntfy és `CSATORNA_NTFY_KULDES=1`, (2) a címzett a `NTFY_TOPIC`, (3) a szöveg gépi
+sablonból jön. Az ntfy CSAK KIMENŐ: a témára írt üzenet nem jut a Bridge-hez. **Az ntfy-próba útja:** `CSATORNAK=ntfy`,
+`NTFY_TOPIC=<python gazda_jelzes.py tema>`, `CSATORNA_NTFY_KULDES=1`, `KABIN_JELZES=ntfy`. Engedélylista nem kell.
 
 **ntfy mint értesítő (`ERTESITES_CSATORNA=ntfy`) — az út, ha a Kommandant kéri:** `CSATORNAK=ntfy`, `NTFY_TOPIC` (+
-ajánlott `NTFY_TOKEN`), `CSATORNA_NTFY_ENGEDETT=<téma>`, `CSATORNA_NTFY_KULDES=1`, és **`BIZALOM_MOD=el`** (a küldés
+ajánlott `NTFY_TOKEN`), `CSATORNA_NTFY_KULDES=1`, és **`BIZALOM_MOD=el`** (az értesítő TARTALMAT visz, ezért a küldés
 csak élesített bizalmi kapuval megy; ma nem éles → minden értesítés a Telegramra esik vissza). Ekkor a közös értesítő
 (`csatorna_bekotes.ertesit`, a cron-hibák, az automatizmus, a közlés-figyelő, az ügyvivő, a Kassza) ntfy-pushként megy
 (próba: `test_ertesites_a_szerver_hurkarol_a_csatorna_szal_hurkan_megy_ki_ntfy_pushkent`). NEM megy rajta: a javaslat-

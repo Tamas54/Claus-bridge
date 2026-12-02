@@ -30,7 +30,7 @@ illesztője minden csatornán teljesebb. Az átvétel azon múlt, hogy a gateway
 | **Signal** | **Hermes** (signal-cli démon) | SSE-vel fogad, így nem kell webhook-továbbító: a Bridge kapcsolódik ki. Van benne sebességkorlát-ütemező, Retry-After, saját visszhang és „Jegyzet magamnak” szűrés, 👀/✅ reakció, gépelés, Signal-stílusok darabolva, AAC→M4A. Más háttér, mint az OJ `signal-cli-rest-api`-ja (`CSATORNA_SIGNAL_ILLESZTO=openjarvis`: a régi). |
 | **SMS** (Twilio, Bridge-név: `twilio`) | **Hermes** `sms` | REST SDK nélkül, aláírás port-változattal, MessageSid-ismétlésszűrés, saját szám szűrése, markdown lecsupaszítva. Nyilvános cím nélkül nem indul. Az OJ-nak a `twilio` SDK kell, és az aláírást nem nézi. |
 | **E-mail** | **Hermes** `email` | A feladót SPF/DKIM/DMARC igazolja (rögzített `authserv-id`), a levél törzse csak a fejléc-engedély után töltődik le, automatikus feladók kiszűrve, szál-követés. Az OJ bárkit beengedne hamis `From`-mal, ezért nálunk eddig csak kimenő volt. |
-| **ntfy** | **Hermes** (ÚJ) | Push a telefonra (ntfy.sh vagy saját szerver), és vissza is lehet írni. Új függőség nem kell (httpx). |
+| **ntfy** | **Hermes** (ÚJ) | Push a telefonra (ntfy.sh vagy saját szerver). Új függőség nem kell (httpx). 12-02: **csak kimenő**, a bejövő irány zárva (7. pont). |
 | Discord | OpenJarvis (marad) | A Hermesé jobb, de 9,7 ezer sor, és mélyen a gatewayhez kötött (slash-parancs-szinkron, jóváhagyó nézetek, hangcsatorna, HERMES_HOME). Az OJ két hibáját a Kozpont fedi: a kezelő nem blokkol (`_szalrol`), a 2000 jeles darabolást a `HOSSZ` adja. |
 | Slack | OpenJarvis (marad) | A Hermesé 8,5 ezer sor, Block Kit-jóváhagyással és slash-parancsokkal. Az OJ saját-üzenet hurkát az engedélylista és a bot-hurok-őr fogja meg. |
 | Matrix | OpenJarvis (marad, csak küldés) | A Hermesé E2EE-vel jár, és a kripto-tár SQLite/asyncpg. Az OJ hibája: a tranzakció-azonosító újraindulás után ismétlődik (lásd 5., nyitott). |
@@ -46,7 +46,7 @@ illesztője minden csatornán teljesebb. Az átvétel azon múlt, hogy a gateway
 
 | Hermes-platform | Döntés | Indok |
 |---|---|---|
-| **ntfy** | **ÁTVÉVE** | Olcsó push a telefonra, ez lehet a kabin-jelzés útja (`ERTESITES_CSATORNA=ntfy`, vagy közvetlenül `Kozpont.kuld("ntfy", …)`). Alapból KI. |
+| **ntfy** | **ÁTVÉVE** | Olcsó push a telefonra. 12-02: ez a kabin-jelzés útja (`kabin_jelzes.py`, a gazda-jelzés kivételén: 7. pont). Alapból KI. |
 | simplex | nem | Külön, mindig futó `simplex-chat` démon kellene hitelesítetlen helyi sockettel, a helyi tára (valószínűleg) SQLite. A privát üzenetet a Signal lefedi. |
 | a2a (ügynök–ügynök) | most nem (lásd 6.) | Csatornaként sértené a kaput: a bejövő ügynök-kérésre az élő, memóriás ülés tervezet nélkül válaszolna, és az `a2a_call` azonnal küld. A protokoll-réteg (`protocol.py`: agent card, JSON-RPC, feladat-állapotok; `card_signature.py`; a `security.py` hitelesítése) a mi Starlette-utunk mögé tehető: a `_rpc_*` metódusok szótárt adnak, csak a stream és a subscribe ír közvetlenül a socketre. Ha kell, külön csomag, kimenő hívás tervezetig. |
 | raft | nem | Egy szűk réteget kiszolgáló SaaS, a gépre telepített `raft` parancssor kell hozzá, és válaszolni csak shellből lehet. |
@@ -97,6 +97,8 @@ illesztője minden csatornán teljesebb. Az átvétel azon múlt, hogy a gateway
 - `csatornak.py` (Kozpont): `indit_async`, bot-hurok-őr, összevonás, napló, bejövő-jelölő horog, személyes jel.
 - `csatorna_bekotes.py`: Hermes-gyárak az indításban, webhook → Hermes-illesztő, kabin-kártya (ntfy, illesztő-név).
 - `server.py`: NEM változott (a `csatorna_bekotes.regisztral()` köti az utakat).
+- (12-02, 7. pont) `gazda_jelzes.py`: a bizalmi kapu szűk kivétele (a gazda-jelzés). `kabin_jelzes.py`: a kabin-jelzés és
+  az olvasás-nyugta útja. `csatorna_hermes._ntfy_alosztaly`: az ntfy csak kimenő, a cím és a link a sablonból.
 
 ---
 
@@ -130,6 +132,10 @@ illesztője minden csatornán teljesebb. Az átvétel azon múlt, hogy a gateway
 6. **Magyar szöveg:** a Kommandantnak szóló illesztő-szövegek (Signal-ütemezés, újraküldés-jelölés) magyarul vannak,
    a levél tárgya „Claus”.
 7. **Csoport nem kör:** a csoportüzenet sosem a Kommandant személyes kérése, a Kozpont elé sem jut.
+8. **Az ntfy csak kimenő (12-02):** a Hermes-illesztő kétirányú (a téma figyelése + visszhang-címke). Nálunk a téma
+   figyelése nem indul, a Kozpont az ntfy-ról jövő üzenetet eldobja. Ok: a témára bárki írhat, aki ismeri, tehát onnan
+   nem jöhet parancs. A „hermes-agent” címke sem megy ki (nincs bejövő irány, amit szűrne; a telefonon a mi nevünk áll).
+9. **A gazda-jelzés kivétele (12-02):** lásd 7. pont.
 
 ---
 
@@ -156,7 +162,7 @@ a név, és két kapcsoló (`CSATORNA_<NÉV>_ENGEDETT` a Kommandant azonosítój
 
 | Csatorna | Melyik illesztő fut | Mi kell a bekapcsoláshoz | Becsült idő | Kockázat |
 |---|---|---|---|---|
-| **ntfy** (push a telefonra) | Hermes | Az ntfy app a telefonra, feliratkozás egy hosszú, véletlen témára. Ajánlott egy ingyenes ntfy.sh-fiók a hozzáférési kulcshoz. Env: `NTFY_TOPIC`, `NTFY_TOKEN` (ajánlott), `CSATORNA_NTFY_ENGEDETT=<téma>`. Ha minden értesítés ide menjen: `ERTESITES_CSATORNA=ntfy`. | 10 perc | A téma neve a jelszó. Kulcs nélkül aki kitalálja, olvashatja és írhatja. Az ntfy.sh nem végpont-titkosított, ezért személyes adat ne menjen pushban. Webhook nem kell. |
+| **ntfy** (push a telefonra) | Hermes (csak kimenő) | Az ntfy app a telefonra, feliratkozás egy 32 jeles véletlen témára (`python gazda_jelzes.py tema`). Env: `CSATORNAK=ntfy`, `NTFY_TOPIC`, `CSATORNA_NTFY_KULDES=1`, a kabin-jelzéshez `KABIN_JELZES=ntfy`. Engedélylista nem kell (bejövő nincs). A kabin-jelzéshez a bizalmi kapu élesítése NEM kell (7. pont). Ha minden értesítés ide menjen: `ERTESITES_CSATORNA=ntfy` — az tartalmat visz, ezért az a kapu élesítésével jár. | 10 perc | A téma neve a jelszó. Az ntfy.sh nem végpont-titkosított, ezért pushban csak a tartalom nélküli jelzés megy. Webhook nem kell. |
 | **E-mail** | Hermes | Egy SAJÁT postafiók a Bridge-nek (nem a Kommandant Gmailje), alkalmazásjelszóval. Env: `EMAIL_ADDRESS`, `EMAIL_PASSWORD`, `EMAIL_IMAP_HOST`, `EMAIL_SMTP_HOST`, `EMAIL_AUTHSERV_ID` (a fogadó szerver neve, pl. `mx.google.com`), `CSATORNA_EMAIL_ENGEDETT=<a Kommandant címe>`. | 30 perc | Csak igazolt (DMARC/SPF/DKIM) feladó jut be. Az idegen levelet a postafiókban olvasottra állítja, ezért kell saját fiók. A levél személyes, csak Claude kapja. |
 | **SMS** (Twilio) | Hermes | Twilio-fiók és szám (fizetős, ezt a Kommandant intézi). Env: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `BRIDGE_PUBLIC_URL`. Webhook: `https://<bridge>/hook/twilio`. A `requirements.txt`-be fel kell venni: `aiohttp`. | 30–60 perc | Üzenetenként díjas, és az SMS nem titkosított. |
 | **Signal** | Hermes (signal-cli démon) | Egy külön szám a Bridge-nek (SIM vagy virtuális, ezt a Kommandant szerzi be). Egy új Railway-szolgáltatás: `signal-cli daemon --http`, belső hálózaton. A regisztrációs kód a Kommandant telefonjára jön, tehát jelen kell lennie. Env: `SIGNAL_HTTP_URL`, `SIGNAL_ACCOUNT`, `CSATORNA_SIGNAL_ENGEDETT=+36…`. Webhook nem kell. | 1–2 óra | A signal-cli nem hivatalos kliens, protokollváltásnál frissíteni kell. A legbiztonságosabb csatorna (végpont-titkosított). |
@@ -170,3 +176,50 @@ a név, és két kapcsoló (`CSATORNA_<NÉV>_ENGEDETT` a Kommandant azonosítój
 **Javaslat a sorrendre:** az **ntfy** elsőnek (10 perc, nem kell webhook és új függőség, és megoldja a kabin-jelzést).
 Utána a **Signal**, ha a Kommandant kéri a legbiztonságosabb kétirányú csatornát. Az **e-mail** akkor, ha a Bridge-nek
 saját postafiókot nyitunk.
+
+---
+
+## 7. Az első próba: az ntfy (12-02)
+
+A Kommandant, 12-02: „A csatornák közül valamit ki kéne próbálni.” Az első az ntfy: push a telefonra, fiók, webhook
+és új függőség nélkül. Az első dolga a kabin-jelzés (az OpenBot-szabály, `~/Claus/refs/openbot_frissites_20261202.md`).
+
+### A bizalmi kapu kivétele: a GAZDA-JELZÉS (`gazda_jelzes.py`)
+
+A Kommandant, 11-29: „A bizalmi kaput még nem élesítjük.” A kapu célja, hogy kifelé, MÁSNAK semmi ne menjen a
+jóváhagyása nélkül. A Kommandant saját telefonjára menő, tartalom nélküli jelzés nem ilyen cselekvés: ugyanaz, mint ma
+a Telegram-értesítés neki (a kapu `tervezet` osztálya: „a Kommandant elé kerül … kifelé nem hat”). Ezért ez az egy
+fajta küldés `BIZALOM_MOD=el` nélkül is mehet, ha MIND a három igaz:
+
+1. a csatorna a Kommandant saját jelzőcsatornája: ma csak az ntfy, a `CSATORNA_NTFY_KULDES=1` kapcsolóval;
+2. a címzett a gazda: a `NTFY_TOPIC` téma (a kiadási téma és az élő illesztő témája is ez);
+3. a szöveg a gépi jelzés-sablonból jön (`gazda_jelzes.SABLONOK`), nem a modell szövegéből. A hívó csak `Jelzes`-t
+   adhat (a sablon kulcsa + egy fehérlistás nézet-azonosító); a szöveget, a címet és a linket a kód rakja össze.
+
+A 3. pont oka: az ntfy.sh nyilvános szerver. A téma titkos, de a tartalom ott átmegy. Ezért SZEMÉLYES TARTALOM NEM
+MEHET KI: se a kérdés, se a válasz, se név. Minden más küldés (más címzett, más csatorna, a modell szövege, a közös
+értesítő `ERTESITES_CSATORNA=ntfy`-jal) változatlanul a kapura vár. A tesztek mindkét irányt őrzik
+(`tests/test_gazda_jelzes.py`).
+
+### Bejövő irány NINCS
+
+Az ntfy-témán bárki írhat, aki ismeri. Az onnan jövő üzenet ezért nem lehet a Kommandant parancsa. A kód zárja: a téma
+figyelése el sem indul (`csatorna_hermes._ntfy_alosztaly`), és ha mégis jönne valami, a Kozpont az engedélylistától
+függetlenül eldobja (`csatornak.CSAK_KIMENO`). Teszt: `test_ntfy_csak_kimeno_a_figyelo_nem_indul_es_a_kozpont_is_eldobja`.
+
+### A kabin-jelzés (`kabin_jelzes.py`)
+
+Ha a kabinból indított kör véget ér, és `KABIN_JELZES_MP` (alap 45) mp után is olvasatlan, EGY jelzés megy: „Kész a
+válasz a kabinban · Claus” (hibánál: „A kör hibával állt meg, a részlet a kabinban · Claus”). Koppintásra a kabin annak
+az ügynöknek az ablakával nyílik. Körönként egyszer, ismétlés nincs. Kapcsoló: `KABIN_JELZES=ntfy|ki`, alap KI.
+
+Olvasottság: a kabin eddig nem tudta. A kliens 0,9 mp-enként kérdezi a kör állapotát, de ezt a háttérben futó lap is
+megteszi, SSE nincs, a „látott” jel csak a böngészőben él. Ezért új az olvasás-nyugta: a kabin-JS a kész kört akkor
+nyugtázza (`POST /api/ui/chat/{kor_id}/olvasva`), amikor a lap látható, és épp annak a beszélgetésnek a nézete van
+nyitva. Ha nem, akkor amikor azzá válik.
+
+### A próbapush
+
+`python gazda_jelzes.py proba`, 12-02: egy egyszer használatos, véletlen témára, „próba” tartalommal, a teljes úton
+(Kozpont → Hermes ntfy-illesztő), árnyékban lévő bizalmi kapuval. Az ntfy.sh válasza: **HTTP 200**.
+

@@ -7653,7 +7653,7 @@ async def tudasbazis(kerdes: str, szurok: list[str] | None = None, tol: str = ""
     memóriajegyzetek, session-átiratok, saját commitok és kód, repó-dokumentumok, a régi claude-mem, a claude.ai- és a
     Google-export, a Bridge régi anyaga. Korábbi döntés, előzmény, „ezt már csináltuk?” → ezt kérdezd.
 
-    kerdes: természetes nyelvű kérdés. szurok: csak ezekből a forrásokból (jegyzet, atirat, doksi, commit, kod,
+    kerdes: természetes nyelvű kérdés. szurok: csak ezekből a forrásokból (jegyzet, bridge_jegyzet, atirat, doksi, commit, kod,
     cm_kerdes, cm_osszegzes, cm_megfigyeles, bridge_memoria, bridge_uzenet, bridge_vita, bridge_feladat, web_atirat,
     web_projekt, web_memoria, google_sajat, google_profil, google_havi). tol: ÉÉÉÉ-HH-NN. A gépnek bekapcsolva kell
     lennie. A találat csak Claude-modellnek szól: ne add tovább SiliconFlow-ügynöknek (Kimi, DeepSeek, GLM), és ne

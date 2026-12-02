@@ -18,7 +18,9 @@ a `csatorna_masolo.py` másolja), a gateway kis felületét a kompat-réteg adja
   `EMAIL_AUTHSERV_ID`), a fejléc alapján a levél letöltése ELŐTT; automatikus feladók (noreply, bounce) kiszűrve;
   szál-követés (In-Reply-To). CSAK saját, a Bridge-nek nyitott postafiókkal (a Kommandant Gmailjével SOHA: a
   visszautasított idegen levelet olvasottra állítja).
-* NTFY — ÚJ: push-értesítés a telefonra (ntfy.sh vagy saját szerver), és vissza is lehet írni a témába.
+* NTFY — ÚJ: push-értesítés a telefonra (ntfy.sh vagy saját szerver). 12-02: CSAK KIMENŐ — a téma figyelése nem
+  indul (`_ntfy_alosztaly`): a témára bárki írhat, aki ismeri, az onnan jövő üzenet nem a Kommandant parancsa. A
+  kiadásnál a cím és a koppintásra nyíló link a gazda-jelzés sablonjából jön (`gazda_jelzes.py`).
 
 A MI SZABÁLYAINK MARADNAK FELÜL (SIABOT): a bejövő üzenet a `csatornak.Kozpont`-on megy (engedélylista, egyszer, válasz
 ott, egy kör, küldés csak élesítve, bot-hurok-őr, kézbesítés-napló); a Hermes saját engedélylistáját a MI listánkra
@@ -93,7 +95,8 @@ KELL: dict[str, list[tuple[str, str]]] = {
                               "mx.google.com) — nélküle MINDEN bejövő levél elutasítva (zárva bukik)"),
     ],
     "ntfy": [
-        ("NTFY_TOPIC", "egy hosszú, véletlen témanév (ez a cím: aki tudja, írhat bele) — vagy saját ntfy-szerver"),
+        ("NTFY_TOPIC", "egy 32 jeles véletlen témanév (`python gazda_jelzes.py tema`); a Kommandant erre iratkozik fel "
+                       "az ntfy appban — CSAK KIMENŐ: a témára írt üzenet nem jut a Bridge-hez"),
         ("NTFY_TOKEN", "ajánlott: hozzáférési kulcs (ntfy.sh fiók vagy saját szerver), hogy más ne olvassa/írja"),
     ],
 }
@@ -168,8 +171,8 @@ def beallitas(nev: str) -> tuple[PlatformConfig, dict[str, str]]:
         if not _env("EMAIL_ADDRESS") and _env("EMAIL_USERNAME"):
             atf["EMAIL_ADDRESS"] = _env("EMAIL_USERNAME")
         return PlatformConfig(), atf
-    if nev == "ntfy":
-        return PlatformConfig(), {"NTFY_ALLOW_ALL_USERS": ""}
+    if nev == "ntfy":       # bejövő nincs (CSAK KIMENŐ): az engedélylista üres, a „mindenkit enged” kapcsoló üres
+        return PlatformConfig(), {"NTFY_ALLOW_ALL_USERS": "", "NTFY_ALLOWED_USERS": ""}
     raise KeyError(nev)
 
 
@@ -242,10 +245,11 @@ class HermesCsatorna(BaseChannel):
         self._kezelok.append(handler)
 
     # kimenő
-    async def asend(self, cimzett: str, szoveg: str, *, conversation_id: str = ""):
+    async def asend(self, cimzett: str, szoveg: str, *, conversation_id: str = "", metadata: dict | None = None):
         """Az illesztő HTTP-kliense a csatorna-szál hurkán él: más hurokról (a szerver cron-értesítője: `ertesit`)
-        a küldés oda megy át, és itt várjuk meg."""
-        coro = self.adapter.send(cimzett, szoveg, reply_to=conversation_id or None)
+        a küldés oda megy át, és itt várjuk meg. `metadata`: az illesztő kiegészítői (ntfy: cím, link)."""
+        kw = {"metadata": metadata} if metadata else {}
+        coro = self.adapter.send(cimzett, szoveg, reply_to=conversation_id or None, **kw)
         h = self._hurok
         try:
             sajat = asyncio.get_running_loop() is h
@@ -370,8 +374,60 @@ def _email_alosztaly(cls):
     return BridgeHermesEmail
 
 
+def _ntfy_alosztaly(cls):
+    from atvett.hermes_agent.plugins.platforms.ntfy import adapter as up
+
+    class BridgeNtfy(cls):
+        """CSAK KIMENŐ (12-02): a téma figyelése (`_run_stream`) NEM indul — az ntfy-témán bárki írhat, aki ismeri, az
+        onnan jövő üzenet nem lehet a Kommandant parancsa. A kiadás mindig a beállított témára megy (a hívó nem
+        irányíthatja máshová); a cím és a koppintásra nyíló link a `metadata`-ból (a gazda-jelzés sablonjából). A
+        Hermes „hermes-agent” visszhang-címkéje nem kell (nincs bejövő irány, amit szűrne), és a Kommandant telefonján
+        a mi nevünk áll (SIABOT). Az utolsó kiadás HTTP-kódja: `utolso_http_kod`."""
+
+        utolso_http_kod: int | None = None
+
+        async def connect(self, *, is_reconnect: bool = False) -> bool:
+            if not up.HTTPX_AVAILABLE or not self._topic:
+                logger.warning("csatorna_hermes: ntfy — nincs httpx vagy NTFY_TOPIC")
+                return False
+
+            async def _jegyez(valasz):
+                self.utolso_http_kod = valasz.status_code
+            self._http_client = up.httpx.AsyncClient(timeout=None, event_hooks={"response": [_jegyez]})
+            self._stream_task = None
+            self._mark_connected()
+            logger.info("csatorna_hermes: ntfy él — CSAK KIMENŐ, a téma figyelése nem indul")
+            return True
+
+        async def _run_stream(self) -> None:   # védőkorlát: ha valaha bárki elindítaná, azonnal kilép
+            logger.warning("csatorna_hermes: ntfy — a bejövő figyelő zárva, nem indul")
+
+        async def send(self, chat_id, content, reply_to=None, metadata=None):
+            if not self._http_client:
+                return up.SendResult(success=False, error="HTTP client not initialized")
+            meta = dict(metadata or {})
+            fej = {**up._build_auth_header(self._token), "Content-Type": "text/plain; charset=utf-8"}
+            for kulcs, nev in (("title", "Title"), ("click", "Click")):
+                ertek = str(meta.get(kulcs) or "").strip()
+                if ertek and ertek.isascii() and "\n" not in ertek and "\r" not in ertek:
+                    fej[nev] = ertek
+            torzs = str(content or "")[:up.MAX_MESSAGE_LENGTH].encode("utf-8")
+            try:
+                r = await self._http_client.post(f"{self._server}/{self._publish_topic}", content=torzs, headers=fej,
+                                                 timeout=15.0)
+            except up.httpx.TimeoutException:
+                return up.SendResult(success=False, error="ntfy: időtúllépés")
+            except Exception as e:  # noqa: BLE001
+                return up.SendResult(success=False, error=f"{type(e).__name__}: {str(e)[:200]}")
+            if r.status_code < 300:
+                return up.SendResult(success=True, message_id=up._response_message_id(r))
+            logger.warning("csatorna_hermes: ntfy — a kiadás HTTP %d", r.status_code)
+            return up.SendResult(success=False, error=f"HTTP {r.status_code}")
+    return BridgeNtfy
+
+
 #: A Bridge vékony alosztályai az átvett osztályok fölé (az átvett fájl változatlan marad).
-ALOSZTALY = {"email": _email_alosztaly}
+ALOSZTALY = {"email": _email_alosztaly, "ntfy": _ntfy_alosztaly}
 
 
 def letrehoz(nev: str) -> HermesCsatorna:
