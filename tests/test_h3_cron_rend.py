@@ -192,7 +192,7 @@ class TestFigyelo:
         assert len(FI.diff("\n".join(map(str, range(5000))), "\n".join(map(str, range(1, 5001))))) <= \
             FI.MAX_DIFF_KAR + 40
 
-    def test_24_ora_nulla_modellhivas_valtozasra_egy(self):
+    def test_24_ora_nulla_modellhivas_valtozasra_egy(self, monkeypatch):
         forras = {"ertek": "kamat: 6,50%"}
 
         @FI.forras("teszt_kamat")
@@ -202,11 +202,17 @@ class TestFigyelo:
         CR.beallit_feladat("ugynok_kamat", figyelo_szkript="teszt_kamat")
         sor = _sor(nev="ugynok_kamat", cron="0 * * * *")
         modellhivas = []
+        import feladat_ugynok
+        monkeypatch.setattr(feladat_ugynok, "cron_indit",
+                            lambda rid: modellhivas.append(CR.ugynok_bemenet("ugynok_kamat", modell="sonnet")))
 
         def tick(t):
-            d = CR.dontes(sor, t)
-            if d and not _run(CR.elotte(sor, most=t)):
-                modellhivas.append(CR.ugynok_bemenet("ugynok_kamat", modell="sonnet"))
+            async def _egy():
+                d = CR.dontes(sor, t)
+                if d:
+                    assert await CR.elotte(sor, most=t)      # a figyelős ügynök a háttérben dől el
+                    await CR.hatter_var()
+            _run(_egy())
 
         tick(T0)                                              # első futás: alapállapot (a Hermes szerint fut)
         assert len(modellhivas) == 1 and "alapállapot" in modellhivas[0]["bemenet"]

@@ -30,7 +30,8 @@ AZ INVARIÁNSOK (a Hermes szerint; mind tesztelve)
 5. LÁNCOLÁS (`kontextus_tol`): egy másik feladat utolsó kimenete (8000 karakterig) a promptba — CSAK Claude-on futó
    célnak (feladat-ügynök Claude-modellel): a forrás levelet, naptárt hordozhat, SiliconFlow-modellhez nem mehet.
 6. FIGYELŐ (`figyelo.py`): ha a feladatnak figyelője van és a forrás nem változott, a feladat NEM indul (nulla
-   modellhívás, a naplóban „nem változott”).
+   modellhívás, a naplóban „nem változott”). A figyelős feladat-ügynöknél a forrás a HÁTTÉRBEN fut (egy URL-letöltés
+   ne tartsa fel a percre pontos cront), és változáskor a háttérfeladat indítja az ügynököt.
 
 KAPCSOLÓK (Railway-változók)
 ---------------------------
@@ -590,10 +591,44 @@ async def elotte(r, *, most: datetime | None = None) -> bool:
         b = beallitas(nev)
         if not b:
             return False
+        import figyelo
+        if figyelo.van_figyelo(b) and nev.startswith("ugynok_") and "id" in r.keys():
+            # a figyelős FELADAT-ÜGYNÖK háttérben: a forrás (pl. egy 30 mp-es URL-letöltés) nem tarthatja fel a percre
+            # pontos cront; változáskor a háttérfeladat indítja az ügynököt (`feladat_ugynok.cron_indit`)
+            _hatter(_figyelo_es_ugynok(nev, b, most or _most(), int(r["id"])))
+            return True
         return await _elotte(nev, b, most or _most())
     except Exception as e:  # noqa: BLE001
         logger.error("cron_rend: az előkészítés hibás (%s: %s) — a recept a régi úton fut", nev, e)
         return False
+
+
+_HATTER: set = set()
+
+
+def _hatter(coro) -> None:
+    import asyncio
+    t = asyncio.get_running_loop().create_task(coro)
+    _HATTER.add(t)
+    t.add_done_callback(_HATTER.discard)
+
+
+async def hatter_var() -> None:
+    """Teszthez és leállításhoz: a futó háttér-figyelők kivárása."""
+    import asyncio
+    while _HATTER:
+        await asyncio.gather(*list(_HATTER), return_exceptions=True)
+
+
+async def _figyelo_es_ugynok(nev: str, b: dict, most: datetime, rid: int) -> None:
+    """A figyelő a háttérben; változáskor a feladat-ügynök indul (a bemenetében a változás). Sosem dob."""
+    try:
+        if await _elotte(nev, b, most):
+            return
+        import feladat_ugynok
+        feladat_ugynok.cron_indit(rid)
+    except Exception as e:  # noqa: BLE001
+        logger.error("cron_rend: a(z) %s háttér-figyelője hibás: %s", nev, e)
 
 
 async def _elotte(nev: str, b: dict, most: datetime) -> bool:
