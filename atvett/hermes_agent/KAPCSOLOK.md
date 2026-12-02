@@ -93,6 +93,12 @@ kártya (gombos Telegram-üzenet, `kezdemenyezes`) és a Faber kártyái — eze
 WhatsApp Cloud és az SMS Hermes-illesztője kéri, a `requirements.txt`-ben NINCS (a Railway-buildet érinti, a Kommandant
 dönt); nélküle a WhatsApp az OpenJarvis-illesztőn megy, az ntfy-hoz nem kell.
 
+## OpenUI a kabinban (2. kör, `openui_bekotes.py`)
+
+| Kapcsoló | Alap | Mit tesz | Miért ez az alap |
+|---|---|---|---|
+| `OPENUI_KABIN` | **BE** | táblázat, diagram, összevetés, idővonal, űrlap a kabinban (az OpenUI Lang útmutatója a rejtett `felulet` kategóriában, a `felulet_studio` eszköz); `ki`: nincs előtöltés és Studio-eszköz — a rajzolás, a Telegram/csatorna szöveges tartaléka és a gomb kapuja ettől függetlenül él | csak a kabinba menő, felületet kívánó körben tölt elő; Telegramra nyers Lang soha nem megy |
+
 ## A SIABOT-bekötés (egyesítés, `siabot_bekotes.py`)
 
 | Kapcsoló | Alap | Mit tesz |

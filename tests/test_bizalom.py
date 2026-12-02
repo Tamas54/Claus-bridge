@@ -160,7 +160,8 @@ def _regisztralt_eszkozok() -> set[str]:
     nevek |= set(kassza_bekotes.ESZKOZOK)
     import munkasor_bekotes  # 12-02 (egyesítés): a Hermes-csomagok modulból jövő Feldwebel-eszközei
     import teendolista
-    nevek |= {munkasor_bekotes.ESZKOZ, teendolista.ESZKOZ}
+    import openui_bekotes    # 12-02 (2. kör): az OpenUI Studio-eszköze
+    nevek |= {munkasor_bekotes.ESZKOZ, teendolista.ESZKOZ, openui_bekotes.ESZKOZ}
     return nevek
 
 

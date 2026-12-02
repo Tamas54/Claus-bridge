@@ -78,6 +78,12 @@ OpenJarvis) alkatrész, nem minta: ahol ütközik, a mi elvünk nyer, és az át
 - **Csatornák** (`csatornak`, `csatorna_hermes`, `csatorna_naplo`): csak a Kommandant magánüzenete jut be; saját port
   soha (a Bridge útja fogad, előbb hitelesít); a válasz a küldés előtt a naplóba, a kézbesített nem megy ki kétszer. —
   *Eset:* 11-20, `70644ff`: a második Telegram-lekérdező végtelen 409-et adott.
+- **Tanulókör** (`tanulokor`, `memoria_jegyzet`): csak Claude-on, alapból árnyékban (másolaton ír); a kódot kívánó
+  lecke Faber-jel, nem skill; a tény egy jegyzet (Why / How to apply). — *Eset:* 12-02, egyesítés: a használati horog
+  rossz API-val hívta a javaslat-felületet, a hibát elnyelte → a horog tesztje a valódi táron fut.
+- **OpenUI** (`openui_bekotes`): a generált gomb kifelé ható lépése javaslat (a kapu a `_execute_tool` legelején);
+  Telegramra és csatornára csak szöveges tartalék megy, nyers Lang soha. — *Eset:* 11-22, `a21e8eb` (a belépés nélküli
+  küldő-út); a kabin a mi kapunk mögött rajzol.
 - **Átvett modul egy úton**: `atvett.hermes_agent.…`, soha `hermes_agent.…` (az `atvett/` a sys.path-on van: két
   példány lenne). — *Eset:* 11-20, `70644ff` (a második modulpéldány); őr: `tests/test_hermes_import_ut.py`.
 
