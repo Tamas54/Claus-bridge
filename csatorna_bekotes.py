@@ -41,6 +41,11 @@ elsődleges csatorna (`ERTESITES_CSATORNA`), PONTOSAN a mai Telegram-út fut (ug
 élesítve, oda megy (a címzett `CSATORNA_<NÉV>_GAZDA`, vagy az engedélylista első tagja); ha nem megy ki, Telegramra
 esik vissza. `surgos=True` (NOTRUF): a visszaesés a szigorú Telegram-út (bukásnál dob).
 
+HERMES-ILLESZTŐK (12-02, Hermes-átvétel „CSATORNÁK”, `csatorna_hermes.py`): a Signal, a WhatsApp, az SMS (`twilio`), az
+e-mail és az új `ntfy` alapból a Hermes Agent illesztőjével fut (`CSATORNA_<NÉV>_ILLESZTO=openjarvis`: a régi). A
+webhookos Hermes-illesztő (WhatsApp, SMS) a kérést a mi utunk hitelesítése UTÁN, háttérben kapja (és maga is
+ellenőriz). A Hermes-Signal a signal-cli démonhoz kapcsolódik (SSE): a `/hook/signal/<titok>` út csak az OpenJarvis-módé.
+
 AZ ÁTVETT ILLESZTŐK HIBÁI (vékony alosztály itt; az upstreamnek visszaküldendő):
   * `SignalChannel.connect` csak az URL-t nézi: telefonszám nélkül „connected”, a küldés `"number": ""`-val bukik.
   * `WhatsAppChannel.connect` csak a tokent nézi: `WHATSAPP_PHONE_NUMBER_ID` nélkül a küldési URL `…//messages`.
@@ -66,6 +71,7 @@ from typing import Awaitable, Callable
 
 import atvett  # noqa: F401 — az `openjarvis` csomag importálhatósága
 import bizalom
+import csatorna_hermes
 import csatornak
 import pgtar
 
@@ -74,7 +80,10 @@ logger = logging.getLogger("csatorna_bekotes")
 #: A Kommandant alap sorrendje (11-29), amíg mást nem mond. A Twilio (SMS) a webhookos csatornák között van.
 SORREND = ("signal", "whatsapp", "discord", "email")
 WEBHOOKOS = ("whatsapp", "signal", "twilio")
-NEV = {"signal": "Signal", "whatsapp": "WhatsApp", "discord": "Discord", "email": "E-mail", "twilio": "SMS (Twilio)"}
+NEV = {"signal": "Signal", "whatsapp": "WhatsApp", "discord": "Discord", "email": "E-mail", "twilio": "SMS (Twilio)",
+       "ntfy": "ntfy (push a telefonra)"}
+#: A kabin listája: az alap sorrend, utána a többi bekötött csatorna.
+KABIN_LISTA = SORREND + ("twilio", "ntfy")
 #: A Telegram a meglévő úton marad: az átvett illesztő mellé nem indul.
 KIZART = frozenset({"telegram", "whatsapp_baileys"})
 KV_BEALLITAS = "csatorna_beallitas"
@@ -173,7 +182,10 @@ def gazda(csatorna: str) -> str:
 
 
 def hianyzik(csatorna: str) -> list[dict]:
-    """A csatornához hiányzó beállítás és csomag, a teendővel. Titkot nem ír ki (csak a nevét)."""
+    """A csatornához hiányzó beállítás és csomag, a teendővel. Titkot nem ír ki (csak a nevét). A Hermes-módban futó
+    csatornánál a Hermes-illesztő igénye (`csatorna_hermes.KELL`)."""
+    if csatorna_hermes.illeszto(csatorna) == "hermes":
+        return csatorna_hermes.hianyzik(csatorna)
     ki = [{"valtozo": v, "teendo": t} for v, t in KELL.get(csatorna, []) if not (os.environ.get(v) or "").strip()]
     cs = CSOMAG.get(csatorna)
     if cs:
@@ -309,8 +321,8 @@ def indit_hatterben(kor_fv, chat_id_fv) -> bool:
         asyncio.set_event_loop(hurok)
         kp = uj_kozpont(asszisztens_gyar(kor_fv, chat_id_fv))
 
-        async def _start():
-            return kp.indit(n, osztalyok=_osztalyok())
+        async def _start():         # 12-02: a Hermes-illesztők (aszinkron) is; a háttérkör az újraküldő
+            return await kp.indit_async(n, osztalyok={**_osztalyok(), **csatorna_hermes.osztalyok(n)}, hatter=True)
         allapot = hurok.run_until_complete(_start())
         beallit_kozpont(kp, hurok)
         _INDULT.set()
@@ -448,6 +460,9 @@ async def hook_whatsapp(request):
     if not _el("whatsapp"):
         logger.warning("csatorna_bekotes: WhatsApp-üzenet jött (%d), de a csatorna nem él — kihagyva", len(uzenetek))
         return _json({"ok": False, "ok_szoveg": "a csatorna nem él"})
+    if csatorna_hermes.hermes_e(_KOZPONT, "whatsapp"):       # 12-02: a Hermes-illesztő kapja (háttérben, a hurkán)
+        csatorna_hermes.webhook_tovabb(_KOZPONT, "whatsapp", request, torzs, _HUROK)
+        return _json({"ok": True, "atadva": len(uzenetek)})
     for u in uzenetek:
         meta = {"hang": (lambda mid=u["hang_id"]: _whatsapp_media(mid))} if u["hang_id"] else {}
         _atad(_KOZPONT.bejovo_webhook("whatsapp", u["felado"], u["szoveg"], uzenet_id=u["id"], metadata=meta))
@@ -505,11 +520,14 @@ async def hook_twilio(request):
     titok = os.environ.get("TWILIO_AUTH_TOKEN", "")
     if not titok:
         return _json({"hiba": "a Twilio-webhook nincs beállítva (TWILIO_AUTH_TOKEN)"}, 503)
+    torzs = await request.body()                             # előbb a nyers törzs (a Hermes-illesztő újra ellenőriz)
     form = dict((await request.form()).items())
     if not twilio_alairas_ok(titok, _nyilvanos_url(request), form, request.headers.get("x-twilio-signature", "")):
         logger.warning("csatorna_bekotes: Twilio-webhook hamis vagy hiányzó aláírással — 401")
         return _json({"hiba": "hibás aláírás"}, 401)
-    if _el("twilio") and (form.get("Body") or "").strip():
+    if csatorna_hermes.hermes_e(_KOZPONT, "twilio"):
+        csatorna_hermes.webhook_tovabb(_KOZPONT, "twilio", request, torzs, _HUROK)
+    elif _el("twilio") and (form.get("Body") or "").strip():
         _atad(_KOZPONT.bejovo_webhook("twilio", str(form.get("From") or ""), str(form.get("Body") or ""),
                                       uzenet_id=str(form.get("MessageSid") or "")))
     return Response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', media_type="text/xml")
@@ -581,7 +599,7 @@ def kabin_allapot() -> dict:
                                                           "nem_eles_uzenet": 0, "korok": 0}
     mod, honnan = elozmeny_mod()
     lista = []
-    for n in list(SORREND) + ["twilio"]:
+    for n in KABIN_LISTA:
         engedettek = csatornak.engedett(n)
         if n in kp["elo"]:
             allapot = "él"
@@ -592,15 +610,23 @@ def kabin_allapot() -> dict:
         else:
             allapot = "nincs kérve"
         kuld = kuldhet(n)
+        hermes = csatorna_hermes.illeszto(n) == "hermes"
+        if n == "email" and not hermes:
+            bejovo = "zárva (csak kimenő)"
+        elif n == "ntfy":
+            bejovo = ("nyitva · a téma(k) az engedélylistán" if engedettek else "zárva (nincs engedélylista)")
+        else:
+            bejovo = (f"nyitva · {len(engedettek)} engedett feladó" if engedettek else "zárva (nincs engedélylista)")
+        hook = {"whatsapp": "/hook/whatsapp", "twilio": "/hook/twilio"}.get(n, "")
+        if n == "signal":
+            hook = "nem kell (a Bridge kapcsolódik a signal-cli démonhoz)" if hermes else "/hook/signal/<titok>"
         lista.append({
             "nev": n, "cim": NEV.get(n, n), "kert": n in kert, "allapot": allapot, "ok": kp["kimaradt"].get(n, ""),
-            "bejovo": (f"nyitva · {len(engedettek)} engedett feladó" if engedettek
-                       else "zárva (nincs engedélylista)") if n != "email" else "zárva (csak kimenő)",
+            "illeszto": "Hermes" if hermes else "OpenJarvis", "bejovo": bejovo,
             "kuldes": "élesítve" if kuld else (
                 f"nincs élesítve (kapu: {bizalom.MOD_NEV.get(bizalom.mod(), bizalom.mod())}; "
                 f"{kuldes_valtozo(n)}: {'be' if kapcsolo(kuldes_valtozo(n)) else 'ki'})"),
-            "kuldes_el": kuld, "hook": {"whatsapp": "/hook/whatsapp", "signal": "/hook/signal/<titok>",
-                                        "twilio": "/hook/twilio"}.get(n, ""),
+            "kuldes_el": kuld, "hook": hook,
             "hianyzik": hianyzik(n),
         })
     return {"kert": kert, "sorrend": list(SORREND), "lista": lista, "elsodleges": elsodleges() or "telegram",
