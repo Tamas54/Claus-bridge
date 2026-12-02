@@ -113,7 +113,8 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
 // EMBEREK (12/6): a személyréteg; FÜL (12/7): a felvett megbeszélések; ÜGYEK (14): az ügyvivő
 // UTAZÁS (12-01): repülő, szállás, csomag ára nemzetközi forrásból, földrajzi arbitrázzsal (static/app/utazas.js)
 const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek', 'ful',
-  'ugyek', 'utazas', 'memoria'];
+  'ugyek', 'utazas'];
+LAP_NEZET.push('memoria');   // 12-02: a Memória nézet (Hermes h1, static/app/memoria.js) — külön sor: a lista másoké
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
