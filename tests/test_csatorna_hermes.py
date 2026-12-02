@@ -697,3 +697,44 @@ def test_aiohttp_nelkul_a_whatsapp_az_openjarvis_illesztore_esik_es_a_kabin_kimo
     assert "csomag: aiohttp" in {h["valtozo"] for h in CH.hianyzik("twilio")}
     monkeypatch.setenv("CSATORNA_WHATSAPP_ILLESZTO", "hermes")
     assert CH.illeszto("whatsapp") == "hermes"
+
+
+# ══ 8. POSTGRES (eldobható konténeren: CSATORNA_TESZT_DSN) ═══════════════════════════════════════════════════════
+
+PG = pytest.mark.skipif(not __import__("os").environ.get("CSATORNA_TESZT_DSN"),
+                        reason="CSATORNA_TESZT_DSN nincs (eldobható PG)")
+
+
+@PG
+def test_pg_naplo_ket_peldany_egyszer_fut_egyszer_kuld_es_ujrakuld(monkeypatch):
+    import os
+    import threading
+    import uuid
+    monkeypatch.setenv("BRIDGE_PG_DSN", os.environ["CSATORNA_TESZT_DSN"])
+    n1, n2 = csatorna_naplo.naplo(), csatorna_naplo.naplo()
+    assert isinstance(n1, csatorna_naplo.PgNaplo) and n1.tartos
+    uid = f"pg-{uuid.uuid4().hex[:8]}"
+    # tíz párhuzamos foglalás ugyanarra az üzenetre: pontosan egy nyer
+    nyert = []
+    sz = [threading.Thread(target=lambda: nyert.append(n1.bejovo_foglal("x", uid))) for _ in range(10)]
+    [s.start() for s in sz]
+    [s.join() for s in sz]
+    assert nyert.count(True) == 1 and not n2.bejovo_foglal("x", uid)
+    # a teljes út két Kozponttal, közös Postgres-naplóval
+    elso, masodik = _kp(monkeypatch, naplo=n1), _kp(monkeypatch, naplo=n2)
+    elso.csatornak["x"].bukik = True
+    assert _run(elso.bejovo(_uz("pg kérdés", uid=uid + "b"))) == "válasz: pg kérdés"
+    assert _run(masodik.bejovo(_uz("pg kérdés", uid=uid + "b"))) is None
+    kid = csatorna_naplo.kot_id("x:gazda", uid + "b", "válasz: pg kérdés")
+    sor = n1.sor(kid)
+    assert sor["allapot"] == "bukott" and sor["probak"] == 0 and sor["futas"] == csatorna_naplo.FUTAS
+    # két söprés egyszerre: csak egyik küldi el
+    elso.csatornak["x"].bukik = False
+    async def ket_sopres():
+        return await asyncio.gather(elso.ujrakuld(most=sor["frissitve"] + 31),
+                                    masodik.ujrakuld(most=sor["frissitve"] + 31))
+    eredmeny = _run(ket_sopres())
+    kuldve = elso.csatornak["x"].kuldve + masodik.csatornak["x"].kuldve
+    assert sum(eredmeny) == 1 and sum(1 for k in kuldve if k[1].endswith("válasz: pg kérdés")) == 2   # 1 bukott + 1 újra
+    assert n2.sor(kid)["allapot"] == "kezbesitve" and n2.sor(kid)["probak"] == 1
+    assert n1.allapot()["tartos"] is True
