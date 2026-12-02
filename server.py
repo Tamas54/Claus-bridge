@@ -926,11 +926,14 @@ async def read_memory(key: str = None, category: str = None, caller: str = "") -
         conn.close()
         return json.dumps(dict(row) if row else {"error": f"Key '{key}' not found"}, ensure_ascii=False)
     elif category:
-        rows = conn.execute("SELECT * FROM shared_memory WHERE category = ? ORDER BY updated_at DESC", (category,)).fetchall()
+        # 12-02: a meghaladott (újrajelölt, ezért „friss” dátumú) régi bejegyzés a lista végére (lásd search_memory)
+        rows = conn.execute("SELECT * FROM shared_memory WHERE category = ? ORDER BY (value LIKE 'MEGHALADOTT%'), "
+                            "updated_at DESC", (category,)).fetchall()
         conn.close()
         return json.dumps([dict(r) for r in rows], ensure_ascii=False)
     else:
-        rows = conn.execute("SELECT key, category, updated_by, updated_at FROM shared_memory ORDER BY updated_at DESC LIMIT 50").fetchall()
+        rows = conn.execute("SELECT key, category, updated_by, updated_at FROM shared_memory ORDER BY "
+                            "(value LIKE 'MEGHALADOTT%'), updated_at DESC LIMIT 50").fetchall()
         conn.close()
         return json.dumps([dict(r) for r in rows], ensure_ascii=False)
 
@@ -948,9 +951,11 @@ async def search_memory(query: str, limit: int = 20, caller: str = "") -> str:
     if denied:
         return denied
     conn = get_db()
+    # 12-02 (kepessegek.py): a „MEGHALADOTT (…) — a mai állapot: <kulcs>” jelölésű régi bejegyzés a friss mögé kerül —
+    # megmarad (a régi gondolat is számít), de a Leutnant ne a 08-29-i SIaBot-leírásból mutassa be a rendszert
     rows = conn.execute(
         "SELECT m.* FROM shared_memory m JOIN memory_fts f ON m.id = f.rowid "
-        "WHERE memory_fts MATCH ? ORDER BY rank LIMIT ?",
+        "WHERE memory_fts MATCH ? ORDER BY (m.value LIKE 'MEGHALADOTT%'), rank LIMIT ?",
         (query, limit)
     ).fetchall()
     conn.close()
@@ -971,12 +976,14 @@ async def list_memory(category: str = None, caller: str = "") -> str:
     conn = get_db()
     if category:
         rows = conn.execute(
-            "SELECT key, category, tags, updated_by, updated_at FROM shared_memory WHERE category = ? ORDER BY updated_at DESC",
+            "SELECT key, category, tags, updated_by, updated_at FROM shared_memory WHERE category = ? "
+            "ORDER BY (value LIKE 'MEGHALADOTT%'), updated_at DESC",
             (category,)
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT key, category, tags, updated_by, updated_at FROM shared_memory ORDER BY category, updated_at DESC"
+            "SELECT key, category, tags, updated_by, updated_at FROM shared_memory ORDER BY category, "
+            "(value LIKE 'MEGHALADOTT%'), updated_at DESC"
         ).fetchall()
     conn.close()
     return json.dumps([dict(r) for r in rows], ensure_ascii=False)
