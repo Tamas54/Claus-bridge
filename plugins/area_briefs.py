@@ -2033,7 +2033,10 @@ async def cron_entry(get_db, statdata_call, ai_query=None,
                            and regi.get("fingerprint") == b["fingerprint"]
                            and regi.get("review_prompt_version")
                                == REVIEW_PROMPT_VERSION
-                           and not piac and (regi.get("review") or ""))
+                           and not piac and (regi.get("review") or "")
+                           # 12-02: a november végi hiba magyarul írt néhány idegen kiadást; a tárolt
+                           # magyar szövegű szemle nem hasznosítható újra, a következő futás újraírja
+                           and not (lang != "hu" and _magyar_jel(regi.get("review") or "") >= 4))
             if valtozatlan:
                 # A tárolt szemle marad. NULLA token — és stabilabb is: a
                 # modell nem determinisztikus, tehát ugyanabból az adatból

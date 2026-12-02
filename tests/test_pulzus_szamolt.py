@@ -76,3 +76,12 @@ def test_magyar_szoveg_nem_magyar_kiadasban_kiesik():
     assert "magyar szoveg nem-magyar kiadasban" in ab.validate_review(hu, _brief("pl"))
     assert ab.validate_review(hu, _brief("hu")) == []
     assert ab.validate_review("Rynki światowe zamknęły się wzrostem; najsłabszy był sektor zdrowia.", _brief("pl")) == []
+
+
+def test_a_tarolt_magyar_szemle_idegen_kiadasban_nem_hasznosul_ujra():
+    """12-02: a de/es/tr makró-szemle magyarul állt; változatlan makrónál is újra kell írni."""
+    from plugins import area_briefs as A
+    magyar = ("A forint gyengült, és az infláció továbbra is magas, de a jegybank nem változtatott a kamaton; "
+              "ezért a következő hónapokban lassú javulás várható, és ez a lakosság számára is érezhető lesz.")
+    assert A._magyar_jel(magyar) >= 4
+    assert A._magyar_jel("Der Forint schwächte sich ab, und die Inflation bleibt hoch.") < 4
