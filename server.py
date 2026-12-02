@@ -14236,6 +14236,32 @@ async def tanulo_cron_lepes(most_bp: datetime, *, kv=None) -> list[str]:
     return indult
 
 
+UNNEP_KULCS = "unnep_meres_het"
+_UNNEP_FUTO: set = set()
+
+
+async def unnep_cron_lepes(most_bp: datetime, *, kv=None) -> bool:
+    """ÜNNEP-HATÁS TAPASZTALAT (12-02, a Kommandant: „Már most mehet a beépítés és a tapasztalat”): hetente egyszer —
+    az ISO-hét első percétől, így egy deploy után azonnal is — a hazai hosszú hétvégék (14–150 nap múlva) hatását
+    méri a Ryanair-naptárban, Budapest és Bécs között (`unnep.heti_meres`), és Postgresbe menti. Háttérfeladat; a
+    hét jelölője a kulcs–érték tárban, így újraindulás után sem fut kétszer. → indult-e most."""
+    try:
+        ev, het, _ = most_bp.isocalendar()
+        kulcs = f"{ev}-W{het:02d}"
+        if _UNNEP_FUTO or _TANULO_JELOLVE.get(UNNEP_KULCS) == kulcs:
+            return False
+        if not await asyncio.to_thread(_tanulo_jelol, UNNEP_KULCS, kulcs, kv):
+            return False
+        import unnep
+        feladat = asyncio.get_running_loop().create_task(unnep.heti_meres(ma=most_bp.date()))
+        _UNNEP_FUTO.add(feladat)
+        feladat.add_done_callback(_UNNEP_FUTO.discard)
+        return True
+    except Exception as e:  # noqa: BLE001 — az ütemező hibája ne állítsa meg a cront
+        logger.error("ünnep-mérés: ütemezési hiba: %s", e)
+        return False
+
+
 def _strategiai_elozmeny(szoveg: str) -> None:
     """A reggeli nyitó a Feldwebel-beszélgetésbe, stratégiai jellel: a Kommandant válasza erre stratégiai folytatás."""
     if FELDWEBEL_ENABLED:
@@ -14844,6 +14870,8 @@ async def _cron_loop():
             # TANULÓ (2026-11-29): 03:30-kor (Budapest) naponta egyszer a tábla + a Faber-jelek; hétfőn 07:00 után a heti
             # jelentés (tanulo_bekotes.py; árnyék módban csak jelent, a szinteken nem változtat)
             await tanulo_cron_lepes(now_local)
+            # ÜNNEP-HATÁS (2026-12-02): hetente egyszer a hazai hosszú hétvégék repülőár-hatásának mérése (unnep.py)
+            await unnep_cron_lepes(now_local)
 
             # KÖZLÉS-FIGYELŐ (2026-11-23): tervkör 07:00 / 12:00 (és induláskor), a közlési ablakok háttérfeladatként
             kozles_figyelo.cron_lepes(now_local)

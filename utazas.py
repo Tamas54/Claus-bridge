@@ -771,9 +771,22 @@ ADO_NELKULI_PIAC = {"US": "az amerikai piacon az ár jellemzően adók és díja
 
 async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: int = 7, felnott: int = 2,
              honnan="BUD", min_ertekeles: float = 8.5, piacok=None) -> dict:
+    import datetime as dt
+    import unnep
     t0 = asyncio.get_running_loop().time()
     felnott = max(1, int(felnott or 2))
-    r = await rugalmas(honnan, hova, tol, ig, min_ej, max_ej, felnott, True)
+    # ÜNNEP (12-02, mérve): a hazai hosszú hétvégén a hazai repülőtérről indulás drágul, a szomszédéról nem — ilyenkor
+    # a szomszéd repülőtereket is megnézzük (BUD → VIE, BTS), és minden ablakra ráírjuk, milyen ünnep esik bele
+    reptek = [h.strip().upper() for h in str(honnan or "BUD").split(",") if h.strip()] or ["BUD"]
+    try:
+        kep = await unnep.ut_kep(reptek[0], hova, _datum(tol),
+                                 (dt.date.fromisoformat(_datum(ig)) + dt.timedelta(days=max(1, int(max_ej)))).isoformat())
+    except Exception as e:  # noqa: BLE001 — az ünnep-rész hibája ne vigye el az utat
+        logger.warning("ut: az ünnep-rész nem készült el: %s", e)
+        kep = {"hazai_hosszu_hetvegek": [], "celorszag_hosszu_hetvegek": [], "szomszed_repterek": [],
+               "hianyok": [f"az ünnep-figyelés nem futott: {type(e).__name__}"]}
+    kereses = reptek + [x for x in kep.get("szomszed_repterek") or [] if x not in reptek] if len(reptek) == 1 else reptek
+    r = await rugalmas(",".join(kereses), hova, tol, ig, min_ej, max_ej, felnott, True)
     ablakok = []
     for g in ((r.get("minden_legitarsasag") or {}).get("ablakok") or []):
         if g.get("legolcsobb"):
@@ -794,10 +807,27 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
     ablakok.sort(key=lambda a: a["ar_fo_huf"])
     for a in ablakok:
         a["ar_osszes_huf"] = a["ar_fo_huf"] * felnott
+        d_oda, d_vissza = dt.date.fromisoformat(a["oda"]), dt.date.fromisoformat(a["vissza"])
+        cimke = {"hazai": unnep.erinti(kep.get("hazai_hosszu_hetvegek") or [], d_oda - dt.timedelta(days=2),
+                                       d_vissza + dt.timedelta(days=1)),
+                 "celorszag": unnep.erinti(kep.get("celorszag_hosszu_hetvegek") or [], d_oda, d_vissza)}
+        if any(cimke.values()):
+            a["unnep"] = {k: v for k, v in cimke.items() if v}
     if not ablakok:
         return {"muvelet": "ut", "hova": hova, "hely": hely, "lekerdezve": _most(),
-                "hiba": r.get("hiba") or "erre az időszakra nem találtam repülőt", "repulo": r}
-    a1 = ablakok[0]
+                "hiba": r.get("hiba") or "erre az időszakra nem találtam repülőt", "repulo": r, "unnep": kep}
+    hazai = [a for a in ablakok if a["honnan"] in reptek]
+    a1 = hazai[0] if hazai else ablakok[0]
+    szomszed = [a for a in ablakok if a["honnan"] not in reptek]
+    if szomszed and szomszed[0]["ar_fo_huf"] < a1["ar_fo_huf"]:
+        s1 = szomszed[0]
+        kep["alternativ_indulas"] = {
+            **{k: s1.get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf", "ar_osszes_huf",
+                                      "foglalas")},
+            "megtakaritas_fo_huf": a1["ar_fo_huf"] - s1["ar_fo_huf"],
+            "megtakaritas_osszes_huf": (a1["ar_fo_huf"] - s1["ar_fo_huf"]) * felnott,
+            "megjegyzes": f"A(z) {s1['honnan']} repülőtérre jutás ideje és költsége NINCS benne — azt add hozzá, "
+                          f"mielőtt ajánlod."}
     sz = await szallasok(hely, a1["oda"], a1["vissza"], felnott, min_ertekeles, 0, 4)
     jeloltek = (sz.get("foglalhato") or []) + sorted(sz.get("nem_ellenorizheto") or [],
                                                       key=lambda j: j["trivago_ar_huf"])
@@ -833,7 +863,8 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
     csomagok.sort(key=lambda c: c["osszesen_huf"])
     return {"muvelet": "ut", "hova": hova, "hely": hely, "tol": _datum(tol), "ig": _datum(ig), "felnott": felnott,
             "lekerdezve": _most(), "ido_mp": round(asyncio.get_running_loop().time() - t0),
-            "csomagok": csomagok, "repulo_ablakok": ablakok[:5],
+            "csomagok": csomagok, "repulo_ablakok": (hazai[:5] + szomszed[:3]) if szomszed else ablakok[:5],
+            "unnep": kep,
             "repulo_mod": (r.get("minden_legitarsasag") or {}).get("mod"),
             "szallas_kiesett_nem_foglalhato": [j["nev"] for j in sz.get("kiesett_nem_foglalhato") or []],
             "megjegyzes": "A csomagok végösszeg szerint (repülő a létszámra + a szállás legjobb ára a teljes "
@@ -841,7 +872,11 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
                           "ottani link kell, a pénznemváltás és a kártyadíj külön; ahol `figyelem` áll (pl. US), az ár "
                           "adó nélküli lehet — ezt mondd ki. A Booking-ár ellenőrzött; a többi "
                           "metakereső-ár. A repülő csak kis személyes táskával; a kabinbőrönd felár. Mutasd a csomagokat "
-                          "képpel ([![név · értékelés · ár](kep)](link)), a linkekkel, és mondd ki a megtakarítást."}
+                          "képpel ([![név · értékelés · ár](kep)](link)), a linkekkel, és mondd ki a megtakarítást. "
+                          "ÜNNEP: ha egy repülőablakon `unnep` áll (hazai vagy célországi hosszú hétvége), mondd ki; "
+                          "ha az `unnep.alternativ_indulas` olcsóbb (pl. Bécsből), mondd ki a megtakarítást ÉS hogy az "
+                          "odajutás költsége nincs benne; az `unnep.tapasztalat` a MÉRT hatás (nem becslés), az "
+                          "`unnep.hianyok` a hiányzó adat — azt is mondd ki."}
 
 
 # ══ CSOMAG: UTAZÁSKÖZVETÍTŐ SZÁLLODAOLDALA ═══════════════════════════════
@@ -1094,9 +1129,13 @@ UTAZAS_DEF = {"type": "function", "function": {
         "ott a nyereség az indulási repülőtér (repulo honnan=\"BUD,VIE,BTS\"). Csomag vs. külön foglalás "
         "összevetéséhez mindhárom kell, és ne csak magyar irodát nézz. A Trivago (és más összehasonlító) ára "
         "gyorsítótárból is jöhet: a JAVASOLT szállást muvelet=szallas-szal (Booking, `nev` + dátumok) ellenőrizd, "
-        "mielőtt végösszeget mondasz — ha „nem foglalható”, azt ne ajánld."),
+        "mielőtt végösszeget mondasz — ha „nem foglalható”, azt ne ajánld. "
+        "muvelet=unnep (ÜNNEP-HATÁS): `honnan`, `hova`, `tol`, `ig` → a hazai és a célországi hosszú hétvégék, iskolai "
+        "szünetek az időszakban, és a MÉRT hatás (a hosszú hétvége előtti indulás Budapestről drágul, Bécsből nem — "
+        "hetente újramérve). Az `ut` ezt magától hozza, és hazai ünnepen a szomszéd repülőteret (VIE, BTS) is nézi."),
     "parameters": {"type": "object", "properties": {
-        "muvelet": {"type": "string", "enum": ["ut", "repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"]},
+        "muvelet": {"type": "string", "enum": ["ut", "repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs",
+                                               "unnep"]},
         "tipus": {"type": "string", "enum": ["szallas", "repulo"], "description": "arbitrazs: szállás vagy repülő"},
         "piacok": {"type": "string", "description": "arbitrazs: ország-kódok vesszővel (üres = alap lista)"},
         "honnan": {"type": "string", "description": "repulo: indulási IATA-kód(ok), vesszővel (pl. \"BUD,VIE,BTS\")"},
@@ -1175,9 +1214,16 @@ async def vegrehajt(args: dict) -> str:
                                       ensure_ascii=False)
                 ki = await arbitrazs_szallas(str(a["nev"]), a["checkin"], a["checkout"], int(a.get("felnott") or 2),
                                              piacok)
+        elif m == "unnep":
+            if not a.get("tol") or not a.get("ig"):
+                return json.dumps({"error": "unnep: kell `tol` és `ig` (ÉÉÉÉ-HH-NN), és a `honnan`/`hova` IATA-kód"},
+                                  ensure_ascii=False)
+            import unnep
+            ki = {"muvelet": "unnep", **await unnep.ut_kep(a.get("honnan") or "BUD", str(a.get("hova") or ""),
+                                                          _datum(a["tol"]), _datum(a["ig"]))}
         else:
-            return json.dumps({"error": "ismeretlen muvelet (ut | repulo | rugalmas | szallasok | szallas | csomag | arbitrazs)"},
-                              ensure_ascii=False)
+            return json.dumps({"error": "ismeretlen muvelet (ut | repulo | rugalmas | szallasok | szallas | csomag | "
+                                        "arbitrazs | unnep)"}, ensure_ascii=False)
     except ValueError as e:
         return json.dumps({"error": f"hibás paraméter: {e}"}, ensure_ascii=False)
     except Exception as e:  # noqa: BLE001

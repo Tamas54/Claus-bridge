@@ -75,3 +75,5 @@ psycopg[binary]>=3.2,<4
 # A merge-komponens GitHub App-JWT-je (RS256). Eddig is itt volt TRANZITÍVAN (mcp → pyjwt[crypto]), de a hiánya NÉMA
 # bukás lenne a [Mehet]-nél — ezért kifejezetten is (az oauthlib mintájára). Helyben: PyJWT 2.12.1, cryptography 46.
 PyJWT[crypto]>=2.10,<3
+holidays>=0.60,<1.0
+airportsdata>=20240101
