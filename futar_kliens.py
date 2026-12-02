@@ -89,7 +89,9 @@ SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus'
                   "'leutnant', 'coordinator') "
                   "AND sender NOT LIKE 'ugynok:%' AND recipient NOT LIKE 'ugynok:%' "
                   # 11-30 (08/B): a feladat-főkönyv üzenetei (a Kommandant leveleiből, naptárából is dolgozhat)
-                  "AND sender NOT LIKE 'feladat:%' AND recipient NOT LIKE 'feladat:%')")
+                  "AND sender NOT LIKE 'feladat:%' AND recipient NOT LIKE 'feladat:%' "
+                  # 12-02 (incidens.postaladaba): a kész cron-futás a postaládában (levelet, naptárt hordozhat)
+                  "AND sender NOT LIKE 'cron:%')")
 #: A tudas.py -f választéka (a gépen a kozos.FORRASOK; a futár az ottani lista szerint ellenőriz).
 FORRASOK = ("jegyzet", "atirat", "doksi", "commit", "cm_kerdes", "cm_osszegzes", "cm_megfigyeles", "bridge_memoria",
             "bridge_uzenet", "bridge_vita", "bridge_feladat", "kod", "web_atirat", "web_projekt", "web_memoria",

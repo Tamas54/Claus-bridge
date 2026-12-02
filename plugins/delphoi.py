@@ -1451,7 +1451,21 @@ async def _hianyos_kor_jelzes(d: dict, rep: dict, oks: int) -> None:
     megy entitásonként az okkal. A kimaradt heteket nem pótoljuk visszadátumozva (a lánc szerver-idejű)."""
     futott = int(rep.get("ran") or 0)
     if futott and oks >= futott:
+        try:                        # 12-02 (incidens.py): a helyreállt kör lezárja a nyitott üres-futás incidenst
+            import incidens
+            incidens.megoldva("delphoi_nowcast_weekly")
+        except Exception:  # noqa: BLE001
+            pass
         return
+    # ÜRES FUTÁS = INCIDENS (12-02, Hermes 3. hullám): ugyanaz a hiányos kör nyugtázás után nem csörög újra
+    try:
+        import incidens
+        if not incidens.ures_futas("delphoi_nowcast_weekly", f"{oks}/{futott} entitás kapott ledger-sort",
+                                   forras="delphoi"):
+            logger.error("delphoi nowcast HIÁNYOS (%d/%d) — az incidens nyugtázva, jelzés nélkül", oks, futott)
+            return
+    except Exception as e:  # noqa: BLE001 — az incidens hibája nem némíthat el egy jelzést
+        logger.warning("delphoi: az incidens nem íródott: %s", e)
     hibak = [f"{r.get('entity_key')}: {str(r.get('error') or r.get('skip') or '?')[:120]}"
              for r in rep.get("results", []) if not r.get("ok")]
     uzenet = (f"⚠ DELPHOI heti nowcast: {oks}/{futott} entitás kapott ledger-sort"

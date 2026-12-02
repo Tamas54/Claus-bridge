@@ -22,6 +22,7 @@
 
 import { diktalas } from './diktalas.js';
 import { utazasRajzol } from './utazas.js';   // 12-01: az Utazás nézet (ár-összevető)
+import { kezdemenyezesBlokk } from './javaslatok.js';   // 12-02: a Javaslatok és az Incidensek kártyája
 
 const UGYNOK = {
   feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
@@ -1752,7 +1753,8 @@ function munkapadRajzol() {
 
   const peldanyok = Object.entries(a.peldanyok || {});
   // a hiányzó blokk (null) kimarad — a replaceChildren különben „null” szöveget írna ki
-  S.ref.munkapad.replaceChildren(...[jovahagyas, fokonyvBlokk(a.fokonyv), kozosBlokk, friss, kozlesek, esemenyek, koltesBlokk(a.llm_kapu), kasszaBlokk(a.kassza), tanuloBlokk(a.tanulo),
+  S.ref.munkapad.replaceChildren(...[jovahagyas,
+    kezdemenyezesBlokk(a.kezdemenyezes, { el, api, ertesit, frissit, relativ }), fokonyvBlokk(a.fokonyv), kozosBlokk, friss, kozlesek, esemenyek, koltesBlokk(a.llm_kapu), kasszaBlokk(a.kassza), tanuloBlokk(a.tanulo),
     csatornakBlokk(a.csatornak),
     peldanyok.length ? el('section', { class: 'blokk' }, el('div', { class: 'szakasz-cim' }, 'Claude-példányok'),
       peldanyok.map(([nev, p]) => el('div', { class: 'jelenlet-sor' }, el('span', {}, nev),

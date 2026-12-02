@@ -110,6 +110,10 @@ import adat_bekotes
 # AUTOMATIZMUS (2026-11-29, Opus-prompt 07/D): egy recept helyett modell nélküli Python-lépés a cronból (a kapcsolók
 # — AUTOMATIZMUS, AUTOMATIZMUS_ARNYEK — alapból üresek: ilyenkor semmi nem változik)
 import automatizmus
+# KEZDEMÉNYEZÉS (2026-12-02, Hermes 3. hullám): javaslatok, tervrajzok, incidensek, cron-rend (kezdemenyezes.py)
+import kezdemenyezes
+import cron_rend
+import incidens
 import elokeszites
 # FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
 import feladat_fokonyv
@@ -13057,7 +13061,8 @@ async def _gomb_kezel(cq: dict) -> str:
         await _telegram_api("answerCallbackQuery", {"callback_query_id": cq.get("id")})   # a buborék megáll, csendben
         logger.info("Telegram-gomb: ismételt nyomás (%s) — eldobva", adat.split(":")[0])
         return "ismetles"
-    gomb = faber_relay.gomb_e(adat)
+    javaslat_gomb = kezdemenyezes.gomb_e(adat)      # 12-02: az automatizmus-javaslat [Kérem] / [Nem kell] gombja
+    gomb = faber_relay.gomb_e(adat) or javaslat_gomb
     await _telegram_api("answerCallbackQuery", {"callback_query_id": cq.get("id"),
                                                 "text": GOMB_NYUGTA if gomb else "Ismeretlen gomb"})
     if not gomb:
@@ -13066,6 +13071,9 @@ async def _gomb_kezel(cq: dict) -> str:
     if uz.get("message_id") and (uz.get("chat") or {}).get("id") is not None:
         await _telegram_api("editMessageReplyMarkup", {"chat_id": uz["chat"]["id"], "message_id": uz["message_id"],
                                                        "reply_markup": {"inline_keyboard": []}})
+    if javaslat_gomb:
+        await _telegram_push(await kezdemenyezes.gomb_kezel(adat))
+        return "javaslat"
     # 11-30 (09): a FELHŐS kérelem gombját a merge-komponens viszi; a gépié a relayen megy
     felho_valasz = await faber_api.gomb_kezel_async(adat) if "faber_api" in globals() else None
     if felho_valasz is not None:
@@ -14726,6 +14734,8 @@ def _automatizmus_tarol(nev: str, d: dict) -> int:
 # jelentés a közös értesítőn megy, a kimenet a kabinba. Üres kapcsolókkal (az alap) a cron-horog semmit nem tesz.
 automatizmus.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csatorna_bekotes.ertesit_rendes,
                      tarol=_automatizmus_tarol)
+kezdemenyezes.beallit(get_db=get_db, bot_token=lambda: TELEGRAM_BOT_TOKEN, chat_id=lambda: TELEGRAM_CHAT_ID,
+                      telegram=_telegram_push)
 
 
 def _elokeszites_ctx():
@@ -14872,6 +14882,8 @@ async def _cron_loop():
             await tanulo_cron_lepes(now_local)
             # ÜNNEP-HATÁS (2026-12-02): hetente egyszer a hazai hosszú hétvégék repülőár-hatásának mérése (unnep.py)
             await unnep_cron_lepes(now_local)
+            # KEZDEMÉNYEZÉS (2026-12-02, Hermes 3. hullám): naponta egyszer az automatizmus-javaslatok (kezdemenyezes.py)
+            kezdemenyezes.cron_lepes(now_local)
 
             # KÖZLÉS-FIGYELŐ (2026-11-23): tervkör 07:00 / 12:00 (és induláskor), a közlési ablakok háttérfeladatként
             kozles_figyelo.cron_lepes(now_local)
@@ -14912,8 +14924,14 @@ async def _cron_loop():
             conn.close()
 
             for r in recipes:
+                # CRON-REND (2026-12-02, cron_rend.py; CRON_REND=be): léptetés indítás előtt, pótlási ablak, kimaradt ×N,
+                # feladatonkénti időzóna. Kikapcsolva (alap) None: a régi percre-illesztés dönt, pontosan mint eddig.
+                _cr = cron_rend.dontes(r, now_dt)
+                if _cr is not None:
+                    if not _cr:
+                        continue
                 # Match cron against Budapest LOCAL time (user's timezone).
-                if not _cron_matches(r["cron_schedule"], now_local):
+                elif not _cron_matches(r["cron_schedule"], now_local):
                     # ── CATCH-UP (csak agora_* recipe-k): ha a slot perce a
                     # redeploy/blokkolt loop miatt kimaradt, a 6 órás ablakon
                     # belüli legutóbbi esedékes futást pótoljuk. A dedup a
@@ -14975,7 +14993,9 @@ async def _cron_loop():
                         r["name"], _verdict.reason_code, _verdict.dead_tools)
                     # Ott jelezzük, ahová a kimenet ment volna: a hallgatás a
                     # legrosszabb hibajelzés.
-                    if r["cron_delivery"] in ("telegram", "both"):
+                    # INCIDENS (2026-12-02, incidens.py): ugyanaz a kihagyás nyugtázás után nem csörög újra
+                    if incidens.riasszon(r["name"], f"kimaradt: {_verdict.reason_code} {','.join(_verdict.dead_tools)}",
+                                         forras="recipe_health") and r["cron_delivery"] in ("telegram", "both"):
                         await _telegram_push(
                             f"⛔ <b>{r['name']}</b> — KIMARADT\n\n"
                             f"Ok (kód): <code>{_verdict.reason_code}</code>\n"
@@ -14991,6 +15011,12 @@ async def _cron_loop():
                 # (`AUTOMATIZMUS_ARNYEK`) a lépés csak a kabinba ír, és a recept a régi úton is lefut. Minden más
                 # esetben (és ha a lépés elbukik, mielőtt bármi kiment) a régi út fut, pontosan mint eddig.
                 if await automatizmus.cron_lepes(r["name"], kuldes=r["cron_delivery"] in ("telegram", "both")):
+                    continue
+
+                # ── KEZDEMÉNYEZÉS / CRON-REND (2026-12-02, cron_rend.py) ── a kiadás pontja; a feladat saját beállítása
+                # (cron_beallitas): figyelő (változatlan forrás → nem indul, nulla modellhívás), modell nélküli lépés.
+                # Beállítás nélkül semmi: a recept a régi úton fut.
+                if await cron_rend.elotte(r):
                     continue
 
                 # ── FELADAT-ÜGYNÖK (2026-11-23, feladat_ugynok.py) ──
@@ -15184,6 +15210,8 @@ async def _cron_loop():
                         prompt += f"\n\nELERHETO TOOL-OK: {', '.join(req_tools)}"
                     today = now_dt.strftime("%Y-%m-%d")
                     prompt += f"\n\n[Mai datum: {today}. Az adatoknak FRISSNEK kell lenniuk!]"
+                    # KEZDEMÉNYEZÉS (12-02): a figyelt NYILVÁNOS oldal változása és a jegyzettömb (üresen: semmi)
+                    prompt += cron_rend.toldas(r["name"])
 
                     # ── Operation Kabare: prefetch real data (same as execute_recipe) ──
                     # A cron path korabban kikerulte a plugins/recipes.py execute_recipe-t,
@@ -15279,6 +15307,11 @@ async def _cron_loop():
                             if _failed:
                                 _code = (status["error_code"] if status and status["error_code"]
                                          else (row2["error_code"] if row2 else "")) or "unknown"
+                                # INCIDENS (12-02): a nyugtázott hiba nem csörög újra (a mérés sem fut feleslegesen)
+                                if not incidens.riasszon(r["name"], f"hibás futás: {_code}", forras="cron"):
+                                    logger.error("Cron NOT delivered (failed run; incidens nyugtázva, csendben): "
+                                                 "%s (task #%d, %s)", r["name"], task_id, _code)
+                                    break
                                 # ÖNVIZSGÁLAT: a hibakód önmagában igaz és
                                 # HASZNÁLHATATLAN. A task #407-nél a Kommandant
                                 # annyit kapott, hogy `empty_response` — az
@@ -15315,6 +15348,13 @@ async def _cron_loop():
                                 break
                             if row2:
                                 content = row2["content"] or ""
+                                # ÜRES FUTÁS (12-02, a DELPHOI-típus): sikeres, de üres kimenet → incidens, nem üres brief
+                                if not content.strip() and incidens.bekapcsolva():
+                                    if incidens.ures_futas(r["name"], "a futás nem adott tartalmat", forras="cron"):
+                                        await _telegram_push(f"⚠ <b>{r['name']}</b> — ÜRES FUTÁS: lefutott, de nem adott "
+                                                             f"tartalmat (task #{task_id}). Nem pótoljuk kitalált szöveggel.")
+                                    break
+                                incidens.megoldva(r["name"])
                                 msg = f"📋 <b>{r['name']}</b> (scheduled)\n\n{content[:3800]}"
                                 await _telegram_push(msg)
                                 logger.info("Cron delivered: %s → Telegram (task #%d)", r["name"], task_id)

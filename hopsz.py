@@ -547,6 +547,12 @@ def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None
     a `kitakar`-on megy át; az ismétlés-tiltás és a napi plafon a forrásoktól függetlenül közös."""
     if not aktiv() or lelet.tipus != "hiany":
         return None
+    try:                # 12-02 (incidens.py): a hiány incidensbe csoportosítva (csak nyilvántartás; a kérelem útja marad)
+        import incidens
+        if incidens.bekapcsolva():
+            incidens.felvesz(f"hopsz/{lelet.eszkoz}", f"{lelet.hibatipus}: {lelet.hiba}", forras=forras or "hopsz")
+    except Exception:  # noqa: BLE001
+        pass
     get_db, memoria_ir, token_f = _DEPS.get("get_db"), _DEPS.get("memoria_ir"), _DEPS.get("bot_token")
     if not (get_db and memoria_ir):
         logger.info("HOPSZ: nincs bekötve (server.py) — kimarad: %s", lelet.eszkoz)
