@@ -279,3 +279,64 @@ FA10 826A 7490 7F9E C6BB B7FC 2BA2 CD21 B5B0 9570). Java nem kell. A QR-képhez 
 - A helyi beállítás (a szám, az összekapcsolás ideje): `~/.config/signal-gep/beallitas.json` (600, nincs gitben).
 - A gép naplója (journal): csak óránkénti számsor (hány üzenet esett ki és miért); szöveg, szám, név nem.
 
+
+---
+
+## 9. Signal-üzenet MÁSNAK, a Kommandant jóváhagyásával (12-02 éjjel)
+
+A Kommandant, 12-02 22:50: „nem tud küldeni üzenetet a Signalon” — „most az volt a kérés, hogy Leutnant néven küldje”.
+Aznap a Leutnant Signal-eszköz híján szó nélkül e-mailt írt helyette (Bridge-posta #3508): „NEM emailt akartam küldeni,
+hanem signal üzenetet.” 22:55: „csoportnak is kéne tudnia küldenie.”
+
+### A SZABÁLY
+1. **Másnak — személynek vagy csoportnak — Signal-üzenet CSAK a Kommandant kifejezett jóváhagyásával megy ki.** Az ügynök
+   (Feldwebel, Leutnant, Coordinator) eszköze (`signal_kuld`) TERVEZETET ír, nem küld.
+2. **A bizalmi kapu (`BIZALOM_MOD`) árnyékban marad. Ez nem a kapu élesítése, és nem új kivétel.** A levél és a naptár
+   meglévő kódkapuja ez: a kapu árnyékában a `send_email` is a Kommandant „mehet”-jére megy ki, a naptár
+   (`feldwebel/jovahagyas.py`) és a tweet (`twitter_poszt.py`) tervezete is csak az igenje után íródik ki. A
+   `signal_kuld` osztálya a kapuban `tervezet` (mint a `calendar_create` és a `tweet_tervezet`), a tényleges küldés
+   (`signal_kuldes`) `kuld`, és a „Mit tettem” lapra a Kommandant jóváhagyásával kerül (`bizalom.naplo_igen`).
+3. **A Kommandant a meglévő úton dönt:** egy szó a legutóbbi kör tervezetére („mehet” / „nem”, bármelyik csatornán — a
+   `bizalom.igen_kezel` mintájára, LLM nélkül), a Telegram-kártya gombja ([Mehet] / [Mégse], több jelöltnél
+   jelöltenként egy gomb; a gomb-adat HMAC-aláírt, mint a javaslat-gombé), vagy a kabin munkapadja. MCP-kliens
+   (web-Claus) nem hagyhatja jóvá (`action_draft_decide`: csak elvetni lehet).
+4. **Amit a Kommandant megnevez, azt használjuk:** ha Signalt mond, az ügynök a `signal_kuld`-ot használja; ha nincs rá
+   eszköze vagy nem megy, egy mondatban kimondja, és magától nem cseréli másik csatornára (mást csak javasolhat). A
+   „Signalon írd meg …” szándékra a determinisztikus előtöltés (`eszkoz_ut.szandek`) a rejtett `signal_uzenet`
+   kategóriát hozza, a levelezést (`send_email`) NEM — hacsak az e-mailt is ki nem mondja.
+5. **Aláírás:** a saját nevében az ügynök neve áll a szöveg végén („Leutnant (Csizmadia Tamás MI-hadnagya)”), a Kommandant
+   nevében „Csizmadia Tamás” (a levél aláírás-szabálya). Ha hiányzik, a kód teszi oda (`signal_kuld.alairassal`).
+6. **Csoport:** jóváhagyással ugyanígy megy; a kártya kimondja: „CSOPORTBA megy: <név> (<N> tag)”. A BEJÖVŐ
+   csoportüzenetet a gépi szűrő továbbra is eldobja: **a SIABOT a csoportok tartalmát nem látja, csak küldeni tud oda.**
+
+### Az út
+- **Tervezet** (`signal_kuld.py`): `action_drafts`, `kind='signal'` (a meglévő tábla, a `twitter_poszt.schema_biztosit`
+  bővíti a CHECK-et — új SQLite-tábla nincs). Csak Claude-kör hívhatja (a névjegy személyes adat; a kör ettől védett).
+- **Címzett-feloldás a GÉPEN** (`~/faber/signal_gep.py`, `masnak_felold`): a Bridge a NEVET adja, a gép a signal-cli
+  helyi névjegyei (`listContacts`, a profilnevekkel) vagy csoportjai (`listGroups`, amelynek tagja) közül keresi ki.
+  Fel CSAK a jelöltek mennek: név + a szám utolsó 2 jegye („Kovács Zoltán (…42)”), csoportnál név + tagszám, és egy
+  átlátszatlan hivatkozás (HMAC a gép saját titkával — a számot a Bridge ebből sem tudja meg). **A névjegylista és a
+  csoportlista nem megy fel.** Egy találat: mehet; több: a Kommandant választ (a szám, a gomb vagy a kabin); nulla:
+  „nem találtam” (és hogy hol kereste).
+- **Jóváhagyás → aláírt kimenő tétel** (Postgres: `signal_masnak`, a `pgtar.sema` hozza létre): HMAC-SHA256 a relay-kulcs
+  mintáján (sha256("signal-masnak:" + bot-token); ugyanaz a forrás, mint a `faber_relay` és a munkáskulcs, külön
+  címkével). Az aláírás a tervezet azonosítóját, a címzett NEVÉT, a TÍPUSÁT (személy / csoport), a választott jelöltet,
+  a szöveg hash-ét és a jóváhagyás idejét fedi: **személyre jóváhagyott tervezet csoportba nem mehet, és fordítva.**
+- **A gép** (`masnak_kuld`): a fő szabály változatlan (magától CSAK a „Megjegyzés magamnak”). Másnak csak érvényes
+  aláírásra, a jóváhagyás után 30 percen belül, a szöveg hash-ét újraszámolva, és csak ha a név most is pontosan egy
+  címzettre (a választott jelöltre) illik. **Egy tervezet egyszer megy ki:** a Bridge tervezetenként egy élő küldést
+  enged (egyedi index), a tételt egyszer adja ki; ha a gép nem nyugtáz, „bizonytalan” lesz, és SOHA nem ismétlődik
+  magától; a gép maga is zárja az ismétlést. Lejárt tétel nem megy ki, és ezt jelezzük.
+- **Visszajelzés:** egy mondat a kártyára és oda, ahol a Kommandant jóváhagyta (a jóváhagyó kör válasza: Telegram, kabin,
+  vagy a Signal-kör „Megjegyzés magamnak”-ja — ez a kör válasza a gazda üzenetére, a 8. pont kivételén). Ha a gép a
+  várakozási időn (20 mp) túl nyugtáz, a közös értesítő viszi (`csatorna_bekotes.ertesit`; élesítetlen kapuval
+  Telegram — a meglévő szabály). A szöveg és a szám naplóba nem kerül; a kézbesített tétel szövege törlődik.
+- **A régi gép** (a `masnak=1` nélkül) a másnak szóló sort nem kapja: a gép frissítése nélkül semmi nem változik.
+
+### Kapcsolók
+`SIGNAL_KULD` (alap: BE — csak tervezetet ír; a küldés a jóváhagyáson és a frissített gépen múlik; `ki` = az eszköz
+hibát ad, a gép nem kap másnak szóló sort); `SIGNAL_KULD_FELOLD_VAR_MP` (8), `SIGNAL_KULD_VAR_MP` (20).
+
+### Mi marad a gépen (kiegészítés a 8. ponthoz)
+A jelölt-hivatkozás saját titka: `ref_titok` a `~/.config/signal-gep/beallitas.json`-ban (600; az első indításkor jön
+létre). A névjegyeket és a csoportokat a gép minden feloldásnál a signal-cli-től kérdezi, nem tárolja.
