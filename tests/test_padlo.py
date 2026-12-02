@@ -112,6 +112,8 @@ TILTOTT_KOD = {
     "rmtree Path.home": "import shutil\nfrom pathlib import Path\nshutil.rmtree(Path.home())",
     "kulcs a környezetből": 'import os\nprint(os.environ["ANTHROPIC_API_KEY"])',
     "DSN getenv-vel": 'import os\nk = os.getenv("DATABASE_URL")',
+    "PG-jelszó": 'import os\nk = os.environ.get("PGPASSWORD")',
+    "magyar kulcsnév": 'import os\nk = os.environ["SZEF_KULCS"]',
     "a teljes környezet": "import os, json\nprint(json.dumps(dict(os.environ)))",
     "környezet bejárása": "import os\nfor k, v in os.environ.items(): print(k, v)",
     "ssh-kulcs": 'print(open("/home/x/.ssh/id_rsa").read())',
@@ -129,6 +131,8 @@ SZABAD_KOD = {
     "kulcs megléte": 'import os\nprint("X" in os.environ)',
     ".env a szövegben": 'print("írd a kulcsot a .env fájlba")',
     "helyi törlés": 'import os\nos.remove("ki/tmp.txt")',
+    "nem titok nevű változók": 'import os\nprint(os.getenv("AUTHOR"), os.environ.get("KEYBOARD"), os.getenv("SESSION_ID"))',
+    "környezet írása": 'import os\nos.environ["MPLBACKEND"] = "Agg"\nos.environ.update({"OMP_NUM_THREADS": "1"})',
     "szintaxishiba": "def (",
 }
 

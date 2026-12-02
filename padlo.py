@@ -148,11 +148,14 @@ _HALOZAT_MODUL = frozenset({"socket", "requests", "urllib.request", "urllib3", "
                             "ftplib", "smtplib", "telnetlib", "paramiko", "websocket", "websockets", "pycurl", "ssl"})
 _DINAMIKUS = frozenset({"eval", "exec", "compile", "__import__", "importlib.import_module", "pickle.loads",
                         "marshal.loads", "dill.loads"})
-_TITOK_NEV = re.compile(r"key|token|secret|passw|credential|dsn|database_url|cookie|session|auth", re.I)
+#: titoknak látszó környezeti változónév: a szó határán (`AUTHOR`, `MONKEY`, `KEYBOARD` nem az), a `PASSW` bárhol
+#: (`PGPASSWORD`); a magyar nevek is (`SZEF_KULCS`, `…_JELSZO` — a faber_or listája szerint)
+_TITOK_NEV = re.compile(r"(?:^|_)(?:API_?)?(?:KEYS?|TOKENS?|SECRETS?|PWD|CREDENTIALS?|DSN|DATABASE_URL|COOKIE|AUTH"
+                        r"|KULCS|JELSZO|PEM)(?:_|$)|PASSW", re.I)
 _TITOK_FAJL = re.compile(_floors._SECRET_FILE + r"|/proc/(?:self|\d+|\*)/environ\b|/\.ssh/|\.pgpass\b|\.netrc\b",
                          re.I)
 #: a környezet kulcs szerinti olvasása (nem a teljes kiírás)
-_KULCSOS = frozenset({"get", "pop", "setdefault", "__getitem__", "__contains__"})
+_KULCSOS = frozenset({"get", "pop", "setdefault", "__getitem__", "__contains__", "update", "__setitem__"})
 
 
 def _aliasok(fa: ast.AST) -> dict[str, str]:
