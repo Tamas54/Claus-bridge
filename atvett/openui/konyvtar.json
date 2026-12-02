@@ -1,0 +1,1251 @@
+{
+ "forras": {
+  "repo": "https://github.com/Tamas54/openui (fork: thesysdev/openui)",
+  "commit": "32062d69950eed7cbd2503781342fba5f7b66976",
+  "csomag": "@openuidev/lang-core",
+  "verzio": "1.2.0",
+  "licenc": "MIT"
+ },
+ "gyoker": "Card",
+ "komponensek": {
+  "Card": {
+   "parameterek": [
+    "children",
+    "variant"
+   ],
+   "kotelezo": [
+    "children"
+   ],
+   "alairas": "Card(children: any[], variant?: \"card\" | \"sunk\" | \"clear\")"
+  },
+  "Stack": {
+   "parameterek": [
+    "children",
+    "direction",
+    "gap"
+   ],
+   "kotelezo": [
+    "children"
+   ],
+   "alairas": "Stack(children: any[], direction?: \"row\" | \"column\", gap?: \"s\" | \"m\" | \"l\")"
+  },
+  "CardHeader": {
+   "parameterek": [
+    "title",
+    "subtitle"
+   ],
+   "kotelezo": [],
+   "alairas": "CardHeader(title?: string, subtitle?: string)"
+  },
+  "TextContent": {
+   "parameterek": [
+    "text",
+    "size"
+   ],
+   "kotelezo": [
+    "text"
+   ],
+   "alairas": "TextContent(text: string, size?: \"small\" | \"default\" | \"large\" | \"small-heavy\" | \"large-heavy\")"
+  },
+  "Callout": {
+   "parameterek": [
+    "variant",
+    "title",
+    "description"
+   ],
+   "kotelezo": [
+    "variant",
+    "title",
+    "description"
+   ],
+   "alairas": "Callout(variant: \"info\" | \"warning\" | \"error\" | \"success\" | \"neutral\", title: string, description: string)"
+  },
+  "Table": {
+   "parameterek": [
+    "columns"
+   ],
+   "kotelezo": [
+    "columns"
+   ],
+   "alairas": "Table(columns: Col[])"
+  },
+  "Col": {
+   "parameterek": [
+    "label",
+    "data",
+    "type",
+    "unit"
+   ],
+   "kotelezo": [
+    "label",
+    "data"
+   ],
+   "alairas": "Col(label: string, data: any, type?: \"string\" | \"number\", unit?: string)"
+  },
+  "CompareTable": {
+   "parameterek": [
+    "items",
+    "rows",
+    "best"
+   ],
+   "kotelezo": [
+    "items",
+    "rows"
+   ],
+   "alairas": "CompareTable(items: string[], rows: CompareRow[], best?: string)"
+  },
+  "CompareRow": {
+   "parameterek": [
+    "label",
+    "values",
+    "better",
+    "unit"
+   ],
+   "kotelezo": [
+    "label",
+    "values"
+   ],
+   "alairas": "CompareRow(label: string, values: (string | number)[], better?: \"higher\" | \"lower\", unit?: string)"
+  },
+  "BarChart": {
+   "parameterek": [
+    "labels",
+    "series",
+    "title",
+    "unit",
+    "variant",
+    "xLabel"
+   ],
+   "kotelezo": [
+    "labels",
+    "series"
+   ],
+   "alairas": "BarChart(labels: string[], series: Series[], title?: string, unit?: string, variant?: \"grouped\" | \"stacked\", xLabel?: string)"
+  },
+  "LineChart": {
+   "parameterek": [
+    "labels",
+    "series",
+    "title",
+    "unit",
+    "xLabel"
+   ],
+   "kotelezo": [
+    "labels",
+    "series"
+   ],
+   "alairas": "LineChart(labels: string[], series: Series[], title?: string, unit?: string, xLabel?: string)"
+  },
+  "HorizontalBarChart": {
+   "parameterek": [
+    "labels",
+    "series",
+    "title",
+    "unit",
+    "variant"
+   ],
+   "kotelezo": [
+    "labels",
+    "series"
+   ],
+   "alairas": "HorizontalBarChart(labels: string[], series: Series[], title?: string, unit?: string, variant?: \"grouped\" | \"stacked\")"
+  },
+  "PieChart": {
+   "parameterek": [
+    "labels",
+    "values",
+    "title",
+    "unit",
+    "variant"
+   ],
+   "kotelezo": [
+    "labels",
+    "values"
+   ],
+   "alairas": "PieChart(labels: string[], values: number[], title?: string, unit?: string, variant?: \"pie\" | \"donut\")"
+  },
+  "Series": {
+   "parameterek": [
+    "category",
+    "values"
+   ],
+   "kotelezo": [
+    "category",
+    "values"
+   ],
+   "alairas": "Series(category: string, values: number[])"
+  },
+  "Stat": {
+   "parameterek": [
+    "label",
+    "value",
+    "unit",
+    "delta",
+    "trend"
+   ],
+   "kotelezo": [
+    "label",
+    "value"
+   ],
+   "alairas": "Stat(label: string, value: number | string, unit?: string, delta?: string, trend?: \"up\" | \"down\" | \"flat\")"
+  },
+  "TagBlock": {
+   "parameterek": [
+    "tags"
+   ],
+   "kotelezo": [
+    "tags"
+   ],
+   "alairas": "TagBlock(tags: string[])"
+  },
+  "ListBlock": {
+   "parameterek": [
+    "items",
+    "variant"
+   ],
+   "kotelezo": [
+    "items"
+   ],
+   "alairas": "ListBlock(items: ListItem[], variant?: \"number\" | \"bullet\")"
+  },
+  "ListItem": {
+   "parameterek": [
+    "title",
+    "subtitle"
+   ],
+   "kotelezo": [
+    "title"
+   ],
+   "alairas": "ListItem(title: string, subtitle?: string)"
+  },
+  "Timeline": {
+   "parameterek": [
+    "items"
+   ],
+   "kotelezo": [
+    "items"
+   ],
+   "alairas": "Timeline(items: TimelineItem[])"
+  },
+  "TimelineItem": {
+   "parameterek": [
+    "date",
+    "title",
+    "details",
+    "status"
+   ],
+   "kotelezo": [
+    "date",
+    "title"
+   ],
+   "alairas": "TimelineItem(date: string, title: string, details?: string, status?: \"done\" | \"current\" | \"next\")"
+  },
+  "Form": {
+   "parameterek": [
+    "name",
+    "buttons",
+    "fields"
+   ],
+   "kotelezo": [
+    "name",
+    "buttons",
+    "fields"
+   ],
+   "alairas": "Form(name: string, buttons: Buttons, fields: FormControl[])"
+  },
+  "FormControl": {
+   "parameterek": [
+    "label",
+    "input",
+    "hint"
+   ],
+   "kotelezo": [
+    "label",
+    "input"
+   ],
+   "alairas": "FormControl(label: string, input: Input | TextArea | Select, hint?: string)"
+  },
+  "Input": {
+   "parameterek": [
+    "name",
+    "placeholder",
+    "type",
+    "rules"
+   ],
+   "kotelezo": [
+    "name"
+   ],
+   "alairas": "Input(name: string, placeholder?: string, type?: \"text\" | \"email\" | \"number\" | \"date\", rules?: {required?: boolean, maxLength?: number, min?: number, max?: number})"
+  },
+  "TextArea": {
+   "parameterek": [
+    "name",
+    "placeholder",
+    "rows"
+   ],
+   "kotelezo": [
+    "name"
+   ],
+   "alairas": "TextArea(name: string, placeholder?: string, rows?: number)"
+  },
+  "Select": {
+   "parameterek": [
+    "name",
+    "items",
+    "placeholder"
+   ],
+   "kotelezo": [
+    "name",
+    "items"
+   ],
+   "alairas": "Select(name: string, items: SelectItem[], placeholder?: string)"
+  },
+  "SelectItem": {
+   "parameterek": [
+    "value",
+    "label"
+   ],
+   "kotelezo": [
+    "value",
+    "label"
+   ],
+   "alairas": "SelectItem(value: string, label: string)"
+  },
+  "Button": {
+   "parameterek": [
+    "label",
+    "action",
+    "variant"
+   ],
+   "kotelezo": [
+    "label"
+   ],
+   "alairas": "Button(label: string, action?: ActionExpression, variant?: \"primary\" | \"secondary\" | \"tertiary\")"
+  },
+  "Buttons": {
+   "parameterek": [
+    "buttons",
+    "direction"
+   ],
+   "kotelezo": [
+    "buttons"
+   ],
+   "alairas": "Buttons(buttons: Button[], direction?: \"row\" | \"column\")"
+  }
+ },
+ "sema": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+   "Card": {
+    "$ref": "#/$defs/Card"
+   },
+   "Stack": {
+    "$ref": "#/$defs/Stack"
+   },
+   "CardHeader": {
+    "$ref": "#/$defs/CardHeader"
+   },
+   "TextContent": {
+    "$ref": "#/$defs/TextContent"
+   },
+   "Callout": {
+    "$ref": "#/$defs/Callout"
+   },
+   "Table": {
+    "$ref": "#/$defs/Table"
+   },
+   "Col": {
+    "$ref": "#/$defs/Col"
+   },
+   "CompareTable": {
+    "$ref": "#/$defs/CompareTable"
+   },
+   "CompareRow": {
+    "$ref": "#/$defs/CompareRow"
+   },
+   "BarChart": {
+    "$ref": "#/$defs/BarChart"
+   },
+   "LineChart": {
+    "$ref": "#/$defs/LineChart"
+   },
+   "HorizontalBarChart": {
+    "$ref": "#/$defs/HorizontalBarChart"
+   },
+   "PieChart": {
+    "$ref": "#/$defs/PieChart"
+   },
+   "Series": {
+    "$ref": "#/$defs/Series"
+   },
+   "Stat": {
+    "$ref": "#/$defs/Stat"
+   },
+   "TagBlock": {
+    "$ref": "#/$defs/TagBlock"
+   },
+   "ListBlock": {
+    "$ref": "#/$defs/ListBlock"
+   },
+   "ListItem": {
+    "$ref": "#/$defs/ListItem"
+   },
+   "Timeline": {
+    "$ref": "#/$defs/Timeline"
+   },
+   "TimelineItem": {
+    "$ref": "#/$defs/TimelineItem"
+   },
+   "Form": {
+    "$ref": "#/$defs/Form"
+   },
+   "FormControl": {
+    "$ref": "#/$defs/FormControl"
+   },
+   "Input": {
+    "$ref": "#/$defs/Input"
+   },
+   "TextArea": {
+    "$ref": "#/$defs/TextArea"
+   },
+   "Select": {
+    "$ref": "#/$defs/Select"
+   },
+   "SelectItem": {
+    "$ref": "#/$defs/SelectItem"
+   },
+   "Button": {
+    "$ref": "#/$defs/Button"
+   },
+   "Buttons": {
+    "$ref": "#/$defs/Buttons"
+   }
+  },
+  "required": [
+   "Card",
+   "Stack",
+   "CardHeader",
+   "TextContent",
+   "Callout",
+   "Table",
+   "Col",
+   "CompareTable",
+   "CompareRow",
+   "BarChart",
+   "LineChart",
+   "HorizontalBarChart",
+   "PieChart",
+   "Series",
+   "Stat",
+   "TagBlock",
+   "ListBlock",
+   "ListItem",
+   "Timeline",
+   "TimelineItem",
+   "Form",
+   "FormControl",
+   "Input",
+   "TextArea",
+   "Select",
+   "SelectItem",
+   "Button",
+   "Buttons"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+   "Card": {
+    "type": "object",
+    "properties": {
+     "children": {
+      "type": "array",
+      "items": {}
+     },
+     "variant": {
+      "type": "string",
+      "enum": [
+       "card",
+       "sunk",
+       "clear"
+      ]
+     }
+    },
+    "required": [
+     "children"
+    ],
+    "additionalProperties": false,
+    "description": "One answer block; children stack top to bottom"
+   },
+   "Stack": {
+    "type": "object",
+    "properties": {
+     "children": {
+      "type": "array",
+      "items": {}
+     },
+     "direction": {
+      "type": "string",
+      "enum": [
+       "row",
+       "column"
+      ]
+     },
+     "gap": {
+      "type": "string",
+      "enum": [
+       "s",
+       "m",
+       "l"
+      ]
+     }
+    },
+    "required": [
+     "children"
+    ],
+    "additionalProperties": false,
+    "description": "Flex container; rows wrap on a phone"
+   },
+   "CardHeader": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "subtitle": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "description": "Header with optional title and subtitle"
+   },
+   "TextContent": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "size": {
+      "type": "string",
+      "enum": [
+       "small",
+       "default",
+       "large",
+       "small-heavy",
+       "large-heavy"
+      ]
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "additionalProperties": false,
+    "description": "Text block; **bold** and `code` work"
+   },
+   "Callout": {
+    "type": "object",
+    "properties": {
+     "variant": {
+      "type": "string",
+      "enum": [
+       "info",
+       "warning",
+       "error",
+       "success",
+       "neutral"
+      ]
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "variant",
+     "title",
+     "description"
+    ],
+    "additionalProperties": false,
+    "description": "Banner: warning, key finding, missing data"
+   },
+   "Table": {
+    "type": "object",
+    "properties": {
+     "columns": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/Col"
+      }
+     }
+    },
+    "required": [
+     "columns"
+    ],
+    "additionalProperties": false,
+    "description": "Data table, column-oriented"
+   },
+   "Col": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "data": {},
+     "type": {
+      "type": "string",
+      "enum": [
+       "string",
+       "number"
+      ]
+     },
+     "unit": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "data"
+    ],
+    "additionalProperties": false,
+    "description": "Column: label + data array (one value per row)"
+   },
+   "CompareTable": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/CompareRow"
+      }
+     },
+     "best": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "rows"
+    ],
+    "additionalProperties": false,
+    "description": "2–5 options side by side; best names the recommended item"
+   },
+   "CompareRow": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "values": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "number"
+          }
+         ]
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "better": {
+      "type": "string",
+      "enum": [
+       "higher",
+       "lower"
+      ]
+     },
+     "unit": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "values"
+    ],
+    "additionalProperties": false,
+    "description": "One criterion: one value per item, in item order; better marks the winning direction"
+   },
+   "BarChart": {
+    "type": "object",
+    "properties": {
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "series": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/Series"
+      }
+     },
+     "title": {
+      "type": "string"
+     },
+     "unit": {
+      "type": "string"
+     },
+     "variant": {
+      "type": "string",
+      "enum": [
+       "grouped",
+       "stacked"
+      ]
+     },
+     "xLabel": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "labels",
+     "series"
+    ],
+    "additionalProperties": false,
+    "description": "Vertical bars: values across categories (months)"
+   },
+   "Series": {
+    "type": "object",
+    "properties": {
+     "category": {
+      "type": "string"
+     },
+     "values": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    },
+    "required": [
+     "category",
+     "values"
+    ],
+    "additionalProperties": false,
+    "description": "One data series; null = missing value"
+   },
+   "LineChart": {
+    "type": "object",
+    "properties": {
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "series": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/Series"
+      }
+     },
+     "title": {
+      "type": "string"
+     },
+     "unit": {
+      "type": "string"
+     },
+     "xLabel": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "labels",
+     "series"
+    ],
+    "additionalProperties": false,
+    "description": "Lines: trends over time"
+   },
+   "HorizontalBarChart": {
+    "type": "object",
+    "properties": {
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "series": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/Series"
+      }
+     },
+     "title": {
+      "type": "string"
+     },
+     "unit": {
+      "type": "string"
+     },
+     "variant": {
+      "type": "string",
+      "enum": [
+       "grouped",
+       "stacked"
+      ]
+     }
+    },
+    "required": [
+     "labels",
+     "series"
+    ],
+    "additionalProperties": false,
+    "description": "Horizontal bars: long labels, rankings"
+   },
+   "PieChart": {
+    "type": "object",
+    "properties": {
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "values": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     },
+     "title": {
+      "type": "string"
+     },
+     "unit": {
+      "type": "string"
+     },
+     "variant": {
+      "type": "string",
+      "enum": [
+       "pie",
+       "donut"
+      ]
+     }
+    },
+    "required": [
+     "labels",
+     "values"
+    ],
+    "additionalProperties": false,
+    "description": "Shares of a whole, 2–7 slices"
+   },
+   "Stat": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "unit": {
+      "type": "string"
+     },
+     "delta": {
+      "type": "string"
+     },
+     "trend": {
+      "type": "string",
+      "enum": [
+       "up",
+       "down",
+       "flat"
+      ]
+     }
+    },
+    "required": [
+     "label",
+     "value"
+    ],
+    "additionalProperties": false,
+    "description": "Big-number KPI tile; delta is text (\"+12% okt.\")"
+   },
+   "TagBlock": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "tags"
+    ],
+    "additionalProperties": false,
+    "description": "Row of small labels"
+   },
+   "ListBlock": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/ListItem"
+      }
+     },
+     "variant": {
+      "type": "string",
+      "enum": [
+       "number",
+       "bullet"
+      ]
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "additionalProperties": false,
+    "description": "Numbered (steps) or bulleted list"
+   },
+   "ListItem": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "subtitle": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "additionalProperties": false,
+    "description": "One list row"
+   },
+   "Timeline": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/TimelineItem"
+      }
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "additionalProperties": false,
+    "description": "Dated events, oldest first"
+   },
+   "TimelineItem": {
+    "type": "object",
+    "properties": {
+     "date": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "details": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "done",
+       "current",
+       "next"
+      ]
+     }
+    },
+    "required": [
+     "date",
+     "title"
+    ],
+    "additionalProperties": false,
+    "description": "One dated event; status marks where we are"
+   },
+   "Form": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "buttons": {
+      "$ref": "#/$defs/Buttons"
+     },
+     "fields": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/FormControl"
+      }
+     }
+    },
+    "required": [
+     "name",
+     "buttons",
+     "fields"
+    ],
+    "additionalProperties": false,
+    "description": "Form; its buttons send the values with their sentence"
+   },
+   "Buttons": {
+    "type": "object",
+    "properties": {
+     "buttons": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/Button"
+      }
+     },
+     "direction": {
+      "type": "string",
+      "enum": [
+       "row",
+       "column"
+      ]
+     }
+    },
+    "required": [
+     "buttons"
+    ],
+    "additionalProperties": false,
+    "description": "Group of buttons"
+   },
+   "Button": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "action": {
+      "$ref": "#/$defs/ActionExpression"
+     },
+     "variant": {
+      "type": "string",
+      "enum": [
+       "primary",
+       "secondary",
+       "tertiary"
+      ]
+     }
+    },
+    "required": [
+     "label"
+    ],
+    "additionalProperties": false,
+    "description": "Button; see Actions"
+   },
+   "ActionExpression": {
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "const": "open_url"
+       },
+       "url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "url"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "const": "continue_conversation"
+       },
+       "context": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string"
+       },
+       "params": {
+        "type": "object",
+        "propertyNames": {
+         "type": "string"
+        },
+        "additionalProperties": {}
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "additionalProperties": false
+     }
+    ]
+   },
+   "FormControl": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "input": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Input"
+       },
+       {
+        "$ref": "#/$defs/TextArea"
+       },
+       {
+        "$ref": "#/$defs/Select"
+       }
+      ]
+     },
+     "hint": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "input"
+    ],
+    "additionalProperties": false,
+    "description": "Labelled field"
+   },
+   "Input": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "placeholder": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "text",
+       "email",
+       "number",
+       "date"
+      ]
+     },
+     "rules": {
+      "type": "object",
+      "properties": {
+       "required": {
+        "type": "boolean"
+       },
+       "maxLength": {
+        "type": "number"
+       },
+       "min": {
+        "type": "number"
+       },
+       "max": {
+        "type": "number"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "additionalProperties": false,
+    "description": "Single-line input; name = field key"
+   },
+   "TextArea": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "placeholder": {
+      "type": "string"
+     },
+     "rows": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "additionalProperties": false,
+    "description": "Multi-line input"
+   },
+   "Select": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/SelectItem"
+      }
+     },
+     "placeholder": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "items"
+    ],
+    "additionalProperties": false,
+    "description": "Dropdown"
+   },
+   "SelectItem": {
+    "type": "object",
+    "properties": {
+     "value": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "value",
+     "label"
+    ],
+    "additionalProperties": false,
+    "description": "Option"
+   }
+  }
+ }
+}

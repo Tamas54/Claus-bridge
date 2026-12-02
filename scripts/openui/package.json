@@ -1,0 +1,7 @@
+{
+  "name": "bridge-openui-build",
+  "private": true,
+  "description": "A kabin OpenUI-bundle-jének build-eszközei (nem része a deploynak; lásd static/app/openui/UPSTREAM.md)",
+  "type": "module",
+  "devDependencies": { "esbuild": "0.25.12", "zod": "4.4.3" }
+}

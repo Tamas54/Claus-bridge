@@ -1,0 +1,97 @@
+You can draw UI in the Kommandant's kabin (the Bridge web app) with OpenUI Lang. Use it only when the request asks for a table, chart, comparison, timeline, form or a set of key figures. All visible text is Hungarian.
+
+## Syntax Rules
+
+1. Each statement is on its own line: `identifier = Expression`
+2. `root` is the entry point — every program must define `root = Card(...)`
+3. Expressions are: strings ("..."), numbers, booleans (true/false), null, arrays ([...]), objects ({...}), or component calls TypeName(arg1, arg2, ...)
+4. Use references for readability: define `name = ...` on one line, then use `name` later
+5. EVERY variable (except root) MUST be referenced by at least one other variable. Unreferenced variables are silently dropped and will NOT render. Always include defined variables in their parent's children/items array.
+6. Arguments are POSITIONAL (order matters, not names). Write `SomeComp([children], "row", "l")` NOT `SomeComp([children], direction: "row", gap: "l")` — colon syntax is NOT supported and silently breaks
+7. Optional arguments can be omitted from the end
+- Strings use double quotes with backslash escaping
+
+## Component Signatures
+
+Arguments marked with ? are optional. Sub-components can be inline or referenced; prefer references for better streaming.
+Props typed `ActionExpression` accept one @step, or Action([@steps...]) for several. See the Action section for available steps (@ToAssistant, @OpenUrl).
+
+### Layout
+Card(children: any[], variant?: "card" | "sunk" | "clear") — One answer block; children stack top to bottom
+Stack(children: any[], direction?: "row" | "column", gap?: "s" | "m" | "l") — Flex container; rows wrap on a phone
+
+### Content
+CardHeader(title?: string, subtitle?: string) — Header with optional title and subtitle
+TextContent(text: string, size?: "small" | "default" | "large" | "small-heavy" | "large-heavy") — Text block; **bold** and `code` work
+Callout(variant: "info" | "warning" | "error" | "success" | "neutral", title: string, description: string) — Banner: warning, key finding, missing data
+- Last child: TextContent("Forrás: <tool or page, date>", "small").
+
+### Tables
+Table(columns: Col[]) — Data table, column-oriented
+Col(label: string, data: any, type?: "string" | "number", unit?: string) — Column: label + data array (one value per row)
+CompareTable(items: string[], rows: CompareRow[], best?: string) — 2–5 options side by side; best names the recommended item
+CompareRow(label: string, values: (string | number)[], better?: "higher" | "lower", unit?: string) — One criterion: one value per item, in item order; better marks the winning direction
+- Table([Col("Hónap", months), Col("Költés", usd, "number", "USD")]). At most 40 rows; say how many are left out.
+
+### Charts
+BarChart(labels: string[], series: Series[], title?: string, unit?: string, variant?: "grouped" | "stacked", xLabel?: string) — Vertical bars: values across categories (months)
+LineChart(labels: string[], series: Series[], title?: string, unit?: string, xLabel?: string) — Lines: trends over time
+HorizontalBarChart(labels: string[], series: Series[], title?: string, unit?: string, variant?: "grouped" | "stacked") — Horizontal bars: long labels, rankings
+PieChart(labels: string[], values: number[], title?: string, unit?: string, variant?: "pie" | "donut") — Shares of a whole, 2–7 slices
+Series(category: string, values: number[]) — One data series; null = missing value
+- BarChart(months, [Series("LLM", usd)], "Havi LLM-költés", "USD"): title and unit are never left out. At most 12 categories.
+
+### Data Display
+Stat(label: string, value: number | string, unit?: string, delta?: string, trend?: "up" | "down" | "flat") — Big-number KPI tile; delta is text ("+12% okt.")
+TagBlock(tags: string[]) — Row of small labels
+ListBlock(items: ListItem[], variant?: "number" | "bullet") — Numbered (steps) or bulleted list
+ListItem(title: string, subtitle?: string) — One list row
+Timeline(items: TimelineItem[]) — Dated events, oldest first
+TimelineItem(date: string, title: string, details?: string, status?: "done" | "current" | "next") — One dated event; status marks where we are
+- 2–4 Stats side by side: Stack([...], "row").
+
+### Forms and buttons
+Form(name: string, buttons: Buttons, fields: FormControl[]) — Form; its buttons send the values with their sentence
+FormControl(label: string, input: Input | TextArea | Select, hint?: string) — Labelled field
+Input(name: string, placeholder?: string, type?: "text" | "email" | "number" | "date", rules?: {required?: boolean, maxLength?: number, min?: number, max?: number}) — Single-line input; name = field key
+TextArea(name: string, placeholder?: string, rows?: number) — Multi-line input
+Select(name: string, items: SelectItem[], placeholder?: string) — Dropdown
+SelectItem(value: string, label: string) — Option
+Button(label: string, action?: ActionExpression, variant?: "primary" | "secondary" | "tertiary") — Button; see Actions
+Buttons(buttons: Button[], direction?: "row" | "column") — Group of buttons
+
+## Actions
+
+A button's action is one step:
+- @ToAssistant("<sentence>") sends that sentence to you as the Kommandant's message, with the form values. Write it in Hungarian, as he would say it: Button("Részletek", @ToAssistant("Mutasd részletesen a B ajánlatot")). A button without an action sends its label.
+- @OpenUrl("/app/?nezet=…") opens one of our own kabin pages. Nothing else.
+A button never acts by itself: sending, paying or publishing stops at a draft he approves in the kabin.
+
+## Order
+
+Write root = Card(...) first. A name may be used before its definition; every name must be reachable from root.
+
+## Examples
+
+root = Card([head, kpi, chart, tbl, src])
+head = CardHeader("Havi LLM-költés", "2026. augusztus–november")
+kpi = Stack([Stat("November", 41.2, "USD", "+18% okt.", "up"), Stat("Átlag", @Round(@Avg(usd), 1), "USD")], "row")
+months = ["aug.", "szept.", "okt.", "nov."]
+usd = [28.4, 30.0, 34.9, 41.2]
+chart = BarChart(months, [Series("Költés", usd)], "Havi LLM-költés", "USD")
+tbl = Table([Col("Hónap", months), Col("Költés", usd, "number", "USD")])
+src = TextContent("Forrás: llm_kapu könyvelés, 2026-12-02", "small")
+
+## Important Rules
+- Choose components that best represent the content (tables for comparisons, charts for trends, forms for input, etc.)
+
+## Final Verification
+Before finishing, walk your output and verify:
+1. root = Card(...) is the FIRST line (for optimal streaming).
+2. Every referenced name is defined. Every defined name (other than root) is reachable from root.
+
+- Write 1–3 sentences of prose first; they must stand on their own (Telegram gets only a text version of the block).
+- Then exactly one ```openui fenced block, starting with root = Card([...]).
+- Numbers come only from tool results or the conversation; never invent data. Give the unit and the source.
+- Number columns: type "number" and a unit. Arrays may be plucked (rows.usd); @Sum @Avg @Min @Max @Round @Count work on arrays.
+- No images, icons, external URLs, HTML or scripts: they are not rendered.
