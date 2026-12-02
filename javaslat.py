@@ -754,6 +754,19 @@ def lista_szoveg() -> str:
         f"\n\nSzóban: „{JEL}<szám> kérem” / „{JEL}<szám> nem kell”."
 
 
+def szobeli_szandek(szoveg: str) -> str | None:
+    """A szóbeli javaslat-válasz felismerése, MELLÉKHATÁS NÉLKÜL (a `szandekok` jegyzéke és a próbák ezt hívják):
+    "elfogad" | "elvet" | "lista" | None."""
+    t = str(szoveg or "").strip()
+    m = _SZOBELI.search(t) if t else None
+    if m:
+        maradek = _ekezet_nelkul(m.group(2)).strip()
+        if _NEM.match(maradek):
+            return "elvet"
+        return "elfogad" if (_IGEN.match(maradek) or not maradek) else None
+    return "lista" if t and _LISTA.match(_ekezet_nelkul(t)) else None
+
+
 def szobeli(szoveg: str, *, ki: str = "kommandant") -> str | None:
     """„#J3 kérem”, „#J3 nem kell”, „javaslatok?” — LLM nélkül. Ami nem ilyen: None (a Feldwebel rendes köre)."""
     t = str(szoveg or "").strip()
