@@ -474,6 +474,9 @@ class Kozpont:
         if not self.kuldes_szabad(csatorna):
             logger.warning("csatornak: a %s csatornán a küldés nincs élesítve — az üzenet nem ment el", csatorna)
             return False, "nincs élesítve"
+        # 12-02 (OpenUI): a ```openui blokk helyett szöveges tartalék — nyers Lang nem megy ki (openui_bekotes.py); a
+        # Hermes-illesztő saját darabolása ELŐTT, hogy mindkét úton (asend és darabolás) a tartalék menjen
+        szoveg = __import__("openui_bekotes").tartalek(szoveg)
         asend = getattr(cs, "asend", None)
         if asend is not None and getattr(cs, "sajat_darabolas", False):
             try:            # a Hermes-illesztő maga formáz és darabol (pl. Signal: a stílusok a darabokon át)

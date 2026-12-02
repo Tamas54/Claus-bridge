@@ -582,6 +582,10 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 12-02 (Hermes 2. hullám): a munkasor — „bontsd szét”, „#M12”, raj; a szándékra a kód tölti elő
     # (`munkasor_bekotes.szandek`). Csak Claude-körben van az eszköz a készletben.
     "munkasor": __import__("munkasor_bekotes").REJTETT_KATEGORIA,
+    # 12-02 (OpenUI): táblázat, diagram, összevetés, idővonal, űrlap a kabinban — az OpenUI Lang útmutatója (a felsőbb
+    # generátorból, atvett/openui/prompt.txt) és a Studio-eszköz; a kód tölti elő (`openui_bekotes.kell_elotoltes`)
+    "felulet": {"leiras": "generatív felület a kabinban (OpenUI)", "eszkozok": ("felulet_studio",),
+                "utmutato": __import__("openui_bekotes").utmutato()},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

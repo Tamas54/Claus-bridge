@@ -194,6 +194,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # 11-30 (Opus-prompt 12/8): a Pult — a saját termékek összesített telemetriájának olvasása (belépés, keresés,
     # forgalom, hiba, regisztráció); személyes adat nélkül, semmit nem ír kifelé, nem küld
     "pult": "olvas",
+    # 12-02 (OpenUI, openui_bekotes.py): a blokk képe és adata a Kommandant SAJÁT Studiójába — tervezet
+    "felulet_studio": "tervezet",
     # ── a Nachtschicht saját eszközei ──
     "naptar": "olvas", "gmail_level": "olvas", "gmail_tervezet": "tervezet", "studio_dokumentum": "tervezet",
     "studio_diasor": "tervezet",
