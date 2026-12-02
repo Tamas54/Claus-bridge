@@ -1,0 +1,13 @@
+NousResearch/hermes-agent @ 90f5ed2c426c6eb41f8975d243e4f697033ee760 (2026-12-02), MIT License, Copyright (c) 2025 Nous Research (a LICENSE valtozatlan masolat).
+Forras: https://github.com/nousresearch/hermes-agent — helyi masolat: ~/Claus/refs/hermes-agent (ugyanezen a commiton). Atveve: web-Claus #3382, 3. pont (44 skill).
+Honnan: skills/<kategoria>/<nev>/ es optional-skills/<kategoria>/<nev>/ -> utmutatok_hermes/<kategoria>/<nev>/; a Hermes-szerkezet (SKILL.md + references/ templates/ scripts/ assets/) valtozatlan.
+A skillek sajat licence: mind a 44 frontmatterje "license: MIT"; a humanizer sajat LICENSE-a (MIT, Copyright (c) 2025 Siqi Chen) valtozatlanul a mappajaban.
+Mit valtoztattunk:
+- SKILL.md frontmatter (a 0. bajton marad): uj mezok a description utan: kulcsszavak (magyar, ekezet nelkuli szotovek, szokezdetre — az eljaras.py illesztese), vegrehajto (bridge | faber), alvonal allapot: alvo + alvo_ok; a blogwatchernel disable-model-invocation: true + kimaradt (SQLite).
+- SKILL.md torzs elso sora: <!-- Forras: hermes-agent <ut> @ 90f5ed2 (MIT) — eszkoznevek a Bridge-re igazitva | valtozatlan [; elejen a SIABOT-szabaly] -->. A frontmatter ele nem kerulhet (sem a Hermes, sem az eljaras nem olvasna).
+- Mas .md / .md.tmpl: HTML-komment az elso sorban; .py / .sh.tmpl: "# Forras: ... — valtozatlan" az elso sorban (shebang utan); a kod nem valtozott.
+- Eszkoznevek a MEGFELELTETES.md szerint, a vegrehajto oszlopabol, csak a nev (parameter nem): kodszeletben, nev( hivasban, "nev tool" szokapcsolatban. Ahol nalunk nincs megfelelo, a Hermes-nev marad.
+- SIABOT-szabaly (a kozos brief "EZ A SIABOT" szakasza): ahol a skill szovege a mi alapelveinkkel utkozik, a torzs elejen "> ⛔ SIABOT-SZABALY" blokk irja felul (a torzs valtozatlan): kifele hato lepes csak tervezetig (action_draft; push / merge / deploy a Faber masodik kapuja), cegre es hirdetesre - maganszemelyrol dossziet nem, szemelyes tartalom csak Claude-hoz, AGPL csak kulon folyamatkent, SQLite nem, a Kommandant az utolso kerdezett (vegrehajt, nem javasol). 26 skillnel; skillenkent: atvett/hermes_agent/atvetel/skillek.md.
+- Hazi szabaly (nincs SQLite): kimaradt optional-skills/mcp/fastmcp/templates/database_server.py (SQLite-sablon; a SKILL.md ket sora erre igazitva); a creative-ideation references/methods/first-principles.md peldajaban az "SQLite single file" sor Postgresre cserelve.
+Kimaradt skillek: nincs — mind a 44 at; tiltott (godmode, obliteratus, sherlock, web-pentest, scrapling) es Apache-2.0 (finance/*, hyperframes, impeccable) nem volt a listan, es nincs is bent (tests/test_utmutatok_hermes.py orzi).
+Reszletek: atvett/hermes_agent/atvetel/skillek.md; fuggosegek: FUGGOSEGEK.md; eszkozok: MEGFELELTETES.md.
