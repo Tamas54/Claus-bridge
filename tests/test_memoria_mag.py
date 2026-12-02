@@ -28,12 +28,15 @@ def tar(monkeypatch):
     """Minden próba saját memória-tárral, saját függő tárral és üres pillanatkép-gyorstárral."""
     monkeypatch.delenv("MEMORIA_MAG", raising=False)
     monkeypatch.delenv("MEMORIA_IRAS_JOVAHAGYAS", raising=False)
+    import memoria_jegyzet
     t = M.MemTar()
     M.tar_beallit(t)
+    memoria_jegyzet.tar_beallit(memoria_jegyzet.MemJegyzettar())     # 12-02: a jegyzet-réteg saját tára
     wa.fuggo_tar_beallit(wa.MemFuggo())
     M._TANULO_TAR.clear()
     yield t
     M.tar_beallit(None)
+    memoria_jegyzet.tar_beallit(None)
     wa.fuggo_tar_beallit(None)
     M._TANULO_TAR.clear()
 
@@ -244,7 +247,9 @@ def test_a_vegrehajto_a_hurokbol_is_ide_kuld(kor, tar):
     r = json.loads(_run(responder._execute_tool_nyers("memory", {"target": "user", "operations": [
         {"action": "add", "content": "A hurokból írt tény."}]}, get_ctx(), kor={"chat_id": "42"},
         modell="claude-haiku-5-5")))
-    assert r["success"] is True and tar.olvas("user", "kommandant")[0] == ["A hurokból írt tény."]
+    # 12-02 (tanulókör, a mi rendszerünk): a bejegyzés egy jegyzet indexe — a végén a jegyzet neve
+    assert r["success"] is True and tar.olvas("user", "kommandant")[0] == ["A hurokból írt tény. [[user_a_hurokbol_irt_teny]]"]
+    assert r["notes_written"] == ["user_a_hurokbol_irt_teny"]
 
 
 def test_a_tokenhatas_merese(kor, tar):
@@ -350,7 +355,7 @@ def test_tanulokor_api_a_hermes_eredmenyt_adja(tar):
     r = M.tanulokor_memoria([{"action": "add", "content": nagy}], cel="user", gazda="kommandant", ki="tanulokor")
     assert r["success"] is False and "Retry as ONE 'operations' batch" in r["error"] and r["current_entries"]
     v = M.tanulokor_memoria(None, action="view", cel="user", gazda="kommandant", ki="tanulokor")
-    assert v["entries"] == ["A Kommandant tömör választ kér."]
+    assert v["entries"] == ["A Kommandant tömör választ kér. [[user_a_kommandant_tomor_valaszt_ker]]"]
     n = tar.naplo("user", "kommandant")[0]
     assert (n["ki"], n["forras"]) == ("tanulokor/feldwebel", "tanulokor")
     k = M.tanulokor_kereses(query="semmi", hivo="ismeretlen-peldany")
