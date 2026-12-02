@@ -186,8 +186,11 @@ def test_b_betelt_memoria_hiba_majd_koteges_kidobas(k, monkeypatch):
 def test_c_tanuld_meg_uj_skill_az_osztalyra(k):
     tartalom = ("---\nname: heti-piaci-jelentes\ndescription: Heti piaci jelentés a forintról, kamatról, kockázatról.\n"
                 "---\n# Heti piaci jelentés\n## Lépések\n1. Árfolyam (mnb_rates).\n2. Öt sor, számmal kezdve.\n")
+    alkalmi = tartalom.replace("heti-piaci-jelentes", "piaci-jelentes-2026-12-02")
     claude = HamisClaude([
         [("skills_list", {})],
+        [("skill_manage", {"action": "create", "name": "piaci-jelentes-2026-12-02", "category": "piac",
+                           "content": alkalmi})],
         [("skill_manage", {"action": "create", "name": "heti-piaci-jelentes", "category": "piac",
                            "content": tartalom})],
         "Saved skill heti-piaci-jelentes (category piac)."])
@@ -198,8 +201,12 @@ def test_c_tanuld_meg_uj_skill_az_osztalyra(k):
     assert "[/learn]" in prompt and "Ezt tanuld meg" in prompt and "BRIDGE RULES" in prompt
     assert "memory" not in {t["function"]["name"] for t in claude.keresek[0][1]["tools"]}   # a learn csak skill
     assert "Öt sor" in _skill_md("heti-piaci-jelentes")
-    # a név az osztályé (nem a mai eseté): a learn-prompt és a Hermes szabálya ezt kéri — a kör ezt adta
-    assert not any(c.isdigit() for c in "heti-piaci-jelentes")
+    # a mai esetre szóló nevet a kód visszadobja (a Hermes szabálya, determinisztikusan), az osztály neve megy át
+    elso = [m for m in claude.keresek[2][1]["messages"] if m.get("role") == "tool"][-1]["content"]
+    assert "one-session artifact" in elso and "CLASS level" in elso
+    with pytest.raises(KeyError):
+        _skill_md("piaci-jelentes-2026-12-02")
+    assert T.alkalmi_nev("fix-forint-hiba") and T.alkalmi_nev("mai-osszefoglalo") and not T.alkalmi_nev("heti-terv")
 
 
 def test_szobeli_szandek_es_a_hatterkor_nem_tanul(k):

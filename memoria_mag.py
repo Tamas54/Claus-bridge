@@ -90,6 +90,11 @@ A háttér-felülvizsgálat (a későbbi tanulókör) Python-függvényként hí
 
 A háttérkör saját körénként egy példányt használ (a konszolidációs hibaszámláló körönként nullázódik:
 `tanulokor_memoria(..., uj_kor=True)` az első hívásnál).
+
+12-02 (a tanulókör csomagja, a mi rendszerünkön): a műveletek mellé `note` (a jegyzet a mi formánkban — lásd a „MI
+RENDSZERÜNKÖN” szakaszt), `read_note` (a jegyzet olvasása), `munkamenet` (a jegyzet originSessionId-je), `t` / `jt` (a
+memória- és a jegyzettár — a tanulókör árnyékmódja másolatot ad). Az eredményben `notes_written` és `note_log_ids`
+(a visszavonáshoz); a memória-írás napló-sora: `tar().naplo(...)[0]["id"]` → `visszaallit(id)`.
 """
 from __future__ import annotations
 

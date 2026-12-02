@@ -45,6 +45,9 @@ MIT AD
   `session_search(...)` — a Hermes öt alakja: DISCOVERY (`query`), SCROLL (`session_id` + `around_message_id`),
   SEARCH-IN-SESSION (`query` + `session_id`), READ (`session_id`), BROWSE (argumentum nélkül). JSON-szöveg.
   `ESZKOZ_DEF` + `eszkoz(args, kor=, modell=, get_db=)` — a Feldwebel eszköze. `szinkron(get_db)` — az index frissítése.
+  `kereses` / `kereses_async` (12-02, tanulókör) — EGY bejárat, két forrás: előbb a TUDÁSBÁZIS (a futáron át, a
+  Kommandant gépén — „a mi memóriarendszerünk az alap”), mellé a Bridge-index a legutóbbi éjszakai indexelés óta jött
+  üzenetekre; ha a futár nem él, a Bridge-index a tartalék. A válasz kimondja, honnan jött (lásd a 7. szakaszt).
 """
 from __future__ import annotations
 
@@ -1077,7 +1080,7 @@ async def kereses_async(args: dict | None, *, modell: str = "", get_db=None, hiv
         try:
             import futar_kliens
             param = {"kerdes": query[:futar_kliens.KERDES_PLAFON], "szurok": list(KB_SZUROK), "tol": _iso_nap(tol)}
-            nyers = await (futar or futar_kliens.hiv)("tudasbazis", param, get_db=get_db, modell=modell)
+            nyers = await (futar or futar_kliens.hiv)("tudasbazis", param, get_db=_get_db(get_db), modell=modell)
             d = json.loads(nyers)
         except Exception as e:  # noqa: BLE001 — a futár hibája tartalékra visz, nem állít meg
             d = {"error": f"{type(e).__name__}: {str(e)[:160]}"}

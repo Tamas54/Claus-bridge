@@ -444,7 +444,8 @@ SIABOT_TOLDAT = """BRIDGE RULES (this system's own principles — where they dif
 • The conversation is the Kommandant's and is in Hungarian. Keep an existing skill's language; write new skills, \
 notes and memory entries for him in Hungarian, in short, plain, declarative sentences.
 • Skills: one skill system (skills_list / skill_view / skill_manage). Name only tools that the skill or this \
-conversation already names; never invent a tool, flag or path.
+conversation already names; never invent a tool, flag or path. A new skill is named for the CLASS of task (what kind \
+of work it is), never for today's instance — no dates, numbers, 'today' or 'fix-/debug-' prefixes (the tool refuses).
 • Memory is OUR NOTE NETWORK: every memory entry is the one-line index of ONE note. With every add pass `note` \
 (type user|feedback|project|reference; a feedback/project body has a '**Why:**' line grounded in this conversation and \
 a '**How to apply:**' line; related notes as [[name]] in `links`). A preference that governs a class of task goes into \
@@ -560,6 +561,20 @@ def _muvelet_szoveg(args: dict) -> str:
     return "; ".join(reszek)[:600]
 
 
+#: a Hermes szabálya („The name MUST NOT be a specific PR number, error string, feature codename … or 'fix-X / debug-Y /
+#: audit-Z-today' session artifact”) — nálunk a kód is őrzi (előbb determinisztikus): dátum, hosszú szám, „mai”, „fix-…”
+_ALKALMI_NEV = re.compile(r"\d{3,}|(^|-)(ma|mai|mostani|tegnapi|today|todays|tonight)(-|$)|^(fix|debug|audit|hotfix)-")
+
+
+def alkalmi_nev(nev: str) -> str | None:
+    """Ha az új skill neve egy mai esetre szól (nem a feladat OSZTÁLYÁRA), a Hermes-stílusú hiba; különben None."""
+    if nev and _ALKALMI_NEV.search(_ekezet_nelkul(nev)):
+        return (f"Refusing to create skill '{nev}': the name looks like a one-session artifact (a date, a number, "
+                f"'today', or 'fix-/debug-/audit-…'). Name it at the CLASS level of the task — what kind of work it is, "
+                f"e.g. 'weekly-market-report' — and retry once.")
+    return None
+
+
 class _Vegrehajto:
     """A tanulókör eszközei, szűkített listával (Hermes: dispatch-side whitelist). Csak `claude-*` modellnek fut."""
 
@@ -599,6 +614,12 @@ class _Vegrehajto:
             return kv.skills_list(a.get("category"))
         if nev == "skill_view":
             return kv.skill_view(str(a.get("name") or ""), a.get("file_path"))
+        ops = a.get("operations") if isinstance(a.get("operations"), list) else [a]
+        for op in ops:
+            hiba = alkalmi_nev(str(op.get("name") or "")) if isinstance(op, dict) and op.get("action") == "create" \
+                else None
+            if hiba:
+                return json.dumps({"success": False, "error": hiba})
         mezok = ("action", "name", "content", "category", "file_path", "file_content", "old_string", "new_string",
                  "absorbed_into", "operations")
         r = kv.skill_manage(**{x: a.get(x) for x in mezok if x in a}, replace_all=bool(a.get("replace_all", False)))
