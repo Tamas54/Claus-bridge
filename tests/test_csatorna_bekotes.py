@@ -59,10 +59,11 @@ def _tiszta(monkeypatch):
               "WHATSAPP_VERIFY_TOKEN", "TWILIO_AUTH_TOKEN", "CSATORNA_SIGNAL_HOOK_TITOK", "BRIDGE_PUBLIC_URL",
               "RAILWAY_PUBLIC_DOMAIN"):
         monkeypatch.delenv(k, raising=False)
-    for n in ("SIGNAL", "WHATSAPP", "TWILIO", "DISCORD", "EMAIL"):
+    for n in ("SIGNAL", "WHATSAPP", "TWILIO", "DISCORD", "EMAIL", "NTFY"):
         monkeypatch.delenv(f"CSATORNA_{n}_KULDES", raising=False)
         monkeypatch.delenv(f"CSATORNA_{n}_ENGEDETT", raising=False)
         monkeypatch.delenv(f"CSATORNA_{n}_GAZDA", raising=False)
+        monkeypatch.delenv(f"CSATORNA_{n}_ILLESZTO", raising=False)
     import pgtar
     monkeypatch.setattr(pgtar, "_MEM_KV", pgtar.MemKv())
     monkeypatch.setattr(nyom, "_MEM", nyom.MemNyomtar())
@@ -449,8 +450,15 @@ def test_kabin_allapot_kimondja_mi_hianyzik(monkeypatch):
     assert a["kert"] == [] and a["elsodleges"] == "telegram" and a["elozmeny"] == "kozos" and a["fut"] is False
     sig = next(x for x in a["lista"] if x["nev"] == "signal")
     assert sig["allapot"] == "nincs kérve" and not sig["kuldes_el"] and "zárva" in sig["bejovo"]
+    # 12-02: a Signal alapból a Hermes-illesztővel (signal-cli démon, SSE) fut; a régi az OpenJarvisé
+    assert sig["illeszto"] == "Hermes" and "nem kell" in sig["hook"]
+    assert {h["valtozo"] for h in sig["hianyzik"]} >= {"SIGNAL_HTTP_URL", "SIGNAL_ACCOUNT"}
+    monkeypatch.setenv("CSATORNA_SIGNAL_ILLESZTO", "openjarvis")
+    sig = next(x for x in CB.kabin_allapot()["lista"] if x["nev"] == "signal")
     assert {h["valtozo"] for h in sig["hianyzik"]} >= {"SIGNAL_API_URL", "SIGNAL_PHONE_NUMBER"}
+    assert sig["illeszto"] == "OpenJarvis" and sig["hook"] == "/hook/signal/<titok>"
     assert [x["nev"] for x in a["lista"]][:4] == ["signal", "whatsapp", "discord", "email"]
+    assert [x["nev"] for x in a["lista"]][-1] == "ntfy"
     assert all("ADAT" not in json.dumps(x) for x in a["lista"])
 
 
