@@ -26,7 +26,8 @@ HOGYAN (a Hermes szerint, szó szerint ahol lehet)
   futások EGY sorban: „kimaradt ×N” (a Hermes `missed_runs`: soha ne tűnjön el egy slot csendben).
 * POSTALÁDA (`postaladaba`): a kész futás a Bridge `messages` táblájába (küldő `cron:<feladat>`, címzett
   `kommandant`, olvasatlan) — a kabin postaládájában jelenik meg, a meglévő csatornán. A sor a SiliconFlow-ügynökök
-  kontextusából kizárt (`futar_kliens.SF_KIZARAS_SQL`): levelet, naptárt hordozhat.
+  kontextusából kizárt (`futar_kliens.SF_KIZARAS_SQL`): levelet, naptárt hordozhat. A cron a műszerfalra kért
+  (`cron_delivery = dashboard`) recept futását háttérben kivárja (`postalada_hatter`) — eddig ezek csendben értek véget.
 
 TÁR: Postgres (`pgtar`), két új tábla (`cron_incidens`, `cron_futas`) — a `pgtar.sema` magától létrehozza. DSN nélkül
 és teszt alatt memória-tár ugyanazzal a felülettel (`van()` hamis — kimondva).
@@ -480,6 +481,71 @@ def postaladaba(feladat: str, szoveg: str, *, get_db: Callable, cim: str = "") -
     except Exception as e:  # noqa: BLE001
         logger.warning("incidens: a postaládába nem került (%s): %s", feladat, e)
         return None
+
+
+POSTALADA_POLL_S = 15.0
+POSTALADA_VAR_S = 2 * 3600.0
+_POSTALADA_FUT: set = set()
+
+
+def _feladat_eredmeny(get_db: Callable, task_id: int) -> tuple[str | None, str]:
+    """(az ai_task állapota, a legutolsó tartalom). Sosem dob."""
+    try:
+        conn = get_db()
+        try:
+            t = conn.execute("SELECT status FROM ai_tasks WHERE id = ?", (int(task_id),)).fetchone()
+            r = conn.execute("SELECT content FROM ai_task_results WHERE task_id = ? ORDER BY id DESC LIMIT 1",
+                             (int(task_id),)).fetchone()
+        finally:
+            conn.close()
+        return (t["status"] if t else None), (str(r["content"] or "") if r else "")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("incidens: a #%s feladat nem olvasható: %s", task_id, e)
+        return None, ""
+
+
+async def postalada_var(get_db: Callable, task_id: int, feladat: str, *, poll_s: float = POSTALADA_POLL_S,
+                        var_s: float = POSTALADA_VAR_S, alszik=None) -> str:
+    """A műszerfalra kért ütemezett futás (`cron_delivery = dashboard`) a kész eredményével a postaládába (a
+    Hermes inbox-a: eddig ezek a futások csendben értek véget). A háttérben vár, amíg a feladat dolgozik; a hibás és
+    az üres futás incidens. → mi lett: „postalada” | „ures” | „hiba” | „lejart”. Sosem dob."""
+    import asyncio
+    alszik = alszik or asyncio.sleep
+    eltelt = 0.0
+    while eltelt <= var_s:
+        allapot, tartalom = await asyncio.to_thread(_feladat_eredmeny, get_db, task_id)
+        if allapot in ("completed", "failed"):
+            if allapot == "failed":
+                riasszon(feladat, "hibás futás (a postaládás kézbesítésnél)", forras="cron")
+                futas_konyvel(feladat, "hiba", reszlet=f"task #{task_id}")
+                return "hiba"
+            if not tartalom.strip():
+                ures_futas(feladat, "a futás nem adott tartalmat", forras="cron")
+                futas_konyvel(feladat, "ures", reszlet=f"task #{task_id}")
+                return "ures"
+            await asyncio.to_thread(postaladaba, feladat, tartalom, get_db=get_db,
+                                    cim=f"✓ {feladat} — kész futás (task #{task_id})")
+            futas_konyvel(feladat, "kesz", reszlet=f"task #{task_id}, postaládába")
+            megoldva(feladat)
+            return "postalada"
+        await alszik(poll_s)
+        eltelt += poll_s
+    logger.warning("incidens: a(z) %s (task #%s) %d mp alatt nem ért véget — a postaládába nem került", feladat,
+                   task_id, var_s)
+    return "lejart"
+
+
+def postalada_hatter(get_db: Callable, task_id, feladat: str) -> None:
+    """A cron-szál hívása: a várakozás háttérfeladatként (a percre pontos cront nem tartja fel). Sosem dob."""
+    try:
+        if not task_id or not bekapcsolva():
+            return
+        import asyncio
+        t = asyncio.get_running_loop().create_task(postalada_var(get_db, int(task_id), str(feladat)))
+        _POSTALADA_FUT.add(t)
+        t.add_done_callback(_POSTALADA_FUT.discard)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("incidens: a postaládás várakozás nem indult (%s): %s", feladat, e)
 
 
 # ══ 6. A KABINNAK ══════════════════════════════════════════════════════════════════════════════════════════════

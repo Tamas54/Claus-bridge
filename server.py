@@ -15282,6 +15282,10 @@ async def _cron_loop():
 
                     result = json.loads(result_json)
                     task_id = result.get("task_id")
+                    # POSTALÁDA (12-02, a Hermes inbox-a): a műszerfalra kért (dashboard) futás kész eredménye a kabinba —
+                    # eddig csendben ért véget; a „none” kifejezett csend marad
+                    if r["cron_delivery"] == "dashboard":
+                        incidens.postalada_hatter(get_db, task_id, r["name"])
 
                     # Poll for result (delivery needs actual content)
                     if task_id and r["cron_delivery"] in ("telegram", "both"):

@@ -293,7 +293,46 @@ def test_a_horgok_a_helyukon():
     assert "cron_rend.dontes(r, now_dt)" in cron and "await cron_rend.elotte(r)" in cron
     assert "kezdemenyezes.cron_lepes(now_local)" in cron and "incidens.riasszon(r[\"name\"], f\"hibás futás" in cron
     assert "incidens.ures_futas(r[\"name\"]" in cron and "cron_rend.toldas(r[\"name\"])" in cron
+    assert "incidens.postalada_hatter(get_db, task_id, r[\"name\"])" in cron
     assert "cron_rend.ugynok_bemenet_rid(rid" in inspect.getsource(__import__("feladat_ugynok").cron_indit)
     # a feladat-ügynök ága a monitor UTÁN: a változatlan figyelő az ügynököt el sem indítja
     assert cron.index("await cron_rend.elotte(r)") < cron.index("feladat_ugynok.cron_indit(")
     assert "_kezdemenyezes.szobeli_kezel(ctx, text, chat_id)" in inspect.getsource(responder)
+
+
+def test_postalada_var_a_kesz_futast_a_kabinba(get_db):
+    c = get_db()
+    c.executescript("CREATE TABLE IF NOT EXISTS ai_tasks (id INTEGER PRIMARY KEY, title TEXT, status TEXT);"
+                    "CREATE TABLE IF NOT EXISTS ai_task_results (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER,"
+                    " content TEXT);")
+    c.execute("INSERT INTO ai_tasks (id, title, status) VALUES (7, 'Cron: heti_makro', 'running')")
+    c.commit()
+    c.close()
+    lepes = {"n": 0}
+
+    async def alszik(s):
+        lepes["n"] += 1
+        if lepes["n"] == 3:                      # a feladat dolgozik, aztán elkészül
+            c2 = get_db()
+            c2.execute("INSERT INTO ai_task_results (task_id, content) VALUES (7, 'A heti makró-összefoglaló.')")
+            c2.execute("UPDATE ai_tasks SET status = 'completed' WHERE id = 7")
+            c2.commit()
+            c2.close()
+    assert _run(I.postalada_var(get_db, 7, "heti_makro", poll_s=1, var_s=100, alszik=alszik)) == "postalada"
+    c = get_db()
+    r = c.execute("SELECT message FROM messages WHERE sender = 'cron:heti_makro'").fetchone()
+    c.close()
+    assert r["message"] == "A heti makró-összefoglaló."
+    assert I.futasok("heti_makro")[0]["allapot"] == "kesz"
+
+
+def test_postalada_ures_futas_incidens(get_db):
+    c = get_db()
+    c.executescript("CREATE TABLE IF NOT EXISTS ai_tasks (id INTEGER PRIMARY KEY, title TEXT, status TEXT);"
+                    "CREATE TABLE IF NOT EXISTS ai_task_results (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER,"
+                    " content TEXT);")
+    c.execute("INSERT INTO ai_tasks (id, title, status) VALUES (8, 'Cron: x', 'completed')")
+    c.commit()
+    c.close()
+    assert _run(I.postalada_var(get_db, 8, "x", poll_s=1, var_s=5)) == "ures"
+    assert I.nyitottak()[0]["hibafajta"] == "ures"
