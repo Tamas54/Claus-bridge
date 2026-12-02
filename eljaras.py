@@ -30,6 +30,19 @@ ILLESZTÉS (04, 2026-11-29): a promptba csak a kérdéshez ILLŐ nevek kerülnek
 a fejléce `kulcsszavak:` mezőjével (magyar, ékezet nélküli szótövek, szókezdetre), a megtanult eljárás a nevének és a
 leírásának szótöveivel. A katalógus (`katalogus`) a teljes lista: az útmutatók sorai megbízható szövegként, a megtanult
 eljárásoké adatblokkban (a leírásukat is az ügynök írta). A kabin a `lista` / `reszlet` nézetet kapja.
+
+SKILL-TÁR (12-02, Hermes-átvétel 1. hullám — `skill_kezelo.py`, `skilltar.py`, `skill_kurator.py`)
+--------------------------------------------------------------------------------------------
+A megtanult eljárás azóta egy Hermes-formátumú SKILL (SKILL.md + references/ templates/ scripts/ assets/) a Postgres
+skill-tárban, a `kommandant` hatókörben; az `Eljarastar` felülete és szabályai változatlanok, alatta a Hermes-gépezet:
+  * a VERZIÓ a skill-napló (minden mentés egy bejegyzés, előtte/utána; `visszaallit` = az utolsó visszavonása);
+  * a Kommandant szerkesztése a skill ZÁRJA (`locked`: a tanulókör sem nyúlhat hozzá);
+  * a 40-es korlátnál a legrégebben használt ARCHIVÁLÓDIK (nem törlődik); a használat a Hermes-számlálókban;
+  * a 6. szabály (`irhat`) a TANULÓKÖRRE nyitva (a Kommandant 12-02-i döntése), minden más háttérkörre marad;
+  * MÁSODIK ÚTMUTATÓ-GYÖKÉR: `utmutatok_hermes/<kategória>/<név>/SKILL.md` (az átvett Hermes-skillek, MIT) — a katalógus,
+    az olvasás (`kategória/név` is) és az illesztés mindkettőt látja; ahol nincs `kulcsszavak:`, a név és a leírás
+    szótöveiből illeszt (mint a megtanult eljárásnál);
+  * a régi kulcs–érték dokumentum (`megtanult_eljarasok`) egyszer átkerül, és megmarad (`_migral`).
 """
 from __future__ import annotations
 

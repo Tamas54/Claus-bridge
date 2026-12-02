@@ -415,8 +415,9 @@ KATEGORIAK: dict[str, dict] = {
         # kimondott nevére a kód a rejtett `sajat_adat` kategóriát tölti elő (egy eszköz, nem az egész memória)
         # 11-30: a `forraskod` (a Bridge saját forrásának keresője) is itt — a leírás nem nőhet; a Bridge saját szavára
         # a kód a rejtett `forraskod` kategóriát tölti elő (egy eszköz)
+        # 12-02 (Hermes-átvétel, skill_kezelo.py): a skills_list / skill_view / skill_manage az `eljaras` mellé
         "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat",
-                     "forraskod"),
+                     "forraskod", "skills_list", "skill_view", "skill_manage"),
         "minta": r"emlekszel|korabban|multkor|dontott|dontottunk|tudasbazis|elozmen|memori|\bregi\b|chat\s?gpt|"
                  r"gemini|masodik\s+velemeny|ellenorizd|mikor\s+(dont|beszel|volt)",
         "utmutato": U_MEMORIA,

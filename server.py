@@ -14166,6 +14166,11 @@ async def _tanulo_hiv(nev: str):
 
 
 async def _tanulo_ejszaka() -> None:
+    try:        # 12-02: a skill-kurátor (skill_kurator.py, Hermes) — aktív → elavult → archivált, soha nem töröl
+        import skill_kurator
+        await asyncio.to_thread(skill_kurator.ejszakai)
+    except Exception as e:  # noqa: BLE001 — a cron-szál menjen tovább
+        logger.warning("kurátor: az éjszakai lépés nem futott: %s", e)
     r = await _tanulo_hiv("ejszakai")
     if isinstance(r, dict):
         logger.info("tanuló: éjszakai lépés kész — %s nyom, %s osztály, %s eltérés, %d Faber-kérelem",

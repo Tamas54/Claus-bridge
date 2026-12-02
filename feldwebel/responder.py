@@ -397,7 +397,7 @@ TOOLS = [
     _ugyintezes.BELEPES_DEF,
     # ── Eljárások (2026-11-29, Opus-prompt 04, eljaras_bekotes.py) — halasztva: a `memoria` kategóriában, és a rejtett
     # `eljaras` kategóriában, amit a kód tölt elő (a stabil előtag nem nő)
-    _eljaras.ELJARAS_DEF,
+    _eljaras.ELJARAS_DEF, *_eljaras.SKILL_DEFS,      # 12-02: a Hermes skills_list / skill_view / skill_manage
     # ── Forráskód (2026-11-30, forraskod.py) — halasztva: a `memoria` és a rejtett `forraskod` kategóriában
     _forraskod.FORRASKOD_DEF,
 ]
@@ -1221,7 +1221,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 messages.append(tool_msg)
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
-                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes) \
+                        _eljaras.tartalom(fn_name, teljes)) or _mcp.tartalom(fn_name, teljes) \
                         or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text) \
                         or _irattar.tartalom(fn_name, teljes) or _merleg.tartalom(fn_name, teljes) \
                         or _emberek.tartalom(fn_name, teljes) or _ful.tartalom(fn_name, teljes) \
@@ -2005,13 +2005,13 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
     if name == "faber":
         # COORDINATOR (11-30): a kívánság a Kommandant kéréséből → ügy, az ügygazda viszi végig, és ő jelent
         return await _coordinator.atadas_utana(name, args, _faber_uzen(args or {}, ctx, kor=kor), kor)
-    if name == _eljaras.ESZKOZ:
+    if name == _eljaras.ESZKOZ or name in _eljaras.SKILL_ESZKOZOK:
         # a megtanult eljárás a Kommandant munkájából született: kínai modellnek nem megy (mint a tudásbázis)
         if modell and not futar_kliens.claude_modell(modell):
             return json.dumps({"error": "az eljárástár csak Claude-modellnek nyílik (a Kommandant munkájából született)"},
                               ensure_ascii=False)
         import asyncio as _aio       # a függvény később helyben is importálja az `asyncio`-t (UnboundLocalError)
-        return await _aio.to_thread(_eljaras.eszkoz, args or {})
+        return await _aio.to_thread(_eljaras.hiv, name, args or {})
     if name in _ugyintezes.ESZKOZOK:
         return await _ugyintezes.hiv(name, args or {}, kor=kor)
     if name == "ugynok":

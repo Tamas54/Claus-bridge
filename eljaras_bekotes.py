@@ -53,8 +53,10 @@ adatába): csak az eszközsor, a számok és a kitöltött, tisztított vázlat.
 SKILL-ESZKÖZÖK (12-02, Hermes-átvétel 1. hullám, `skill_kezelo.py`)
 -------------------------------------------------------------------
 A Hermes eszköz-szerződése felismerhetően (a skillek szövege ezekre a nevekre hivatkozik): `skills_list`, `skill_view`,
-`skill_manage` — UGYANABBAN a két kategóriában, ahol az `eljaras` (a látható `memoria`, és a rejtett `eljaras`, amit a kód
-tölt elő), halasztva (`defer_loading`): a stabil előtag nem nő. A régi `eljaras` hívások változatlanul mennek (`lista`,
+`skill_manage` — a látható `memoria` kategóriában, ahol az `eljaras` is van, halasztva (`defer_loading`): a stabil előtag
+nem nő. A kód által előtöltött rejtett `eljaras` kategória SZÁNDÉKOSAN csak az `eljaras` eszközt tölti (a többlépéses kör
+minden alkalommal előtölti: a három séma ~1,2 ezer tokennel drágítaná); a modell a `memoria` betöltésével kapja meg a
+hármat, a tanulókör pedig Python-függvényként hívja (`skill_kezelo`). A régi `eljaras` hívások változatlanul mennek (`lista`,
 `olvas`, `ment`, `javit`), és új művelete a `telepit(url)` (GitHub- vagy skills.sh-link, csak a Kommandant kérésére: a
 Kommandant üzenetére induló Feldwebel-körben). A kör (`kor`) egy skill-író környezetet is nyit (`skill_kezelo.kor`):
 `irhat`, a titkok, a hatókör (`kommandant`), és az olvasás-jelek. OLVASÁS ÍRÁS ELŐTT: a `javit` és a `skill_manage` csak
@@ -129,47 +131,24 @@ SKILL_VIEW_DEF = {"type": "function", "function": {
             "OPTIONAL: Path to a linked file within the skill (e.g., 'references/api.md', 'templates/config.yaml', "
             "'scripts/validate.py'). Omit to get the main SKILL.md content.")}},
         "required": ["name"]}}}
-_OP_NEV = {"type": "string"}
-
-
-def _op(action: str, props: dict, required: tuple) -> dict:
-    return {"type": "object", "additionalProperties": False,
-            "properties": {"name": _OP_NEV, "action": {"type": "string", "enum": [action]}, **props},
-            "required": ["name", "action", *required]}
-
-
+#: A Hermes sémája műveletenként külön ágat ad (`anyOf`, ~1,5 ezer token) a kis modellek kedvéért; a Feldwebel Claude-on
+#: fut, ezért a lapos alak (ugyanazok a mezőnevek, a Hermes is elfogadja) — a `memoria` betöltése így nem drágul meg.
 SKILL_MANAGE_DEF = {"type": "function", "function": {
     "name": "skill_manage",
     "description": (
         "Create, update or archive skills: your procedural memory for recurring tasks. The operations apply "
-        "atomically — any failure rolls every touched skill back. Ops: create (must precede that skill's other ops), "
-        "patch (targeted old_string/new_string fix — preferred), write_file/remove_file (supporting files), delete "
-        f"(archives; sole op only). Read the target with skill_view first. Description: max {E.LEIRAS_MAX} chars, "
-        "'Use when <trigger>. <behavior>.' Write lessons, not logs: imperative rule + why, one rule per lesson."),
+        "atomically — any failure rolls every touched skill back. Ops: create (content = full SKILL.md with name + "
+        "description frontmatter; must precede that skill's other ops), patch (old_string/new_string — preferred; or "
+        "content = full rewrite), write_file/remove_file (file_path under references/ templates/ scripts/ assets/), "
+        "delete (archives; sole op; absorbed_into = the umbrella). Read the target with skill_view first. "
+        f"Description: max {E.LEIRAS_MAX} chars, 'Use when <trigger>. <behavior>.' Write lessons, not logs."),
     "parameters": {"type": "object", "properties": {
-        "operations": {"type": "array", "description": (
-            "Ordered ops (a single edit is a list of one); each names its target skill (lowercase, "
-            "hyphens/underscores, max 64 chars)."),
-            "items": {"anyOf": [
-                _op("create", {"content": {"type": "string", "description": "Full SKILL.md text (YAML frontmatter + "
-                                                                              "markdown body)."},
-                               "category": {"type": "string", "description": "Optional category (e.g. 'devops')."}},
-                    ("content",)),
-                _op("patch", {"old_string": {"type": "string", "description": "Exact text to find."},
-                              "new_string": {"type": "string", "description": "Replacement; empty string deletes."},
-                              "replace_all": {"type": "boolean", "default": False},
-                              "file_path": {"type": "string", "description": "Optional supporting file; default "
-                                                                             "SKILL.md."}},
-                    ("old_string", "new_string")),
-                _op("patch", {"content": {"type": "string", "description": "Full SKILL.md rewrite (last resort)."}},
-                    ("content",)),
-                _op("write_file", {"file_path": {"type": "string", "description": (
-                    "Path RELATIVE to the skill, first segment references/, templates/, scripts/ or assets/.")},
-                    "file_content": {"type": "string"}}, ("file_path", "file_content")),
-                _op("remove_file", {"file_path": {"type": "string"}}, ("file_path",)),
-                _op("delete", {"absorbed_into": {"type": "string", "description": (
-                    "Umbrella skill that absorbed this one (must exist).")}}, ()),
-            ]}}},
+        "operations": {"type": "array", "items": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["create", "patch", "write_file", "remove_file", "delete"]},
+            "name": {"type": "string"}, "content": {"type": "string"}, "category": {"type": "string"},
+            "old_string": {"type": "string"}, "new_string": {"type": "string"}, "replace_all": {"type": "boolean"},
+            "file_path": {"type": "string"}, "file_content": {"type": "string"}, "absorbed_into": {"type": "string"}},
+            "required": ["action", "name"]}}},
         "required": ["operations"]}}}
 SKILL_DEFS = [SKILLS_LIST_DEF, SKILL_VIEW_DEF, SKILL_MANAGE_DEF]
 
