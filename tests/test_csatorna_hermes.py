@@ -119,8 +119,23 @@ def test_a_masolat_az_upstream_fejleccel_es_import_atirassal_kezzel_senki_nem_ir
         assert (HERMES / cel).read_text(encoding="utf-8").endswith(torzs), cel
 
 
+def _aiohttp_van() -> bool:
+    import importlib.util
+    try:
+        return importlib.util.find_spec("aiohttp") is not None
+    except (ImportError, ValueError):              # sys.modules["aiohttp"] = None (a próba aiohttp nélkül)
+        return False
+
+
+#: a WhatsApp és az SMS Hermes-illesztője aiohttp-t kér; a requirements.txt-ben NINCS (a Kommandant dönt róla, mert a
+#: Railway-buildet érinti) — nélküle a WhatsApp az OpenJarvis-illesztőn megy, ezek a próbák kimaradnak (egyesítés 12-02)
+kell_aiohttp = pytest.mark.skipif(not _aiohttp_van(), reason="aiohttp nincs telepítve (requirements: a Kommandant dönt)")
+
+
 def test_alapbol_a_hermes_illeszto_es_vissza_lehet_valtani():
-    assert [CH.illeszto(n) for n in ("signal", "whatsapp", "twilio", "email", "ntfy")] == ["hermes"] * 5
+    wa = "hermes" if _aiohttp_van() else "openjarvis"           # aiohttp nélkül a WhatsApp az OJ-n (illeszto())
+    assert [CH.illeszto(n) for n in ("signal", "whatsapp", "twilio", "email", "ntfy")] == [
+        "hermes", wa, "hermes", "hermes", "hermes"]
     assert CH.illeszto("discord") == "openjarvis" and CH.illeszto("slack") == "openjarvis"
 
 
@@ -323,6 +338,7 @@ def _graph(monkeypatch):
     return naplo
 
 
+@kell_aiohttp
 def test_whatsapp_cloud_a_hook_uton_at_fogad_es_kuld_ketszer_kuldve_egy_kor(monkeypatch):
     _wa_env(monkeypatch)
     graph = _graph(monkeypatch)
@@ -349,6 +365,7 @@ def test_whatsapp_cloud_a_hook_uton_at_fogad_es_kuld_ketszer_kuldve_egy_kor(monk
     assert szoveges["context"] == {"message_id": "wamid.BE1"}                            # válasz ott, rá hivatkozva
 
 
+@kell_aiohttp
 def test_whatsapp_cloud_idegen_kepet_le_sem_toltjuk_es_nem_jut_a_modellhez(monkeypatch):
     _wa_env(monkeypatch)
     graph = _graph(monkeypatch)
@@ -398,6 +415,7 @@ class _AiohttpMunkamenet:
         return None
 
 
+@kell_aiohttp
 def test_sms_a_hook_uton_at_fogad_es_kuld_a_hermes_is_ellenoriz(monkeypatch):
     import atvett.hermes_agent.plugins.platforms.sms.adapter as sms
     munkamenet = _AiohttpMunkamenet()
