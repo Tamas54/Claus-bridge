@@ -300,8 +300,7 @@ class HermesCsatorna(BaseChannel):
         egyeb = [x for x in media if x not in hangok]
         meta: dict = {"is_bot": bool(src.is_bot), "hermes": True, "chat_type": src.chat_type}
         if hangok and not szoveg:
-            ut, tipus = hangok[0]
-            meta["hang"] = lambda ut=ut: self._hang_olvas(ut)
+            meta["hang"] = lambda ut=hangok[0][0]: self._hang_olvas(ut)
         if egyeb or (hangok and szoveg):
             fajtak = ", ".join(sorted({str(t or "fájl") for _, t in (egyeb or hangok)}))
             szoveg = (f"{szoveg}\n\n" if szoveg else "") + (
@@ -322,7 +321,6 @@ class HermesCsatorna(BaseChannel):
 
     # a kör alatt: gépelés-jelzés és reakció (a Hermes `_keep_typing` / `on_processing_*` mintája)
     async def _kezdet(self, e) -> None:
-        from atvett.hermes_agent.gateway.platforms.event import ProcessingOutcome  # noqa: F401
         await self.adapter.on_processing_start(e)
         chat = e.source.chat_id
         regi = self._gepeles.pop(chat, None)
