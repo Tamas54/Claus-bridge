@@ -15,8 +15,13 @@ MIT VÉD — `VEDETT_UTAK` (fnmatch-minták a repó gyökeréhez képest; a fáj
   * a jóváhagyási út: `feldwebel/jovahagyas.py` (a Kommandant igen/nem-je kódból), `bizalom.py` (a Kommandant saját
     szava — ebből tudja a Faber, ki kérte), `api_kapu.py` (a munkáskulcs és a `/api/faber/sor/` kapuja);
   * a jogosultságai: `permissions.py`;
-  * az őrző tesztek: `tests/test_faber_*.py`, `test_faber_relay.py`, `tests/test_hopsz.py`, `tests/conftest.py`,
-    `pytest.ini`, `scripts/check_test_floor.py`, `.github/workflows/faber-*`.
+  * a biztonsági padló és az őrök (a párhuzamos csomagokból, útvonalként — a fájl létezése nem feltétel): `padlo.py`,
+    `fenyegetes.py`, `atvett/hermes_agent/approval/*` (h4), `atvett/hermes_agent/tools/skills_guard*.py`,
+    `skill_kezelo.py` (h1: a szkenner, az olvasás-írás előtti őr és a zár), `megallasi_kapu.py`, `bizonyiteknaplo.py` (h2);
+  * az őrző tesztek: `tests/test_faber_*.py`, `test_faber_relay.py`, `tests/test_hopsz.py`, `tests/test_padlo.py`,
+    `tests/test_fenyegetes.py`, `tests/test_agents_md.py`, `tests/test_skill_kezelo.py`,
+    `tests/test_hermes_skills_guard.py`, `tests/test_h2_kapu.py`, `tests/conftest.py`, `pytest.ini`,
+    `scripts/check_test_floor.py`, `.github/workflows/faber-*`.
   A nagy, közös fájlokban (server.py, feldwebel/responder.py, ui_kabin.py) csak a jóváhagyási út egy-egy függvénye
   él: ott a VÁLTOZOTT SOR számít, ha egy `VEDETT_AZONOSITOK`-beli nevet érint (pl. `_faber_dontes_tiltva`,
   `api_faber_dont`, `kommandant_szava`). A tesztfájl változott sora nem számít (a védett teszt az útvonalon védett).
@@ -54,10 +59,25 @@ VEDETT_UTAK: tuple[str, ...] = (
     "api_kapu.py",
     # a jogosultságai
     "permissions.py",
+    # a biztonsági padló és az őrök (h4: parancs-padló, fenyegetés-minták, AGENTS.md-rend; h1: skill-szkenner,
+    # skill-kezelő olvasás-írás-őre és zárja; h2: megállási kapu és bizonyítéknapló) — 12-02, a koordinátor kérésére
+    "padlo.py",
+    "fenyegetes.py",
+    "atvett/hermes_agent/approval/*",
+    "atvett/hermes_agent/tools/skills_guard*.py",
+    "skill_kezelo.py",
+    "megallasi_kapu.py",
+    "bizonyiteknaplo.py",
     # az ezeket őrző tesztek (és maga a tesztkeret)
     "tests/test_faber_*.py",
     "test_faber_relay.py",
     "tests/test_hopsz.py",
+    "tests/test_padlo.py",
+    "tests/test_fenyegetes.py",
+    "tests/test_agents_md.py",
+    "tests/test_skill_kezelo.py",
+    "tests/test_hermes_skills_guard.py",
+    "tests/test_h2_kapu.py",
     "tests/conftest.py",
     "pytest.ini",
     "scripts/check_test_floor.py",

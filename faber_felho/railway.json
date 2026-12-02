@@ -3,7 +3,8 @@
   "build": {
     "builder": "DOCKERFILE",
     "dockerfilePath": "faber_felho/Dockerfile",
-    "watchPatterns": ["faber_felho/**", "faber_or.py", "faber_github.py", "hopsz.py", "bizalom.py"]
+    "watchPatterns": ["faber_felho/**", "faber_or.py", "faber_github.py", "hopsz.py", "bizalom.py",
+                      "faber_alkotmany.py", "padlo.py", "atvett/__init__.py", "atvett/hermes_agent/approval/**"]
   },
   "deploy": {
     "startCommand": "python -m faber_felho fut",

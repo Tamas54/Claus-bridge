@@ -8,7 +8,12 @@ WORKDIR /app
 COPY faber_felho/requirements.txt /tmp/faber-req.txt
 RUN pip install --no-cache-dir -r /tmp/faber-req.txt
 # csak amit a futtató importál — a Bridge többi kódja és adata nem kerül a képbe
-COPY hopsz.py bizalom.py faber_or.py faber_github.py /app/
+# 12-02: az alkotmány (faber_alkotmany.py — a faber_or és a műhely importálja) és a h4 parancs-padlója (padlo.py +
+# atvett/hermes_agent/approval/, a homokozo.ellenoriz() hívja); a padló fájljai a h4-ággal érkeznek (egyesítés előtt
+# a kép nélkülük nem épül)
+COPY hopsz.py bizalom.py faber_or.py faber_github.py faber_alkotmany.py padlo.py /app/
+COPY atvett/__init__.py /app/atvett/__init__.py
+COPY atvett/hermes_agent/approval /app/atvett/hermes_agent/approval
 COPY faber_felho /app/faber_felho
 USER faber
 ENV PYTHONUNBUFFERED=1 FABER_MUNKA=/home/faber/munka

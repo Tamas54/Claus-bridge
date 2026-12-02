@@ -23,7 +23,7 @@ from faber_felho import muhelyek
 
 #: A védett lista lenyomata. Ha változik, az a Kommandant kifejezett parancsa kell legyen (gépi kérelem nem érheti el
 #: sem a listát, sem ezt a tesztet).
-LENYOMAT = "9884eb60c39bcd7d37a75f1bded91c0bd1be811113ae0a40a17cce72252c5736"
+LENYOMAT = "31139af8c5c1051f3356d6b8418b81029ceefdcf0e51e0df2d7f580c30ea8954"
 
 
 # ── 1. a lista ────────────────────────────────────────────────────────────
@@ -43,6 +43,12 @@ def test_a_lista_lenyomata_rogzitett():
     "tests/test_faber_felho.py", "tests/test_faber_merge.py", "tests/test_faber_szandek.py", "tests/test_hopsz.py",
     "test_faber_relay.py", "tests/conftest.py", "pytest.ini", "scripts/check_test_floor.py",
     ".github/workflows/faber-teszt.yml",
+    # a biztonsági padló és az őrök (h4, h1, h2) — útvonalként; a fájl létezése itt nem feltétel
+    "padlo.py", "fenyegetes.py", "atvett/hermes_agent/approval/floors.py", "atvett/hermes_agent/approval/smart.py",
+    "atvett/hermes_agent/tools/skills_guard.py", "atvett/hermes_agent/tools/skills_guard_minta.py", "skill_kezelo.py",
+    "megallasi_kapu.py", "bizonyiteknaplo.py", "tests/test_padlo.py", "tests/test_fenyegetes.py",
+    "tests/test_agents_md.py", "tests/test_skill_kezelo.py", "tests/test_hermes_skills_guard.py",
+    "tests/test_h2_kapu.py", "faber_felho/AGENTS.md",
 ])
 def test_vedett_ut(ut):
     assert A.vedett_e(ut), ut
@@ -170,3 +176,38 @@ def test_a_forras_szabalyok_egyeznek_a_sorral():
     assert set(A.FEJLESZT_FORRASOK) <= set(faber_sor.GEPI_FORRASOK)
     assert not set(A.GEPI_FORRASOK) & set(A.KOMMANDANT_FORRASOK)
     assert all(re.fullmatch(r"[a-z-]+", f) for f in A.GEPI_FORRASOK + A.KOMMANDANT_FORRASOK)
+
+
+# ── a felhős Faber képe ───────────────────────────────────────────────────
+
+def test_a_felhos_kep_minden_importalt_gyoker_modult_bemasol():
+    """A felhős Faber (`faber_felho/Dockerfile`) csak a kijelölt gyökér-modulokat másolja. Ha a futtató egy olyat
+    importál, ami nincs a képben (pl. az alkotmány: `faber_or` → `faber_alkotmany`), a szolgáltatás el sem indul.
+    Útvonal-szintű ellenőrzés: a párhuzamos csomagok fájljai (padló) itt még nem léteznek, a COPY-juk igen. A
+    függvényen belüli (lusta) import nem számít: azt a felhős út nem hívja."""
+    import ast
+    from pathlib import Path
+    gyoker = Path(__file__).resolve().parents[1]
+    docker = (gyoker / "faber_felho/Dockerfile").read_text(encoding="utf-8")
+    masolt = {Path(x).stem for sor in docker.splitlines() if sor.startswith("COPY ")
+              for x in sor.split()[1:-1] if x.endswith(".py") and "/" not in x}
+    vizsgal, latott = list((gyoker / "faber_felho").glob("*.py")) + [gyoker / f"{m}.py" for m in masolt], set()
+    hianyzik = set()
+    while vizsgal:
+        f = vizsgal.pop()
+        if f in latott or not f.exists():
+            continue
+        latott.add(f)
+        for n in ast.parse(f.read_text(encoding="utf-8")).body:    # a modul szintű import (a függvényen belüli lusta)
+            nevek = [a.name for a in n.names] if isinstance(n, ast.Import) else \
+                [n.module] if isinstance(n, ast.ImportFrom) and n.module and not n.level else []
+            for nev in nevek:
+                fo = nev.split(".")[0]
+                if (gyoker / f"{fo}.py").exists():
+                    if fo not in masolt:
+                        hianyzik.add(f"{f.name} → {fo}.py")
+                    vizsgal.append(gyoker / f"{fo}.py")
+    assert not hianyzik, hianyzik
+    assert "faber_alkotmany" in masolt
+    rw = json.loads((gyoker / "faber_felho/railway.json").read_text(encoding="utf-8"))["build"]["watchPatterns"]
+    assert all(f"{m}.py" in rw for m in masolt), rw

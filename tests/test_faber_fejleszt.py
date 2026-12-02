@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from datetime import datetime, timezone
 
 import pytest
@@ -229,7 +230,7 @@ def test_jelez_kimondott_repoja(kapu):
 
 # ── 4. a Bridge-sorban: az (a) kapu előtt ─────────────────────────────────
 
-SOR_DSN = __import__("os").environ.get("FABER_SOR_TESZT_DSN", "")
+SOR_DSN = os.environ.get("FABER_SOR_TESZT_DSN", "")
 
 
 @pytest.fixture(params=["mem"] + (["pg"] if SOR_DSN else []))
