@@ -19,10 +19,10 @@ Az ALVÓ skillt ébreszteni a Kommandant döntése (telepítés, fiók, kulcs).
 | # | Skill | Végrehajtó | Mit vár | Nálunk | Állapot |
 |---|---|---|---|---|---|
 | 1 | dynamic-workflow | faber | alügynök-eszköz (`delegate_task` → `Agent`), programozott eszközhívás (`execute_code`) | cli-Claus: `Agent` van; a Faber-műhely listáján nincs; `execute_code`-megfelelő nincs | RÉSZBEN (cli-Claus) |
-| 2 | agent-merge-conflict-arbiter | faber | git, `Agent`, munkasor (opcionális) | git van; a Faber-műhelyben a `git merge` tiltva → a merge-et a cli-Claus futtatja; munkasor épül (h2) | RÉSZBEN |
+| 2 | agent-merge-conflict-arbiter | faber | git, `Agent`, munkasor (opcionális) | git van; a Faber-műhelyben a `git merge` tiltva → a merge-et a cli-Claus futtatja; munkasor kész (h2, egyesítve 12-02) | RÉSZBEN |
 | 3 | subagent-driven-development | faber | `Agent`, `TodoWrite` | cli-Claus: van; Faber-műhely: egy ügynökkel, sorban | AKTÍV |
 | 4 | darwinian-evolver | faber | imbue-ai/darwinian_evolver (git clone + `uv sync`, **AGPL-3.0**, csak külön folyamatként), Python ≥ 3.11, `OPENROUTER_API_KEY` vagy `ANTHROPIC_API_KEY` vagy `OPENAI_API_KEY`, `openai` + `jinja2` (`uv run --with`) | uv, git van; a felső repó nincs leklónozva; OpenRouter-kulcs nincs; OpenAI-kulcs a gép `.env`-jében, Anthropic a Railway-en | ALVÓ |
-| 5 | sdlc-review | faber | munkasor (Hermes kanban), git, a projekt tesztjei | munkasor épül (h2-munkasor) | ALVÓ |
+| 5 | sdlc-review | faber | munkasor (Hermes kanban), git, a projekt tesztjei | a munkasor kész (h2, egyesítve 12-02); a Faber még nem húz belőle (`MUNKASOR_FABER=ki`) | ALVÓ |
 | 6 | kanban-video-orchestrator | faber | `hermes` CLI (kanban, profile, dashboard), `ruamel.yaml==0.18.17`, ElevenLabs- és OpenRouter-kulcs, ffmpeg / ffprobe, Whisper, sox (opcionális), a szerepek Hermes-skilljei (comfyui, manim-video…) | ffmpeg / ffprobe van; a többi nincs; munkasor épül | ALVÓ |
 | 7 | simplify-code | faber | git, `Agent` (négy párhuzamos átnéző) | git van; `Agent` a cli-Claus-nál; a Faber-műhelyben sorban | AKTÍV |
 | 8 | spike | faber | `Bash`, `Write`, `WebSearch` / `WebFetch` | Faber-műhely: `Bash`, `Write`; web csak a cli-Claus-nál | AKTÍV |
@@ -39,7 +39,7 @@ Az ALVÓ skillt ébreszteni a Kommandant döntése (telepítés, fiók, kulcs).
 | 19 | meeting-action-items | bridge | jegyzet vagy átirat, feladatkezelő | `helyi_fajl`, `ful` (felvétel átirata), `create_task`, `draft_reply` | AKTÍV |
 | 20 | email-inbox-triage | bridge | levelezés (keresés, teljes szál, elküldöttek), címkézés / archiválás | `gmail_search`, `gmail_poll`, `read_gmail_attachment`, `draft_reply`; címkézésre, archiválásra, törlésre nincs eszköz | RÉSZBEN |
 | 21 | product-price-monitor | bridge | oldal-letöltés, böngésző, ütemezés, állapotfájl | `web_fetch`, `bongeszo`, `utazas`, `trivago`, `ugynok`; az állapot (utolsó jó ár, riasztás-ujjlenyomat) helye épül (h3 jegyzettömb) | RÉSZBEN |
-| 22 | competitor-news-monitor | bridge | webes keresés, oldal, RSS, ütemezés, állapot | `web_search`, `web_fetch`, `echolot`, `ugynok`; állapot: h3 (épül) | RÉSZBEN |
+| 22 | competitor-news-monitor | bridge | webes keresés, oldal, RSS, ütemezés, állapot | `web_search`, `web_fetch`, `echolot`, `ugynok`; állapot: h3 jegyzettömb (kész) | RÉSZBEN |
 | 23 | watchers | bridge | Python 3 + hálózat (három szkript), vízjelfájl, `GITHUB_TOKEN` (opcionális), cron | a Bridge-ügynöknek nincs parancssora; a Postgres-alapú figyelő épül (h3 `monitor`) | ALVÓ |
 | 24 | rss-feeds | bridge | Python 3.10+ + hálózat (`feed.py`, csak stdlib) | parancssor nincs; addig `web_fetch` a feed URL-jére | ALVÓ |
 | 25 | blogwatcher | bridge | `blogwatcher-cli` (Go vagy Docker), **SQLite**-adatbázis | nincs; a házi szabály szerint nem is lesz | ALVÓ, kikapcsolva (`disable-model-invocation: true`) |

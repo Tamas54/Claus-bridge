@@ -4,7 +4,7 @@ description: Plan and run multi-agent video production pipelines.
 kulcsszavak: "!videogyart, !videoforge, video pipeline, gyartosor, tobb ugynok, jelenet, kanban"
 vegrehajto: faber
 allapot: alvo
-alvo_ok: "a Hermes kanban- és profil-CLI-jét (`hermes kanban`, `hermes profile`) vezérli; nálunk nincs, a munkasor épül (h2-munkasor); ElevenLabs- és OpenRouter-kulcs sincs"
+alvo_ok: "a Hermes kanban- és profil-CLI-jét (`hermes kanban`, `hermes profile`) vezérli; nálunk nincs (a munkasor kész, de profilok és CLI nincsenek); ElevenLabs- és OpenRouter-kulcs sincs"
 version: 1.0.0
 author: [SHL0MS, alt-glitch]
 license: MIT
@@ -20,7 +20,7 @@ metadata:
       original multi-agent video pipeline at
       https://github.com/NousResearch/kanban-video-pipeline.
 ---
-<!-- Forrás: hermes-agent optional-skills/creative/kanban-video-orchestrator/SKILL.md @ 90f5ed2 (MIT) — változatlan -->
+<!-- Forrás: hermes-agent optional-skills/creative/kanban-video-orchestrator/SKILL.md @ 90f5ed2 (MIT) — eszköznevek a Bridge-re igazítva -->
 
 # Kanban Video Orchestrator
 
@@ -137,7 +137,7 @@ Monitoring patterns: poll `kanban list` periodically, inspect any RUNNING task
 that exceeds its expected duration with `kanban show <id>`, and check
 heartbeats. When a worker's output fails review, the standard interventions are:
 
-1. Comment on the worker's task with specific feedback (`kanban_comment`)
+1. Comment on the worker's task with specific feedback (`munkasor:megjegyzes`)
 2. Create a re-run task with the original as parent
 3. Adjust the brief's scope and let the director re-decompose
 
@@ -164,7 +164,7 @@ task graphs. See **[references/examples.md](references/examples.md)**.
 
 3. **One workspace per project.** All profiles for a given video share the same
    `dir:` workspace. Tasks pass artifacts via shared filesystem and structured
-   handoffs. **Every** `kanban_create` call passes
+   handoffs. **Every** `munkasor:uj` call passes
    `workspace_kind="dir"` + `workspace_path="<absolute project path>"`.
 
 4. **Tenant every project.** Use a project-specific tenant

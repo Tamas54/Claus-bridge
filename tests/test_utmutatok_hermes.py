@@ -72,11 +72,14 @@ SIABOT = KIFELE | OSINT | {"darwinian-evolver", "blogwatcher", "grill-me", "deci
 SAJAT = {"LICENSE", "UPSTREAM", "MEGFELELTETES.md", "FUGGOSEGEK.md"}
 
 #: a MEGFELELTETES.md csere-oszlopai: a végrehajtónál MEGLÉVŐ megfelelő → a Hermes-név nem maradhat a szövegben
+#: (egyesítés 12-02: a `todo` → `teendo`, a `kanban_*` → `munkasor:<művelet>` mindkét végrehajtónál)
+KANBAN = ("kanban_create", "kanban_show", "kanban_list", "kanban_complete", "kanban_block", "kanban_comment",
+          "kanban_heartbeat", "kanban_request_changes", "kanban_request_review", "kanban_unblock", "kanban_link")
 CSERELT = {
     "bridge": ("web_extract", "browser_exec", "browser_cdp", "browser_dialog", "browser_vault", "vision_analyze",
-               "read_file", "cronjob", "cronjob_manage", "execute_code"),
+               "read_file", "cronjob", "cronjob_manage", "execute_code", "todo", *KANBAN),
     "faber": ("terminal", "read_file", "write_file", "patch", "search_files", "delegate_task", "web_search",
-              "web_extract", "vision_analyze", "todo"),
+              "web_extract", "vision_analyze", "todo", *KANBAN),
 }
 #: a 44 skillben gépi kereséssel talált Hermes-eszköznevek — mind szerepel a táblában
 HERMES_ESZKOZOK = ("terminal", "delegate_task", "web_extract", "read_file", "web_search", "search_files",

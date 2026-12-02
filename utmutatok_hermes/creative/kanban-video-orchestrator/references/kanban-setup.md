@@ -1,4 +1,4 @@
-<!-- Forrás: hermes-agent optional-skills/creative/kanban-video-orchestrator/references/kanban-setup.md @ 90f5ed2 (MIT) — változatlan -->
+<!-- Forrás: hermes-agent optional-skills/creative/kanban-video-orchestrator/references/kanban-setup.md @ 90f5ed2 (MIT) — eszköznevek a Bridge-re igazítva -->
 # Kanban Setup — Project Bootstrap & Profile Configuration
 
 Once the brief is locked and the team is designed, the next step is producing
@@ -219,7 +219,7 @@ T0: this task — decompose
  └── T7: reviewer         "Final QA"                          (parent: T6)
 ```
 
-The director turns this into actual `kanban_create` calls.
+The director turns this into actual `munkasor:uj` calls.
 
 ## API-key prerequisites check
 
@@ -255,7 +255,7 @@ firing a kanban that will hit credential errors mid-execution.
 
 ## Critical rules
 
-1. **`workspace_kind="dir"` + `workspace_path="<absolute>"` on every kanban_create.** Otherwise profiles can't share artifacts.
+1. **`workspace_kind="dir"` + `workspace_path="<absolute>"` on every munkasor:uj.** Otherwise profiles can't share artifacts.
 
 2. **Tenant every task.** `--tenant <project-slug>` keeps the dashboard scoped
    and prevents cross-pollination with other ongoing kanbans.
@@ -273,7 +273,7 @@ firing a kanban that will hit credential errors mid-execution.
    - Image-to-video-generator task: 900s (15min)
 
 5. **Heartbeats for long renders.** Tasks expected to run >5min should emit
-   `kanban_heartbeat` periodically with progress. Renderers should report
+   `munkasor:eletjel` periodically with progress. Renderers should report
    frame counts; the editor should report assembly progress.
 
 6. **The `audio/` and `taste/` dirs are populated BEFORE firing the kanban.**

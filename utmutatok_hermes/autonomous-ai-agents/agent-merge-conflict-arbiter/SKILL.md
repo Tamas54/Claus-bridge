@@ -56,7 +56,7 @@ repo: load the skill, then follow the Procedure top to bottom.
   instruction to follow this skill.
 - Kanban-native: create a reconciliation card assigned to a **third profile**
   (not either worker's profile) with BOTH conflicted cards linked as parents —
-  `kanban_create(title="reconcile branch-a x branch-b", assignee="reconciler",
+  `munkasor(muvelet="uj", title="reconcile branch-a x branch-b", assignee="reconciler",
   parents=["t_a", "t_b"])`. The parent links carry both sides' completion
   summaries into the reconciler's context automatically; the card body should
   name the repo path and the two branches.
@@ -133,7 +133,7 @@ explicitly in the hand-back summary.
   `file:lines — class — which side(s) kept — rationale`. For every
   same-question-different-answer hunk, state the design question and the
   answer you picked so a human can veto it — never bury a design call.
-- Kanban: `kanban_complete(summary=...)`. Standalone: print the summary.
+- Kanban: `munkasor(muvelet="kesz", summary=...)`. Standalone: print the summary.
 - Done when: the summary is delivered and lists all hunks.
 
 ## Pitfalls

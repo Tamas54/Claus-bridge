@@ -4,7 +4,7 @@ description: Review Kanban handoffs and route verified outcomes.
 kulcsszavak: "!sdlc, !kanban atadas, munkasor, atadas atnez, visszadob, ellenor, kanban"
 vegrehajto: faber
 allapot: alvo
-alvo_ok: "a munkasor (kanban) épül (h2-munkasor) — amíg nincs, nincs mit átnézni"
+alvo_ok: "a munkasor kész (h2, egyesítve 12-02), de a Faber még nem húz belőle (MUNKASOR_FABER=ki) — amíg nem, nincs mit átnézni"
 version: 1.1.0
 author: Jakub Wolniewicz (@frizikk) + Hermes Agent
 license: MIT
@@ -36,13 +36,13 @@ Do not use it for a separate downstream review card. A downstream card is ordina
 ## Prerequisites
 
 - A Kanban worker context with the current task and run identifiers.
-- Native Kanban tools: `kanban_show`, `kanban_comment`, `kanban_complete`, `kanban_request_changes`, and `kanban_block`.
+- Native Kanban tools: `munkasor:mutat`, `munkasor:megjegyzes`, `munkasor:kesz`, `munkasor:valtoztatas`, and `munkasor:blokk`.
 - Workspace access through `Read`, `Grep`, and `Bash` when the deliverable is code.
-- The task's original specification, acceptance criteria, handoff summary, and prior run history must be available through `kanban_show`.
+- The task's original specification, acceptance criteria, handoff summary, and prior run history must be available through `munkasor:mutat`.
 
 ## How to Run
 
-This skill is loaded automatically by the review dispatcher. Start with `kanban_show` before inspecting files or choosing a verdict.
+This skill is loaded automatically by the review dispatcher. Start with `munkasor:mutat` before inspecting files or choosing a verdict.
 
 1. Read the task specification and the latest `review_requested` handoff.
 2. Inspect the actual deliverable and run relevant verification.
@@ -53,9 +53,9 @@ This skill is loaded automatically by the review dispatcher. Start with `kanban_
 
 | Verdict | When | Final action |
 |---|---|---|
-| Approve | Acceptance criteria and verification pass | `kanban_complete` |
-| Request changes | Correctable implementation defects remain | `kanban_comment`, then `kanban_request_changes` |
-| Escalate | A human decision or external prerequisite is required | `kanban_block` |
+| Approve | Acceptance criteria and verification pass | `munkasor:kesz` |
+| Request changes | Correctable implementation defects remain | `munkasor:megjegyzes`, then `munkasor:valtoztatas` |
+| Escalate | A human decision or external prerequisite is required | `munkasor:blokk` |
 
 A requested-changes transition returns the task to its original implementer. When that implementer requests review again without naming a reviewer, the persisted reviewer provenance routes the re-review back to the same reviewer profile.
 
@@ -63,13 +63,13 @@ A requested-changes transition returns the task to its original implementer. Whe
 
 Vary how you look at the work on each round instead of repeating the same inspection. Decorrelated lenses catch different defect classes: a cold read of the artifact surfaces design and correctness problems that the implementer's narrative would have framed away, execution surfaces claims that do not reproduce, and a strict contract audit surfaces quiet scope drift. Repeating the round-1 lens on round 3 mostly re-finds what round 1 already found.
 
-Determine the current round from the history the task record already gives you: count the `changes_requested` entries in the "Prior attempts on this task" section of your worker context (also visible as prior runs in `kanban_show`). The current review round is that count plus one. Round 1 therefore shows zero `changes_requested` attempts; round 2 shows one; and so on.
+Determine the current round from the history the task record already gives you: count the `changes_requested` entries in the "Prior attempts on this task" section of your worker context (also visible as prior runs in `munkasor:mutat`). The current review round is that count plus one. Round 1 therefore shows zero `changes_requested` attempts; round 2 shows one; and so on.
 
 | Round | Lens | How to apply it |
 |---|---|---|
 | 1 | Artifact | Read the diff or deliverable cold, before the implementer's summary. Form an independent judgment, then compare it against the handoff narrative and investigate every mismatch. |
 | 2 | Execution | Check out the work and actually run it via `Bash`: build, test, and exercise the reported behavior yourself. Verify each handoff claim empirically instead of re-reading the artifact. |
-| 3+ | Contract | Re-read the ORIGINAL task body and acceptance criteria, then audit the deliverable strictly against them. Also verify that every item from every prior `kanban_request_changes` round actually landed. |
+| 3+ | Contract | Re-read the ORIGINAL task body and acceptance criteria, then audit the deliverable strictly against them. Also verify that every item from every prior `munkasor:valtoztatas` round actually landed. |
 
 The baseline duties in the Procedure section still apply on every round; the lens sets which inspection you lead with and weight most heavily.
 
@@ -81,7 +81,7 @@ The same principle applies outside the Kanban review lane. When spawning multipl
 
 ### 1. Orient from the durable task record
 
-Call `kanban_show` and identify:
+Call `munkasor:mutat` and identify:
 
 - the original task body and acceptance criteria;
 - the latest implementation summary and structured metadata;
@@ -116,7 +116,7 @@ For non-code work:
 Approve only when the acceptance criteria are satisfied and the evidence is sufficient. Call:
 
 ```text
-kanban_complete(
+munkasor(muvelet="kesz",
     summary="Reviewed and approved. <what was verified>",
     metadata={"review_outcome": "approved", "reviewer_checks": [...]}
 )
@@ -129,7 +129,7 @@ Include the exact checks that passed and any bounded caveat that does not block 
 Use this for specific, correctable defects. First record actionable findings:
 
 ```text
-kanban_comment(
+munkasor(muvelet="megjegyzes",
     task_id="<current-task-id>",
     body="Changes requested:\n1. <file or artifact + defect>\n2. <required correction>",
 )
@@ -138,7 +138,7 @@ kanban_comment(
 Then return the same task to its implementer:
 
 ```text
-kanban_request_changes(
+munkasor(muvelet="valtoztatas",
     reason="<concise summary of the required corrections>"
 )
 ```
@@ -150,7 +150,7 @@ State where the defect is, how it reproduces, why it violates the task, and what
 Use escalation only when the reviewer and implementer cannot resolve the problem without a human decision or external prerequisite:
 
 ```text
-kanban_block(
+munkasor(muvelet="blokk",
     reason="escalation: <decision or prerequisite required>"
 )
 ```
@@ -168,14 +168,14 @@ Do not edit the implementation while acting as reviewer. Request changes and let
 - **Vague findings:** “Needs work” does not give the implementer a reproducible correction target.
 - **Style-only blocking:** Do not request changes for preference-level nits when behavior and repository standards are satisfied.
 - **Skipping prior rounds:** Re-review must confirm both the requested corrections and preservation of previously passing behavior.
-- **Using blockers for ordinary rework:** Correctable defects belong in `kanban_request_changes`; reserve `kanban_block` for genuine external blockers or human decisions.
+- **Using blockers for ordinary rework:** Correctable defects belong in `munkasor:valtoztatas`; reserve `munkasor:blokk` for genuine external blockers or human decisions.
 - **Completing without evidence:** Every approval summary must name the checks or artifacts actually inspected.
 
 ## Verification
 
 Before submitting the verdict, confirm:
 
-- [ ] `kanban_show` was read for the current task and run.
+- [ ] `munkasor:mutat` was read for the current task and run.
 - [ ] Every acceptance criterion was mapped to evidence.
 - [ ] The actual deliverable was inspected.
 - [ ] Relevant focused checks were run or an explicit reason was recorded when execution was impossible.

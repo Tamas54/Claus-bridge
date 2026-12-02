@@ -53,7 +53,7 @@ called from the `Bash` toolset; they don't appear in `always_load`.
 ### Kanban infrastructure
 
 The kanban plugin auto-injects baseline orchestration guidance into every
-worker's system prompt — the `kanban_create` fan-out pattern, claim/handoff
+worker's system prompt — the `munkasor:uj` fan-out pattern, claim/handoff
 lifecycle, and the "decompose, don't execute" rule for orchestrators. There is
 no kanban skill to load; the guidance is always present for kanban workers.
 
@@ -193,7 +193,7 @@ empty — the role's work is API-driven and the API key +
 terminal commands suffice (kanban guidance is auto-injected regardless).
 
 For multi-skill renderer setups (rare — usually one variant per skill is
-cleaner) use `--skill <name>` on individual `kanban_create` calls to override
+cleaner) use `--skill <name>` on individual `munkasor:uj` calls to override
 which skill loads for that specific task.
 
 ### image-generator / image-to-video-generator / voice-talent
