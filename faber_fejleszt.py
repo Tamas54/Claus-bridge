@@ -52,8 +52,8 @@ a miénk nyer):
     lett) — a gépi Faber kártyái.
 
 ÁTKÖTÉSI PONTOK (a párhuzamos csomagoknak):
-  * H1-SKILL: `skill_beepit` ma az `eljaras.Eljarastar.ment`-et hívja (+ saját napló a `pgtar.kv`-ben); ha a
-    skill-gépezet (skill_manager + skill_ledger) kész, ITT kell átkötni: létrehozás a kezelőn át, a napló a ledger.
+  * H1-SKILL (BEKÖTVE, egyesítés 12-02): `skill_beepit` a skill-tárba ír (`Eljarastar` → `skill_kezelo`), a szkenner
+    után; a verzió és az egylépéses visszavonás a skill-naplóé (`skill_visszavon` → `Konyvtar.visszavon`).
   * H2-MUNKASOR: a gépi Faber `fejleszt_indit()`-ja ma EGY műhelyfutást indít; a többváltozatos építés a munkasorra
     ott kötődik be (a kérelemből feladatgráf, változatok, ellenőr).
   * H2-KAPU: a gépi Faber `fut()`-jában a (b) kártya ELŐTT dől el, „kész”-e (ma: zöld tesztsor, alkotmány, létrafok);
@@ -421,10 +421,15 @@ def naplo(n: int = 30, *, kv=None) -> list[dict]:
 
 def skill_beepit(kerelem: int, nev: str, leiras: str, torzs: str, *, kod: str = "", merce: str = "", tar=None,
                  kv=None, most: float | None = None) -> dict:
-    """A jóváhagyott (b) skill a Bridge eljárás-tárába, naplózva. Ugyanaz a (kérelem, kód) egyszer épül be.
-    A tár szabályai érvényesek (tisztítás, hossz, a Kommandant szerkesztette eljárás zárja): sértésnél
-    `eljaras.EljarasElutasit`. H1-SKILL: itt kell majd a skill-kezelőre és a ledgerre átkötni."""
+    """A jóváhagyott (b) skill a Bridge skill-tárába (`eljaras.Eljarastar` → `skill_kezelo`), a SKILL-NAPLÓBA írva
+    (író: „faber”). Ugyanaz a (kérelem, kód) egyszer épül be.
+
+    A tár szabályai érvényesek (tisztítás, név, hossz, a Kommandant szerkesztette eljárás zárja): sértésnél
+    `eljaras.EljarasElutasit`. A skill-szkenner (Hermes `skills_guard`, csak az ÚJ lelet állít meg) itt is kötelező —
+    a jóváhagyott Faber-skill sem kerülheti meg a mi kapunkat. Egyesítés (12-02, H1-SKILL): a verzió és a visszavonás a
+    skill-naplóé (`skill_kezelo`); a Faber saját bejegyzése csak a (kérelem → napló-azonosító) index és a mérce."""
     import eljaras
+    import skill_kezelo as SK
     kv = kv or pgtar.kv()
     most = time.time() if most is None else most
     bejegyzesek = kv.olvas(NAPLO_KULCS) or []
@@ -433,18 +438,30 @@ def skill_beepit(kerelem: int, nev: str, leiras: str, torzs: str, *, kod: str = 
             return {"ok": True, "ismetles": True, "nev": b["nev"], "uj": b["uj"], "naplo": b["id"]}
     et = eljaras.Eljarastar(tar)
     elozo = et.reszlet(nev)
-    et.ment(nev, leiras, torzs, irhat=True, forras=f"Faber #{int(kerelem)} (FEJLESZT, skill)", most=most)
+    leiras_t, torzs_t = et.elokeszit(nev, leiras, torzs)        # név, zár, tisztítás, hossz — a szkenner előtt
+    elotte = {"SKILL.md": eljaras.skill_md(nev, elozo["leiras"], elozo["torzs"])} if elozo else {}
+    blokk = et.konyvtar._szkenner(SK.IrasKor(forras="faber", irhat=True), nev, elotte,
+                                  {"SKILL.md": eljaras.skill_md(nev, leiras_t, torzs_t)}, {"SKILL.md"})
+    if blokk:
+        raise eljaras.EljarasElutasit(blokk)
+    et.ment(nev, leiras, torzs, irhat=True, forras=f"Faber #{int(kerelem)} (FEJLESZT, skill)", most=most, iro="faber")
+    bej = et.konyvtar.utolso_bejegyzes(nev, et.hatokor, tartalmi=False)
     azon = max((int(b.get("id") or 0) for b in bejegyzesek), default=0) + 1
     bejegyzesek.append({"id": azon, "ido": most, "kerelem": int(kerelem), "kod": kod, "letrafok": "skill", "nev": nev,
-                        "uj": elozo is None, "allapot": "beepitve", "merce": _vag(merce, 600)})
+                        "uj": elozo is None, "allapot": "beepitve", "merce": _vag(merce, 600),
+                        "skill_naplo": (bej or {}).get("id")})
     kv.ir(NAPLO_KULCS, bejegyzesek[-NAPLO_MAX:])
-    logger.warning("Faber #%s: a(z) „%s” skill beépítve az eljárás-tárba (napló #%s)", kerelem, nev, azon)
+    logger.warning("Faber #%s: a(z) „%s” skill beépítve a skill-tárba (Faber-napló #%s, skill-napló %s)", kerelem, nev,
+                   azon, (bej or {}).get("id"))
     return {"ok": True, "ismetles": False, "nev": nev, "uj": elozo is None, "naplo": azon}
 
 
 def skill_visszavon(kerelem: int, *, tar=None, kv=None, most: float | None = None) -> dict:
-    """Egy lépéses visszavonás: az új skill törlődik, a frissített az előző verziójára áll vissza."""
+    """Egy lépéses visszavonás a SKILL-NAPLÓ bejegyzésén át (Hermes `rollback_entry`): az új skill eltűnik, a frissített
+    az előző változatára áll vissza; a visszavonás maga is naplózva (és visszavonható). A skill-napló azonosítója nélküli
+    régi bejegyzésnél a régi út (`torol` / `visszaallit`)."""
     import eljaras
+    import skill_kezelo as SK
     kv = kv or pgtar.kv()
     bejegyzesek = kv.olvas(NAPLO_KULCS) or []
     b = next((x for x in reversed(bejegyzesek) if x.get("kerelem") == int(kerelem) and x.get("allapot") == "beepitve"),
@@ -452,7 +469,12 @@ def skill_visszavon(kerelem: int, *, tar=None, kv=None, most: float | None = Non
     if b is None:
         return {"ok": False, "hiba": f"a #{kerelem} kérelemnek nincs beépített skillje"}
     et = eljaras.Eljarastar(tar)
-    if b["uj"]:
+    if b.get("skill_naplo"):
+        ok, uzenet = et.konyvtar.visszavon(b["skill_naplo"], k=SK.IrasKor(forras="faber", hatokor=et.hatokor,
+                                                                           irhat=True))
+        if not ok:
+            return {"ok": False, "hiba": f"a visszavonás nem ment: {uzenet}"}
+    elif b["uj"]:
         et.torol(b["nev"])
     else:
         et.visszaallit(b["nev"], most=most)

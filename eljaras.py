@@ -280,7 +280,11 @@ class Eljarastar:
         self.tar = tar or pgtar.kv()
         if skilltar is None:
             if isinstance(tar, pgtar.MemKv):
-                skilltar = ST.MemSkilltar()
+                # egyesítés (12-02): ugyanahhoz a memória-kv-hez UGYANAZ a skill-tár — két Eljarastar ugyanazon a
+                # tárolón (a Faber beépítése és a kabin) ugyanazt lássa, mint Postgresen
+                skilltar = getattr(tar, "_skilltar", None)
+                if skilltar is None:
+                    skilltar = tar._skilltar = ST.MemSkilltar()
             elif isinstance(tar, pgtar.PgKv):
                 skilltar = ST.PgSkilltar(tar.dsn)
             else:
@@ -491,17 +495,18 @@ class Eljarastar:
         return leiras, torzs
 
     def ment(self, nev: str, leiras: str, torzs: str, *, irhat: bool, forras: str = "", titkok=(),
-             kommandant: bool = False, most: float | None = None) -> dict:
+             kommandant: bool = False, most: float | None = None, iro: str = "") -> dict:
         """Új eljárás vagy egy meglévő új verziója (a skill-naplóba). `irhat`: a kör a Kommandant indította munka-e
         (vagy a tanulókör). `kommandant`: a mentés a Kommandant kezéből jön (a felületről) — ez ZÁROLJA az eljárást az
-        ügynök előtt. Ha a tár tele van, a legrégebben használt, nem zárolt eljárás ARCHIVÁLÓDIK."""
+        ügynök előtt. Ha a tár tele van, a legrégebben használt, nem zárolt eljárás ARCHIVÁLÓDIK. `iro`: ki írja a
+        skill-napló szerint (alap „eljaras”; a Faber beépítése „faber” — egyesítés 12-02)."""
         import skill_kezelo as SK
         if not irhat and not kommandant:
             raise EljarasElutasit("háttérben induló kör nem írhat eljárást")
         leiras, torzs = self._ellenoriz(nev, leiras, torzs, titkok)
         self._migral()
         h, kv = self.hatokor, self.konyvtar
-        k = SK.IrasKor(forras=SK.FORRAS_KOMMANDANT if kommandant else "eljaras", hatokor=h, irhat=True)
+        k = SK.IrasKor(forras=SK.FORRAS_KOMMANDANT if kommandant else (iro or "eljaras"), hatokor=h, irhat=True)
         iso = _iso(most)
         with kv.tar.tranzakcio(ir=True) as t:
             b = kv.keres(nev, h, archivalt=True, tx=t)
