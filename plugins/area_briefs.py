@@ -1258,6 +1258,16 @@ def _ismert_szamok(brief: dict) -> set:
                     ertekek.append(float(r[k]))
                 except (TypeError, ValueError):
                     pass
+    # ⚠️ A SZEKTOROK IS A TENYBLOKKBAN VANNAK (12-02, mérve): a `_piac_tenyek`
+    # kiírja őket („worst: egeszsegugy -1.37%”), de ez a lista nem ismerte —
+    # a pozitív szektor-szám véletlen különbség-egyezéssel átment, a NEGATÍV
+    # soha. Élesben 12-01–02-én a 6 pulzus-futás 42 eldobásából 41-et a
+    # legrosszabb szektor napi változása okozott (-1,59 / -1,37 / -0,76 / -0,56).
+    for v in ((m.get("sectors") or {}).values()):
+        try:
+            ertekek.append(float(v))
+        except (TypeError, ValueError):
+            pass
     ismert = set()
 
     def _felvesz(x: float) -> None:
@@ -1278,7 +1288,82 @@ def _ismert_szamok(brief: dict) -> set:
         _felvesz(a)
         for b in ertekek:
             _felvesz(abs(a - b))
+    # A KÓD SZÁMOLTA különbségek ELŐJELESEN is (a `_szamitott` blokk ezeket adja
+    # a pulzusnak: reálhozam, hozamgörbe, egyensúlyozott vs. tőkesúlyozott…).
+    for _, ertek, _ in _szamitott(brief):
+        _felvesz(ertek)
     return ismert
+
+
+#: A pulzus SZÁMOLT sorai — a kód számolja, a modell csak idézi (adat → determinisztikus → AI). MÉRVE 12-02: a
+#: prompt a különbségeket a modellre bízta („the 30-year minus the 10-year”, „the equal-weighted S&P against the
+#: cap-weighted one”), a modell előjelesen írta le őket, és az ellenőrző csak az ABSZOLÚT különbséget ismerte.
+SZAMITOTT_FEJ = ("COMPUTED BY CODE — quote these numbers as they are; never subtract or divide two numbers "
+                 "yourself (pp = percentage points):")
+
+
+def _q(brief: dict, hol: str, kulcs: str, mezo: str):
+    try:
+        v = (((brief.get("market") or {}).get(hol) or {}).get(kulcs) or {}).get(mezo)
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _szamitott(brief: dict) -> list[tuple[str, float, str]]:
+    """A pulzushoz a kód számolta különbségek: (felirat, érték két tizedesre, egység). Ami nem számolható, kimarad.
+    Sosem dob."""
+    ki: list[tuple[str, float, str]] = []
+    try:
+        def tesz(cimke: str, a, b, egys: str = "pp") -> None:
+            if a is not None and b is not None:
+                ki.append((cimke, round(a - b, 2), egys))
+
+        us_cpi = next((float(r["value"]) for r in (brief.get("anchor") or [])
+                       if r.get("country") == "US" and r.get("indicator") == "cpi" and r.get("value") is not None),
+                      None)
+        y10, y30 = _q(brief, "global", "us_10y", "price"), _q(brief, "global", "us_30y", "price")
+        tesz("REAL YIELD: US 10-year yield minus US CPI inflation", y10, us_cpi)
+        tesz("CURVE: US 30-year minus 10-year yield, today", y30, y10)
+        m10, m30 = _q(brief, "global", "us_10y", "m1"), _q(brief, "global", "us_30y", "m1")
+        if None not in (y10, y30, m10, m30) and m10 > -100 and m30 > -100:
+            elotte = y30 / (1 + m30 / 100) - y10 / (1 + m10 / 100)
+            tesz("CURVE: change of the 30y-10y spread over one month", y30 - y10, elotte)
+        for mezo, nev in (("change_pct", "today"), ("m1", "one month")):
+            tesz(f"BREADTH: equal-weighted S&P 500 minus S&P 500, {nev}",
+                 _q(brief, "global", "sp500_ew", mezo), _q(brief, "global", "sp500", mezo))
+            tesz(f"SIZE: Russell 2000 minus S&P 500, {nev}",
+                 _q(brief, "global", "russell2000", mezo), _q(brief, "global", "sp500", mezo))
+        szekt = (brief.get("market") or {}).get("sectors") or {}
+        if len(szekt) >= 2:
+            tesz("US SECTORS: best minus worst sector, today", max(szekt.values()), min(szekt.values()))
+        haza = (brief.get("market") or {}).get("home") or {}
+        index = next((k for k in haza if k.startswith("index_")), None)
+        reszveny = next((k for k in haza if k.startswith("stocks_")), None)
+        if index:
+            for mezo, nev in (("change_pct", "today"), ("m1", "one month")):
+                tesz(f"HOME: {index} minus Euro Stoxx 50, {nev}",
+                     _q(brief, "home", index, mezo), _q(brief, "global", "stoxx50", mezo))
+            if reszveny:
+                tesz(f"HOME: {reszveny} minus {index}, today",
+                     _q(brief, "home", reszveny, "change_pct"), _q(brief, "home", index, "change_pct"))
+    except Exception as e:  # noqa: BLE001 — a számolt blokk hiánya nem állíthatja meg a pulzust
+        logger.warning("area_briefs._szamitott: %s", e)
+    return ki
+
+
+def _szamitott_blokk(brief: dict) -> str:
+    sorok = [f"  {c}: {v:+.2f} {e}" for c, v, e in _szamitott(brief)]
+    return ("\n\n" + SZAMITOTT_FEJ + "\n" + "\n".join(sorok)) if sorok else ""
+
+
+_MAGYAR_SZO = __import__("re").compile(r"(?<![\w])(?:és|hogy|pedig|volt|között|amely|viszont|egyaránt|ezért|"
+                                      r"mindössze|zártak|emelkedett|csökkent)(?![\w])", __import__("re").I)
+
+
+def _magyar_jel(szoveg: str) -> int:
+    """A magyar nyelv jelei: ő/ű betű + magyar kötő- és igeszavak száma."""
+    return sum(szoveg.count(c) for c in "őűŐŰ") + len(_MAGYAR_SZO.findall(szoveg or ""))
 
 
 def validate_review(szoveg: str, brief: dict) -> list[str]:
@@ -1305,6 +1390,14 @@ def validate_review(szoveg: str, brief: dict) -> list[str]:
     # ── CJK-szivargas nem-kinai kiadasban ──────────────────────────────
     if brief.get("lang") != "zh" and any("一" <= ch <= "鿿" for ch in szoveg):
         hibak.append("CJK karakter nem-kinai kiadasban")
+    # ── MAGYAR SZÖVEG NEM-MAGYAR KIADÁSBAN (12-02, mérve) ──────────────
+    # 12-02 06:11-kor a pl, el, tr, es, fr pulzus MAGYARUL készült (az eszköz-
+    # direktíva miatt; az okot a venice_koltseg.eszkoz_direktiva_kell javította).
+    # Akkor a szám-ellenőrző dobta el őket, de egy jó számú magyar szöveg a
+    # lengyel kiadásban is hiba. Az ő/ű csak a magyarban van a 12 nyelv közül, a
+    # kötőszavak (és, hogy, pedig…) a rövid szövegben is jelzik.
+    if brief.get("lang") not in (None, "", "hu") and _magyar_jel(szoveg) >= 4:
+        hibak.append("magyar szoveg nem-magyar kiadasban")
     return hibak
 
 
@@ -1560,7 +1653,9 @@ def _valasz_szovege(nyers) -> str:
 #: ⚠️ A VERZIO-BUMP NEM ADMINISZTRACIO. A tarolt pulzus ujrahasznalodik, ha a
 #: verzio egyezik — prompt-valtozas verzio-emeles NELKUL tehat NEM LEP ELETBE.
 #: 5 → 6: a vilag es a haza szetvalasztva (ket bekezdes, kulon tenysorok).
-PULSE_PROMPT_VERSION = 6
+#: 6 → 7 (12-02): a kulonbsegeket (realhozam, gorbe, szelesseg, haza vs. Europa) a KOD szamolja
+#: (`_szamitott_blokk`), a modell csak idezi.
+PULSE_PROMPT_VERSION = 7
 
 #: Rovid. Ez nem elemzes, hanem HELYZETJELENTES: mi tortent ma, mi a jel es
 #: mi a zaj, mire figyelj. Ami ennel hosszabb, az mar a makro-szemle dolga.
@@ -1598,7 +1693,7 @@ def _horgony_roviden(brief: dict) -> str:
 def _pulse_prompt(brief: dict, nyelv_nev: str) -> str:
     orszag = brief.get("country") or "-"
     return f"""TODAY'S MARKET DATA (the ONLY numbers you may use):
-{_piac_tenyek(brief)}{_horgony_roviden(brief)}
+{_piac_tenyek(brief)}{_horgony_roviden(brief)}{_szamitott_blokk(brief)}
 
 TASK: Write a short market situation report in {nyelv_nev} for readers in
 {orszag} — {PULSE_MAX_MONDAT} sentences at most, one paragraph, plain prose.
@@ -1614,7 +1709,9 @@ about last month's inflation print, you are writing the wrong text.
 
 HARD RULES — breaking any of these makes the report unusable:
 1. Use ONLY the numbers above. Never introduce a figure that is not there,
-   and never convert a price into a currency you were not given.
+   and never convert a price into a currency you were not given. Every
+   spread, gap and real yield is already in the COMPUTED BY CODE block —
+   quote it from there; never subtract two numbers yourself.
 2. CAUSE — READ THIS CAREFULLY, THE RULE DEPENDS ON WHAT YOU WERE GIVEN.
    If a MARKET HEADLINES block is present above, you MAY name a cause — but
    ONLY one that a headline actually states. Quote the substance, not the
