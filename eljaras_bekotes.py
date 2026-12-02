@@ -50,6 +50,19 @@ jóváhagyásra váró kártya (`pgtar.kv`, kulcs: `eljaras_jeloltek`). CSAK a K
 (`kabin_jelolt`). A tárolt kártyában a példakérdések NINCSENEK benne (a Kommandant nyers szövege nem kerül a kabin
 adatába): csak az eszközsor, a számok és a kitöltött, tisztított vázlat.
 
+SKILL-ESZKÖZÖK (12-02, Hermes-átvétel 1. hullám, `skill_kezelo.py`)
+-------------------------------------------------------------------
+A Hermes eszköz-szerződése felismerhetően (a skillek szövege ezekre a nevekre hivatkozik): `skills_list`, `skill_view`,
+`skill_manage` — a látható `memoria` kategóriában, ahol az `eljaras` is van, halasztva (`defer_loading`): a stabil előtag
+nem nő. A kód által előtöltött rejtett `eljaras` kategória SZÁNDÉKOSAN csak az `eljaras` eszközt tölti (a többlépéses kör
+minden alkalommal előtölti: a három séma ~1,2 ezer tokennel drágítaná); a modell a `memoria` betöltésével kapja meg a
+hármat, a tanulókör pedig Python-függvényként hívja (`skill_kezelo`). A régi `eljaras` hívások változatlanul mennek (`lista`,
+`olvas`, `ment`, `javit`), és új művelete a `telepit(url)` (GitHub- vagy skills.sh-link, csak a Kommandant kérésére: a
+Kommandant üzenetére induló Feldwebel-körben). A kör (`kor`) egy skill-író környezetet is nyit (`skill_kezelo.kor`):
+`irhat`, a titkok, a hatókör (`kommandant`), és az olvasás-jelek. OLVASÁS ÍRÁS ELŐTT: a `javit` és a `skill_manage` csak
+azt a fájlt írhatja, amit a kör beolvasott (`olvas` / `skill_view`). A Postgresben élő skill tartalma adatblokkban jön
+(`tartalom`): az a kör innentől csak Claude-dal megy tovább.
+
 HOPSZ (`hopsz_ajanlas`)
 -----------------------
 Ha a HOPSZ képesség-hiányt lát, és van a kérdésre illő megtanult eljárás, amit a kör NEM olvasott, előbb az eljárás
@@ -74,7 +87,9 @@ import eljaras as E
 logger = logging.getLogger("eljaras_bekotes")
 
 ESZKOZ = "eljaras"
-MUVELETEK = ("lista", "olvas", "ment", "javit")
+MUVELETEK = ("lista", "olvas", "ment", "javit", "telepit")
+#: 12-02: a Hermes skill-eszközei (skill_kezelo.py) — a `memoria` és a rejtett `eljaras` kategóriában, halasztva
+SKILL_ESZKOZOK = ("skills_list", "skill_view", "skill_manage")
 SIKER_KUSZOB = 0.7
 ATIRO_MODELL = "claude-sonnet-5-5"
 ATIRO_CEL = "eljaras/atiro"
@@ -91,12 +106,51 @@ HET_S = 7 * 86400
 ELJARAS_DEF = {"type": "function", "function": {
     "name": ESZKOZ,
     "description": ("Útmutatók és a Bridge megtanult eljárásai. lista; olvas(nev, fajl?); ment(nev kisbetű-kötőjel, "
-                    "leiras, torzs: lépések eszköznevekkel, buktatók, ellenőrzés); javit(nev, regi, uj)."),
+                    "leiras, torzs: lépések eszköznevekkel, buktatók, ellenőrzés); javit(nev, regi, uj) — előbb olvas; "
+                    "telepit(url: GitHub/skills.sh, ha a Kommandant kéri)."),
     "parameters": {"type": "object", "properties": {
         "muvelet": {"type": "string", "enum": list(MUVELETEK)},
         "nev": {"type": "string"}, "fajl": {"type": "string"}, "leiras": {"type": "string"},
-        "torzs": {"type": "string"}, "regi": {"type": "string"}, "uj": {"type": "string"},
+        "torzs": {"type": "string"}, "regi": {"type": "string"}, "uj": {"type": "string"}, "url": {"type": "string"},
     }, "required": ["muvelet"]}}}
+
+# ── a Hermes skill-eszközei (tools/skills_tool.py, tools/skill_manager_tool.py @ 90f5ed2, MIT) — a séma a Hermesé ──
+SKILLS_LIST_DEF = {"type": "function", "function": {
+    "name": "skills_list",
+    "description": "List available skills (name + description). Use skill_view(name) to load full content.",
+    "parameters": {"type": "object", "properties": {
+        "category": {"type": "string", "description": "Optional category filter to narrow results"}},
+        "required": []}}}
+SKILL_VIEW_DEF = {"type": "function", "function": {
+    "name": "skill_view",
+    "description": ("Load a skill's SKILL.md, or one of its linked references, templates or scripts. The first call "
+                    "returns SKILL.md plus a 'linked_files' dict; call again with file_path to read one."),
+    "parameters": {"type": "object", "properties": {
+        "name": {"type": "string", "description": "The skill name (use skills_list to see available skills)."},
+        "file_path": {"type": "string", "description": (
+            "OPTIONAL: Path to a linked file within the skill (e.g., 'references/api.md', 'templates/config.yaml', "
+            "'scripts/validate.py'). Omit to get the main SKILL.md content.")}},
+        "required": ["name"]}}}
+#: A Hermes sémája műveletenként külön ágat ad (`anyOf`, ~1,5 ezer token) a kis modellek kedvéért; a Feldwebel Claude-on
+#: fut, ezért a lapos alak (ugyanazok a mezőnevek, a Hermes is elfogadja) — a `memoria` betöltése így nem drágul meg.
+SKILL_MANAGE_DEF = {"type": "function", "function": {
+    "name": "skill_manage",
+    "description": (
+        "Create, update or archive skills: your procedural memory for recurring tasks. The operations apply "
+        "atomically — any failure rolls every touched skill back. Ops: create (content = full SKILL.md with name + "
+        "description frontmatter; must precede that skill's other ops), patch (old_string/new_string — preferred; or "
+        "content = full rewrite), write_file/remove_file (file_path under references/ templates/ scripts/ assets/), "
+        "delete (archives; sole op; absorbed_into = the umbrella). Read the target with skill_view first. "
+        f"Description: max {E.LEIRAS_MAX} chars, 'Use when <trigger>. <behavior>.' Write lessons, not logs."),
+    "parameters": {"type": "object", "properties": {
+        "operations": {"type": "array", "items": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["create", "patch", "write_file", "remove_file", "delete"]},
+            "name": {"type": "string"}, "content": {"type": "string"}, "category": {"type": "string"},
+            "old_string": {"type": "string"}, "new_string": {"type": "string"}, "replace_all": {"type": "boolean"},
+            "file_path": {"type": "string"}, "file_content": {"type": "string"}, "absorbed_into": {"type": "string"}},
+            "required": ["action", "name"]}}},
+        "required": ["operations"]}}}
+SKILL_DEFS = [SKILLS_LIST_DEF, SKILL_VIEW_DEF, SKILL_MANAGE_DEF]
 
 MENTES_SZABALY = ("MENTÉS: ha a kör kerülőutat, több próbálkozást vagy a Kommandant javítását igényelte, és nincs rá "
                   "eljárás, a válasz előtt csendben ments egyet (`ment`); a rosszul követettet javítsd (`javit`). Nem "
@@ -104,7 +158,8 @@ MENTES_SZABALY = ("MENTÉS: ha a kör kerülőutat, több próbálkozást vagy a
 JAVITAS_JEL = "A Kommandant javított: ha az előző kör eljárást követett, és az volt rossz, javítsd."
 
 #: kimondott kérés a megszokott útra — LLM nélkül előtölt (ékezet nélkül)
-_KIMONDOTT = re.compile(r"\beljaras|\butmutat|szokott\s+mod|szokasos\s+mod|ahogy\s+(legutobb|multkor|szoktuk)|"
+_KIMONDOTT = re.compile(r"\beljaras|\butmutat|\bskill|skills\.sh|tanuld\s+meg|szokott\s+mod|szokasos\s+mod|"
+                        r"ahogy\s+(legutobb|multkor|szoktuk)|"
                         r"mint\s+(legutobb|multkor)")
 
 
@@ -127,8 +182,9 @@ class Kor:
     tar: object = None
 
     def lepes(self, nev: str, args, eredmeny) -> None:
-        """Egy valódi eszközlépés a kör végi tartalékhoz (`kerulout`). A betöltő, a lapozó és az `eljaras` nem lépés."""
-        if nev in (ESZKOZ, "eszkoztar", "eredmeny_lapoz") or len(self.lepesek) >= LEPES_MAX:
+        """Egy valódi eszközlépés a kör végi tartalékhoz (`kerulout`). A betöltő, a lapozó és az `eljaras` (a skill-
+        eszközök is) nem lépés."""
+        if nev in (ESZKOZ, "eszkoztar", "eredmeny_lapoz", *SKILL_ESZKOZOK) or len(self.lepesek) >= LEPES_MAX:
             return
         try:
             import bizalom
@@ -189,11 +245,16 @@ def kor_titkai(kor_adat: dict | None) -> list[str]:
 
 @contextmanager
 def kor(*, irhat: bool, forras: str = "", cel: str = "", tar=None, titkok=(), kor_adat: dict | None = None):
+    """Az eljárás-kör, és benne (12-02) a skill-író környezet (`skill_kezelo.kor`): ugyanaz az `irhat`, a titkok, a
+    tár hatóköre; az olvasás-jelek a körre szólnak (olvasás írás előtt)."""
+    import skill_kezelo as SK
     k = Kor(irhat=bool(irhat), forras=str(forras or "")[:600], cel=cel, tar=tar or tar_(), kor_adat=dict(kor_adat or {}),
             titkok=list(dict.fromkeys([*titkok, *ismert_titkok()])))
     tok = _AKTIV.set(k)
     try:
-        yield k
+        with SK.kor(forras=(cel or "feldwebel").split("/")[0] or "feldwebel", irhat=k.irhat, titkok=k.titkok,
+                    hatokor=getattr(k.tar, "hatokor", SK.KOMMANDANT)):
+            yield k
     finally:
         _AKTIV.reset(tok)
 
@@ -249,11 +310,16 @@ def eszkoz(args: dict | None, k: Kor | None = None) -> str:
                 if not regi or e["torzs"].count(regi) != 1:
                     return _hiba("a cserélendő rész nem pontosan egyszer szerepel a törzsben")
                 t.elokeszit(nev, e["leiras"], e["torzs"].replace(regi, uj), titkok=k.minden_titok())
+                if nev not in k.olvasott:       # 12-02 (Hermes): olvasás írás előtt — a zár után, a mentés előtt
+                    return _hiba(f"a(z) {nev} eljárást ebben a körben nem olvastad: előbb `olvas`, aztán a "
+                                 "kapott szövegből javíts")
                 k.fuggo.append({"muvelet": "javit", "nev": nev, "regi": regi, "uj": uj})
             _nyom_jel(k)
             return json.dumps({"ok": True, "uzenet": "Feljegyezve: a kör végén mentem, ha a kör sikeres. Nem kell "
                                                      "bejelentened."}, ensure_ascii=False)
-        return _hiba(f"ismeretlen művelet: {m} (lista | olvas | ment | javit)")
+        if m == "telepit":
+            return json.dumps(_telepit(str(a.get("url") or ""), k, t), ensure_ascii=False)
+        return _hiba(f"ismeretlen művelet: {m} (lista | olvas | ment | javit | telepit)")
     except KeyError as e:
         return _hiba(str(e.args[0] if e.args else e))
     except E.EljarasElutasit as e:
@@ -263,9 +329,56 @@ def eszkoz(args: dict | None, k: Kor | None = None) -> str:
         return _hiba(f"az eljárástár most nem elérhető ({type(e).__name__})")
 
 
+def _telepit(url: str, k: Kor | None, t) -> dict:
+    """`eljaras telepit`: skill linkről — csak a Kommandant üzenetére induló Feldwebel-körben (feladat-ügynök és
+    háttérkör nem telepít). A szkenner és a napló a `skill_kezelo.Konyvtar.telepit`-ben."""
+    if k is None or not k.irhat or str(k.cel or "").startswith("ugynok:"):
+        return {"success": False, "error": "skill telepítése linkről csak a Kommandant kérésére megy"}
+    if not url.strip():
+        return {"success": False, "error": "a telepítéshez link kell (GitHub vagy skills.sh)"}
+    return t.konyvtar.telepit(url)
+
+
 def tanult_tartalom(eredmeny: str) -> bool:
     """Az `eljaras` eredménye megtanult eljárás tartalmát hozta-e (a kör ettől csak Claude-dal megy tovább)."""
     return "<megtanult_eljaras " in str(eredmeny or "")
+
+
+def tartalom(nev: str, eredmeny: str) -> bool:
+    """Az `eljaras` vagy egy skill-eszköz eredménye a Bridge saját (Postgres) skilljének tartalmát hozta-e — a kör
+    ettől csak Claude-dal megy tovább (mint a tudásbázisé)."""
+    return nev in (ESZKOZ, *SKILL_ESZKOZOK) and tanult_tartalom(eredmeny)
+
+
+def hiv(nev: str, args: dict | None) -> str:
+    """A Feldwebel végrehajtójának EGY bejárata: `eljaras` → `eszkoz`; `skills_list` / `skill_view` / `skill_manage` →
+    a Hermes-szerződés (`skill_kezelo.Konyvtar`), a futó kör írójával. Szinkron (szálból hívd). SOHA nem dob."""
+    a = args if isinstance(args, dict) else {}
+    try:
+        if nev == ESZKOZ:
+            return eszkoz(a)
+        k = aktiv()
+        kv = (k.tar if k is not None and k.tar is not None else tar_()).konyvtar
+        if nev == "skills_list":
+            return kv.skills_list(a.get("category"))
+        if nev == "skill_view":
+            ki = kv.skill_view(str(a.get("name") or ""), a.get("file_path"))
+            if k is not None and '"success": true' in ki:
+                n = str(a.get("name") or "")
+                if n not in k.olvasott:
+                    k.olvasott.append(n)
+                _nyom_jel(k)
+            return ki
+        if nev == "skill_manage":
+            return kv.skill_manage(**{x: a.get(x) for x in ("action", "name", "content", "category", "file_path",
+                                                             "file_content", "old_string", "new_string",
+                                                             "absorbed_into", "operations") if x in a},
+                                   replace_all=bool(a.get("replace_all", False)))
+        return _hiba(f"ismeretlen eszköz: {nev}")
+    except Exception as e:  # noqa: BLE001 — az eszköz hibája ne vigye el a kört
+        logger.warning("skill: az eszköz hibával (%s: %s)", type(e).__name__, str(e)[:200])
+        return json.dumps({"success": False, "error": f"a skill-tár most nem elérhető ({type(e).__name__})"},
+                          ensure_ascii=False)
 
 
 # ══ 3. ELŐTÖLTÉS (LLM nélkül) ═══════════════════════════════════════════════════════════════════════════════════
@@ -610,7 +723,7 @@ async def heti_jeloltek(*, nyomtar=None, tar=None, kv=None, most: float | None =
         jeloltek_ = (await asyncio.to_thread(tanulo_bekotes.eljaras_jeloltek, nyomtar=nyomtar, most=most))[:JELOLT_MAX]
         lista = await asyncio.to_thread(jeloltek, kv=kv)
         regiek = {tuple(j.get("eszkozsor") or ()): j for j in lista}
-        foglalt = set(await asyncio.to_thread(t.nevek)) | set(E.utmutatok(t.mappa))
+        foglalt = set(await asyncio.to_thread(t.nevek)) | set(await asyncio.to_thread(t.utmutatok))
         for j in jeloltek_:
             r = regiek.get(tuple(j.eszkozsor))
             if r is not None and (r.get("allapot") in ("var", "elfogadva")
@@ -723,8 +836,9 @@ def jelzes_urit() -> None:
 
 def kabin_allapot(*, tar=None, kv=None) -> dict:
     t = tar or tar_()
-    ut = E.utmutatok(t.mappa, kimaradtak=True)
-    return {"utmutatok": [{"nev": n, "leiras": m["leiras"], "kimaradt": m.get("kimaradt") or ""}
+    ut = t.utmutatok(kimaradtak=True)
+    return {"utmutatok": [{"nev": n, "leiras": m["leiras"], "kimaradt": m.get("kimaradt") or "",
+                           "kategoria": m.get("kategoria"), "gyoker": m.get("gyoker")}
                           for n, m in ut.items()],
             "tanultak": t.lista(),
             "jeloltek": [{k: v for k, v in j.items() if k != "torzs"} for j in jeloltek(kv=kv)
@@ -739,10 +853,13 @@ def kabin_reszlet(nev: str, *, tar=None, kv=None) -> dict:
     for j in jeloltek(kv=kv):
         if j.get("id") == nev and j.get("allapot") == "var":
             return {"fajta": "jelolt", **j}
-    ut = E.utmutatok(t.mappa, kimaradtak=True)
+    ut = t.utmutatok(kimaradtak=True)
     if nev in ut:
+        import skill_kezelo as SK
+        szoveg = ut[nev]["ut"].read_text(encoding="utf-8")
+        torzs = E._fejlec(szoveg)[1] if ut[nev].get("gyoker") == "utmutatok" else SK.parse_frontmatter(szoveg)[1]
         return {"fajta": "utmutato", "nev": nev, "leiras": ut[nev]["leiras"], "kimaradt": ut[nev].get("kimaradt") or "",
-                "torzs": E._fejlec(ut[nev]["ut"].read_text(encoding="utf-8"))[1]}
+                "kategoria": ut[nev].get("kategoria"), "torzs": torzs}
     return {"hiba": "nincs ilyen eljárás vagy útmutató"}
 
 
@@ -792,3 +909,63 @@ def kabin_jelolt(azon: str, igen: bool, *, nev: str = "", leiras: str = "", torz
     _jeloltek_ir(lista, kv)
     jelzes_urit()
     return {"ok": True, "allapot": j["allapot"]}
+
+
+# ══ 9. A KABIN SKILL-MŰVELETEI (12-02, Hermes-átvétel: a `hermes curator …` parancsok helyett függvények) ═════════
+# A Kommandant keze (forrás: `kommandant`): telepítés linkről, zár, kitűzés, archivált skill visszahozása, a skill-napló és
+# egy bejegyzés visszavonása. Szinkron: szálból hívd. A felület (ui_kabin) a következő körben köti be.
+
+def _kabin_kor(t):
+    import skill_kezelo as SK
+    return SK.IrasKor(forras=SK.FORRAS_KOMMANDANT, hatokor=getattr(t, "hatokor", SK.KOMMANDANT), irhat=True)
+
+
+def kabin_telepit(url: str, *, kategoria: str | None = None, tar=None, letolto=None) -> dict:
+    """A Kommandant kérése: skill linkről (GitHub / skills.sh), rögzített commiton, a szkenner és a napló után."""
+    t = tar or tar_()
+    jelzes_urit()
+    r = t.konyvtar.telepit(url, kategoria=kategoria, letolto=letolto, k=_kabin_kor(t))
+    return {"ok": True, **r} if r.get("success") else {"hiba": r.get("error") or "a telepítés nem sikerült"}
+
+
+def kabin_zarol(nev: str, zarolva: bool = True, *, tar=None) -> dict:
+    """Zár: a skillhez semmilyen ügynök (a tanulókör sem) nem nyúl; csak a Kommandant oldja fel."""
+    t = tar or tar_()
+    return {"ok": True} if t.konyvtar.zarol(nev, zarolva, t.hatokor) else {"hiba": "nincs ilyen skill"}
+
+
+def kabin_kituz(nev: str, kituzve: bool = True, *, tar=None) -> dict:
+    """Kitűzés: a kurátor nem archiválja, ügynök nem archiválja."""
+    t = tar or tar_()
+    return {"ok": True} if t.konyvtar.kituz(nev, kituzve, t.hatokor) else {"hiba": "nincs ilyen skill"}
+
+
+def kabin_archivaltak(*, tar=None) -> list[dict]:
+    t = tar or tar_()
+    import skill_kezelo as SK
+    return [{"nev": b.nev, "leiras": b.leiras, "archivalva": (b.rekord or {}).get("archived_at")}
+            for b in t.konyvtar.pg_bejegyzesek([t.hatokor], archivalt=True).values() if b.archivalt
+            and (b.rekord or {}).get("state") == SK.STATE_ARCHIVED]
+
+
+def kabin_visszahoz(nev: str, *, tar=None) -> dict:
+    t = tar or tar_()
+    jelzes_urit()
+    ok, uzenet = t.konyvtar.visszahoz(nev, t.hatokor, k=_kabin_kor(t))
+    return {"ok": True} if ok else {"hiba": uzenet}
+
+
+def kabin_naplo(nev: str = "", *, tar=None, limit: int = 30) -> list[dict]:
+    """A skill-napló (a legújabb elöl), a fájlok tartalma nélkül."""
+    t = tar or tar_()
+    return [{k: v for k, v in e.items() if k not in ("before", "after")}
+            | {"fajlok": sorted({i.get("path") for i in (e.get("before") or []) + (e.get("after") or [])})}
+            for e in t.konyvtar.naplo(hatokor=t.hatokor, skill=nev or None, limit=limit)]
+
+
+def kabin_visszavon(azon: str, *, tar=None) -> dict:
+    """Egy naplóbejegyzés visszavonása (egy lépés; maga is visszavonható)."""
+    t = tar or tar_()
+    jelzes_urit()
+    ok, uzenet = t.konyvtar.visszavon(azon, k=_kabin_kor(t))
+    return {"ok": True, "uzenet": uzenet} if ok else {"hiba": uzenet}

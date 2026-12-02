@@ -630,6 +630,12 @@ def sf_tisztit(payload: dict) -> dict:
     11-29 (Opus-prompt 07/C): KIVÉVE a `csak_claude` jelű eszközt (a Kommandant által felvett MCP-szerverek eszközei,
     mcp_bekotes.py) — kínai modell nem kapja meg őket; a jel az Anthropic-alakba sem megy (`_eszkoz` csak a nevet, a
     sémát, a leírást és a halasztást viszi)."""
+    # 12-02 (Hermes h1, memoria_mag.py): a Kommandant tartós memóriája (jelek között) SiliconFlow/Venice-modellnek nem megy
+    try:
+        import memoria_mag as _memoria_mag
+        payload = _memoria_mag.sf_kivesz(payload)
+    except Exception:  # noqa: BLE001 — a horog hibája nem állíthatja meg a hívást (mag nélkül be sem került)
+        pass
     if not any(k in payload for k in ("cache_rendszer",)) and not any(
             isinstance(t, dict) and (t.get("defer_loading") or (t.get("function") or {}).get("defer_loading")
                                      or t.get("csak_claude"))

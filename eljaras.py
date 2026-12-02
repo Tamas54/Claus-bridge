@@ -30,6 +30,19 @@ ILLESZTÉS (04, 2026-11-29): a promptba csak a kérdéshez ILLŐ nevek kerülnek
 a fejléce `kulcsszavak:` mezőjével (magyar, ékezet nélküli szótövek, szókezdetre), a megtanult eljárás a nevének és a
 leírásának szótöveivel. A katalógus (`katalogus`) a teljes lista: az útmutatók sorai megbízható szövegként, a megtanult
 eljárásoké adatblokkban (a leírásukat is az ügynök írta). A kabin a `lista` / `reszlet` nézetet kapja.
+
+SKILL-TÁR (12-02, Hermes-átvétel 1. hullám — `skill_kezelo.py`, `skilltar.py`, `skill_kurator.py`)
+--------------------------------------------------------------------------------------------
+A megtanult eljárás azóta egy Hermes-formátumú SKILL (SKILL.md + references/ templates/ scripts/ assets/) a Postgres
+skill-tárban, a `kommandant` hatókörben; az `Eljarastar` felülete és szabályai változatlanok, alatta a Hermes-gépezet:
+  * a VERZIÓ a skill-napló (minden mentés egy bejegyzés, előtte/utána; `visszaallit` = az utolsó visszavonása);
+  * a Kommandant szerkesztése a skill ZÁRJA (`locked`: a tanulókör sem nyúlhat hozzá);
+  * a 40-es korlátnál a legrégebben használt ARCHIVÁLÓDIK (nem törlődik); a használat a Hermes-számlálókban;
+  * a 6. szabály (`irhat`) a TANULÓKÖRRE nyitva (a Kommandant 12-02-i döntése), minden más háttérkörre marad;
+  * MÁSODIK ÚTMUTATÓ-GYÖKÉR: `utmutatok_hermes/<kategória>/<név>/SKILL.md` (az átvett Hermes-skillek, MIT) — a katalógus,
+    az olvasás (`kategória/név` is) és az illesztés mindkettőt látja; ahol nincs `kulcsszavak:`, a név és a leírás
+    szótöveiből illeszt (mint a megtanult eljárásnál);
+  * a régi kulcs–érték dokumentum (`megtanult_eljarasok`) egyszer átkerül, és megmarad (`_migral`).
 """
 from __future__ import annotations
 
@@ -133,6 +146,15 @@ _ALTALANOS = {_to(w) for w in ("oldal", "adatok", "lepes", "lepesek", "ellenoriz
                                 "kommandant", "bridge")}
 
 
+#: 12-02: a Hermes-útmutatók angol leírásának mindenütt álló szavai (a név + leírás illesztésénél nem számítanak)
+_ANGOL_ALTALANOS = {_to(w) for w in ("when", "with", "that", "this", "your", "from", "into", "about", "skill", "skills",
+                                     "agent", "agents", "task", "tasks", "user", "users", "using", "after", "before",
+                                     "them", "they", "have", "will", "should", "must", "also", "then", "than", "each",
+                                     "only", "more", "most", "some", "such", "what", "which", "while", "other", "over",
+                                     "under", "need", "needs", "make", "help", "work", "file", "files", "tool", "tools",
+                                     "hermes", "workflow", "based", "across", "without", "between", "their", "there")}
+
+
 def _tovek(s: str) -> set[str]:
     """Az ékezet nélküli szöveg legalább 4 betűs szavainak tövei (az első `TO_HOSSZ` betű)."""
     return {_to(w) for w in re.findall(r"[a-z0-9]{4,}", s)}
@@ -224,30 +246,146 @@ class Eljaras:
         return {"nev": self.nev, "leiras": self.leiras}
 
 
+def skill_md(nev: str, leiras: str, torzs: str) -> str:
+    """Egy eljárás SKILL.md-je (a Hermes-formátum: YAML-frontmatter + törzs)."""
+    import yaml
+    fm = yaml.safe_dump({"name": nev, "description": leiras}, allow_unicode=True, sort_keys=False, width=10 ** 9)
+    return f"---\n{fm}---\n{torzs.strip()}\n"
+
+
+def _iso(most: float | None) -> str:
+    from datetime import UTC, datetime
+    return (datetime.fromtimestamp(most, UTC) if most else datetime.now(UTC)).isoformat()
+
+
 class Eljarastar:
-    """A megtanult eljárások kezelője. `tar`: `pgtar` kulcs–érték felülete (egy dokumentum: név → eljárás)."""
+    """A megtanult eljárások kezelője — 12-02 óta a SKILL-TÁR fölött (`skill_kezelo.Konyvtar`, Postgres: `skilltar`).
+
+    Az eljárás egy skill a `kommandant` hatókörben (SKILL.md: név, leírás, törzs). A régi felület változatlan (`ment`,
+    `javit`, `olvas`, `katalogus`, `illok`, `lista`, `reszlet`, `visszaallit`, `torol`, `eredmeny`), a régi szabályokkal;
+    alatta a Hermes-gépezet: minden mentés a skill-naplóba kerül (a „korábbi verzió” a napló), a Kommandant szerkesztése
+    a skill ZÁRJA (`locked`), a használat a Hermes-számlálókban, a kiszorított eljárás ARCHIVÁLÓDIK (nem törlődik).
+
+    `tar`: a régi kulcs–érték tár — csak a régi dokumentum (`megtanult_eljarasok`) EGYSZERI átvételéhez (a dokumentum
+    megmarad, nem törlődik). `skilltar`: a skill-tár; alapból memória, ha `tar` memória-kv (teszt), különben a folyamaté.
+    `utmutato_mappa` / `hermes_mappa`: a két útmutató-gyökér; ha csak az elsőt adod meg, a Hermes-gyökér kimarad (teszt)."""
 
     KULCS = "megtanult_eljarasok"
+    MIGRALVA = "megtanult_eljarasok_skilltarba"
 
-    def __init__(self, tar=None, *, utmutato_mappa: Path | None = None, atiro=None):
+    def __init__(self, tar=None, *, utmutato_mappa: Path | None = None, hermes_mappa: Path | None = None, atiro=None,
+                 skilltar=None, hatokor: str = "kommandant"):
+        import skill_kezelo as SK
+        import skilltar as ST
         self.tar = tar or pgtar.kv()
+        if skilltar is None:
+            if isinstance(tar, pgtar.MemKv):
+                skilltar = ST.MemSkilltar()
+            elif isinstance(tar, pgtar.PgKv):
+                skilltar = ST.PgSkilltar(tar.dsn)
+            else:
+                skilltar = ST.tar()
         self.mappa = utmutato_mappa
+        gyokerek = [("utmutatok", utmutato_mappa or UTMUTATO_MAPPA)]
+        if utmutato_mappa is None or hermes_mappa is not None:
+            gyokerek.append(("utmutatok_hermes", hermes_mappa or SK.HERMES_MAPPA))
+        self.konyvtar = SK.Konyvtar(skilltar, gyokerek=gyokerek)
+        self.hatokor = hatokor
         self.atiro = atiro          # opcionális: (nyers törzs) → általánosított törzs; modell is lehet
+        self._migralva = False
+
+    # ── a régi tár egyszeri átvétele ──
+    def _migral(self) -> None:
+        """A régi kulcs–érték dokumentum eljárásai a skill-tárba (egyszer; a dokumentum megmarad). A kurátor órája az
+        átvételkor indul (`created_at`), az eredeti létrehozás a `letrehozva_eredeti` mezőben."""
+        if self._migralva:
+            return
+        self._migralva = True
+        try:
+            regi = self.tar.olvas(self.KULCS) or {}
+            if not regi or (self.tar.olvas(self.MIGRALVA) or {}).get("kesz"):
+                return
+            import skill_kezelo as SK
+            k = SK.IrasKor(forras="migracio", hatokor=self.hatokor, irhat=True)
+            db = 0
+            with self.konyvtar.tar.tranzakcio(ir=True) as t:
+                for nev, d in regi.items():
+                    e = Eljaras.szotarbol(d)
+                    if not e.nev or t.fajl(self.hatokor, e.nev, "SKILL.md") is not None:
+                        continue
+                    t.fajl_ir(self.hatokor, e.nev, "SKILL.md", skill_md(e.nev, e.leiras, e.torzs))
+                    rec = SK._backfilled(None)
+                    rec.update(created_by="kommandant" if e.kommandant_szerkesztette else "agent",
+                               locked=bool(e.kommandant_szerkesztette), use_count=int(e.hasznalat or 0),
+                               last_used_at=_iso(e.hasznalva) if e.hasznalva else None,
+                               last_patched_at=_iso(e.modositva) if e.modositva and e.modositva != e.letrehozva else None,
+                               letrehozva_eredeti=e.letrehozva, kudarc_sor=e.kudarc_sor, elavult=e.elavult,
+                               elavult_ido=e.elavult_ido, forras=e.forras, regi_verziok=list(e.regi or []),
+                               first_seen_at=_iso(None))
+                    t.allapot_ir(self.hatokor, e.nev, rec)
+                    self.konyvtar._naploz(t, "migrate", self.hatokor, e.nev, [],
+                                          self.konyvtar._pillanat(t, self.hatokor, e.nev), k=k,
+                                          evidence={"forras": f"bridge_kv:{self.KULCS}"})
+                    db += 1
+            self.tar.ir(self.MIGRALVA, {"kesz": True, "ido": time.time(), "darab": db})
+            logger.info("eljaras: %d megtanult eljárás átkerült a skill-tárba (a régi dokumentum megmaradt)", db)
+        except Exception as ex:  # noqa: BLE001 — az átvétel hibája a régi eljárásokat nem viszi el (a dokumentum él)
+            self._migralva = False
+            logger.warning("eljaras: a régi eljárások átvétele hibával (%s: %s)", type(ex).__name__, str(ex)[:200])
+
+    # ── útmutatók ──
+    def utmutatok(self, *, kimaradtak: bool = False) -> dict[str, dict]:
+        """A két gyökér útmutatói a régi alakban: név → {leiras, ut (a SKILL.md), kulcsszavak, kategoria, gyoker,
+        vegrehajto}; a kimaradt (kikapcsolt, alvó, és a Faber skillje) csak `kimaradtak=True`-val, a `kimaradt` mezőben
+        az okkal."""
+        ki = {}
+        for n, b in self.konyvtar.utmutatok().items():
+            if (b.kimaradt or b.vegrehajto == "faber") and not kimaradtak:
+                continue
+            ki[n] = {"leiras": b.leiras, "ut": b.mappa / "SKILL.md", "kulcsszavak": list(b.kulcsszavak),
+                     "kategoria": b.kategoria, "gyoker": b.gyoker, "vegrehajto": b.vegrehajto}
+            if b.vegrehajto == "faber" and not b.kimaradt:
+                ki[n]["kimaradt"] = "a Faber skillje (Claude Code-eszközökkel) — a Feldwebel nem látja"
+            if b.kimaradt:
+                ki[n]["kimaradt"] = b.kimaradt
+        return ki
+
+    # ── a Postgres-skillek eljárásként ──
+    def _eljaras(self, b, t) -> Eljaras:
+        import skill_kezelo as SK
+        rec = b.rekord or {}
+        _, body = SK.parse_frontmatter(t.fajl(b.hatokor, b.nev, "SKILL.md") or "")
+        letre = float(rec.get("letrehozva_eredeti") or 0) or SK.iso_epoch(rec.get("created_at"))
+        return Eljaras(nev=b.nev, leiras=b.leiras, torzs=body.strip(), letrehozva=letre,
+                       modositva=SK.iso_epoch(rec.get("last_patched_at")) or letre,
+                       hasznalva=SK.iso_epoch(rec.get("last_used_at")), hasznalat=int(rec.get("use_count") or 0),
+                       kudarc_sor=int(rec.get("kudarc_sor") or 0), elavult=bool(rec.get("elavult")),
+                       kommandant_szerkesztette=bool(rec.get("locked")), forras=str(rec.get("forras") or ""),
+                       elavult_ido=float(rec.get("elavult_ido") or 0.0))
+
+    def _pg(self, *, archivalt: bool = False) -> dict:
+        """név → (bejegyzés, eljárás) a saját és a közös hatókörből."""
+        import skill_kezelo as SK
+        self._migral()
+        with self.konyvtar.tar.tranzakcio() as t:
+            bj = self.konyvtar.pg_bejegyzesek(list(dict.fromkeys([self.hatokor, SK.KOZOS])), archivalt=archivalt,
+                                               tx=t)
+            return {n: (b, self._eljaras(b, t)) for n, b in bj.items()}
 
     def _mind(self) -> dict[str, Eljaras]:
-        return {n: Eljaras.szotarbol(d) for n, d in (self.tar.olvas(self.KULCS) or {}).items()}
-
-    def _ment(self, mind: dict[str, Eljaras]) -> None:
-        self.tar.ir(self.KULCS, {n: asdict(e) for n, e in mind.items()})
+        return {n: e for n, (_, e) in self._pg().items()}
 
     # ── olvasás ──
     def katalogus(self) -> str:
-        """A teljes lista (az `eljaras lista` eredménye): az útmutatók `név: leírás` sorai, és az élő megtanult
-        eljárások ADATBLOKKBAN (a leírásukat is az ügynök írta, egy weboldal is alakíthatta)."""
-        sorok = [f"- {n}: {m['leiras']}" for n, m in utmutatok(self.mappa).items()]
-        tanult = [e for e in self._mind().values() if not e.elavult]
+        """A teljes lista (az `eljaras lista` eredménye): az útmutatók `név: leírás` sorai (a két gyökérből), és az élő
+        megtanult eljárások (minden Postgres-skill) ADATBLOKKBAN (a leírásukat is az ügynök írta)."""
+        import skill_kezelo as SK
+        self._migral()
+        b = self.konyvtar.bejegyzesek(self.hatokor)
+        sorok = [f"- {n}: {SK.clip_skill_description(e.leiras)}" for n, e in b.items() if not e.pg and not e.kimaradt]
+        tanult = sorted((e for e in b.values() if e.pg and not e.elavult), key=lambda e: e.nev)
         if tanult:
-            sorok.append(adatkent("\n".join(f"- {e.nev}: {e.leiras}" for e in sorted(tanult, key=lambda e: e.nev)),
+            sorok.append(adatkent("\n".join(f"- {e.nev}: {SK.clip_skill_description(e.leiras)}" for e in tanult),
                                   "megtanult eljárások"))
         return "\n".join(sorok)
 
@@ -257,54 +395,77 @@ class Eljarastar:
 
     def illok(self, szoveg: str, *, n: int = 3) -> list[dict]:
         """A kérdéshez illő útmutatók és megtanult eljárások, LLM nélkül: `[{nev, fajta, pont}]`, legfeljebb `n`.
-        Útmutató: legalább KÉT `kulcsszavak`-beli tő szókezdetre, vagy egy `!`-lel jelölt (nagyon jellemző) tő — egy
-        hétköznapi szó („megbeszélés”) egymagában nem tölt be útmutatót. Megtanult eljárás: a nevének legalább egy töve
-        ÉS összesen legalább két tő (név + leírás) a kérdésben. A megtanult (konkrétabb) elöl."""
+        Ha a fejlécben van `kulcsszavak:`: legalább KÉT tő szókezdetre, vagy egy `!`-lel jelölt (nagyon jellemző) — egy
+        hétköznapi szó egymagában nem tölt be útmutatót. Ha nincs (a megtanult eljárás, és a Hermes-útmutatók zöme): a
+        nevének legalább egy töve ÉS összesen legalább két tő (név + leírás) a kérdésben. A megtanult (konkrétabb)
+        elöl."""
         s = _ekezet_nelkul(szoveg)
         if not s.strip():
             return []
         kerdes = _tovek(s)
+        self._migral()
         ki = []
-        for nev, e in self._mind().items():
-            if e.elavult:
+        for nev, e in self.konyvtar.bejegyzesek(self.hatokor).items():
+            if e.kimaradt or e.elavult:
                 continue
-            nevtovek = {_to(r) for r in nev.split("-") if len(r) >= 4}
-            leirastovek = _tovek(_ekezet_nelkul(e.leiras)) - _ALTALANOS
+            fajta = "tanult" if e.pg else "utmutato"
+            if e.kulcsszavak:
+                hit = [k for k in e.kulcsszavak if re.search(r"(?<![a-z0-9])" + re.escape(k.lstrip("!")), s)]
+                if len(hit) >= 2 or any(k.startswith("!") for k in hit):
+                    ki.append({"nev": nev, "fajta": fajta, "pont": len(hit)})
+                continue
+            nevtovek = {_to(r) for r in re.split(r"[-_.]", _ekezet_nelkul(nev)) if len(r) >= 4} - _ANGOL_ALTALANOS
+            leirastovek = _tovek(_ekezet_nelkul(e.leiras)) - _ALTALANOS - _ANGOL_ALTALANOS
             nt = len(nevtovek & kerdes)
             ossz = len((nevtovek | leirastovek) & kerdes)
             if nt >= 1 and ossz >= 2:
-                ki.append({"nev": nev, "fajta": "tanult", "pont": 2 * nt + ossz})
-        for nev, m in utmutatok(self.mappa).items():
-            hit = [k for k in m.get("kulcsszavak") or [] if re.search(r"(?<![a-z0-9])" + re.escape(k.lstrip("!")), s)]
-            if len(hit) >= 2 or any(k.startswith("!") for k in hit):
-                ki.append({"nev": nev, "fajta": "utmutato", "pont": len(hit)})
+                ki.append({"nev": nev, "fajta": fajta, "pont": 2 * nt + ossz})
         ki.sort(key=lambda x: (x["fajta"] != "tanult", -x["pont"], x["nev"]))
         return ki[:n]
 
     def lista(self) -> list[dict]:
         """A kabin nézete: minden megtanult eljárás (az elavult is), a törzs nélkül."""
-        return [{"nev": e.nev, "leiras": e.leiras, "hasznalat": e.hasznalat, "hasznalva": e.hasznalva,
-                 "letrehozva": e.letrehozva, "modositva": e.modositva, "elavult": e.elavult,
-                 "elavult_ido": e.elavult_ido, "kudarc_sor": e.kudarc_sor,
-                 "kommandant_szerkesztette": e.kommandant_szerkesztette, "verziok": len(e.regi), "forras": e.forras}
-                for e in sorted(self._mind().values(), key=lambda e: (-(e.hasznalva or e.letrehozva), e.nev))]
+        ki = []
+        for n, (b, e) in self._pg().items():
+            ki.append({"nev": e.nev, "leiras": e.leiras, "hasznalat": e.hasznalat, "hasznalva": e.hasznalva,
+                       "letrehozva": e.letrehozva, "modositva": e.modositva, "elavult": e.elavult,
+                       "elavult_ido": e.elavult_ido, "kudarc_sor": e.kudarc_sor,
+                       "kommandant_szerkesztette": e.kommandant_szerkesztette,
+                       "verziok": self.konyvtar.verzio_szam(b.hatokor, n), "forras": e.forras,
+                       "hatokor": b.hatokor, "kategoria": b.kategoria, "kituzott": b.kituzott,
+                       "telepites": (b.rekord or {}).get("telepites")})
+        return sorted(ki, key=lambda x: (-(x["hasznalva"] or x["letrehozva"]), x["nev"]))
 
     def reszlet(self, nev: str) -> dict | None:
         """Egy megtanult eljárás a kabinnak: a törzs és a korábbi verziók (a Kommandant nézete — nem a modellé)."""
-        e = self._mind().get(nev)
-        return None if e is None else asdict(e)
+        p = self._pg().get(nev)
+        if p is None:
+            return None
+        b, e = p
+        e.regi = self.konyvtar.regi_verziok(b.hatokor, nev)
+        return {**asdict(e), "hatokor": b.hatokor, "kategoria": b.kategoria}
 
     def olvas(self, nev: str, fajl: str = "", *, most: float | None = None) -> str:
-        """Útmutató (megbízható szövegként) vagy megtanult eljárás (adatként). Az olvasás használatnak számít."""
-        if nev in utmutatok(self.mappa):
-            return utmutato_olvas(nev, fajl, self.mappa)
-        mind = self._mind()
-        if nev not in mind:
+        """Útmutató (megbízható szövegként) vagy megtanult eljárás (adatként); `fajl`: egy melléklet (references/…).
+        Az olvasás használatnak számít, és a futó író körében olvasottnak jelöl (olvasás írás előtt)."""
+        import skill_kezelo as SK
+        self._migral()
+        b = self.konyvtar.keres(nev, self.hatokor)
+        if b is None or b.kimaradt:
             raise KeyError(f"nincs ilyen útmutató vagy eljárás: {nev}")
-        e = mind[nev]
-        e.hasznalva, e.hasznalat = most or time.time(), e.hasznalat + 1
-        self._ment(mind)
-        return adatkent(e.torzs, e.forras or e.nev)
+        if not b.pg and b.gyoker == "utmutatok":
+            szoveg = utmutato_olvas(b.nev, fajl, b.mappa.parent)
+        else:
+            fajlok = self.konyvtar.fajlok(b)
+            ut = SK._norm_ut(fajl)
+            if (fajl and SK._has_traversal(fajl)) or ut not in fajlok:
+                raise KeyError(f"nincs ilyen melléklet: {fajl}")
+            szoveg = SK.parse_frontmatter(fajlok[ut])[1].lstrip("\n") if ut == "SKILL.md" else fajlok[ut]
+        SK.jelol_olvasva(b.nev, SK._norm_ut(fajl))
+        self.konyvtar.hasznalat(b, most=most)
+        if not b.pg:
+            return szoveg
+        return adatkent(szoveg.strip() if not fajl else szoveg, str((b.rekord or {}).get("forras") or b.nev))
 
     # ── írás ──
     def elokeszit(self, nev: str, leiras: str, torzs: str, *, titkok=(), kommandant: bool = False) -> tuple[str, str]:
@@ -318,7 +479,7 @@ class Eljarastar:
     def _ellenoriz(self, nev: str, leiras: str, torzs: str, titkok, *, atirva: bool = True) -> tuple[str, str]:
         if not _NEV.match(nev or "") or len(nev) > 60:
             raise EljarasElutasit("a név kisbetűs, kötőjeles legyen (pl. mav-jegy-visszavaltas)")
-        if nev in utmutatok(self.mappa):
+        if nev in self.utmutatok(kimaradtak=True):
             raise EljarasElutasit("ez a név egy beépített útmutatóé")
         if atirva and self.atiro is not None:
             torzs = self.atiro(tisztit(torzs, titkok=titkok))
@@ -331,31 +492,52 @@ class Eljarastar:
 
     def ment(self, nev: str, leiras: str, torzs: str, *, irhat: bool, forras: str = "", titkok=(),
              kommandant: bool = False, most: float | None = None) -> dict:
-        """Új eljárás vagy egy meglévő új verziója. `irhat`: a kör a Kommandant indította munka-e. `kommandant`:
-        a mentés a Kommandant kezéből jön (a felületről) — ez zárolja az eljárást az ügynök előtt."""
+        """Új eljárás vagy egy meglévő új verziója (a skill-naplóba). `irhat`: a kör a Kommandant indította munka-e
+        (vagy a tanulókör). `kommandant`: a mentés a Kommandant kezéből jön (a felületről) — ez ZÁROLJA az eljárást az
+        ügynök előtt. Ha a tár tele van, a legrégebben használt, nem zárolt eljárás ARCHIVÁLÓDIK."""
+        import skill_kezelo as SK
         if not irhat and not kommandant:
             raise EljarasElutasit("háttérben induló kör nem írhat eljárást")
         leiras, torzs = self._ellenoriz(nev, leiras, torzs, titkok)
-        most = most or time.time()
-        mind = self._mind()
-        regi = mind.get(nev)
-        if regi is not None:
-            if regi.kommandant_szerkesztette and not kommandant:
+        self._migral()
+        h, kv = self.hatokor, self.konyvtar
+        k = SK.IrasKor(forras=SK.FORRAS_KOMMANDANT if kommandant else "eljaras", hatokor=h, irhat=True)
+        iso = _iso(most)
+        with kv.tar.tranzakcio(ir=True) as t:
+            b = kv.keres(nev, h, archivalt=True, tx=t)
+            if b is not None and b.pg and b.zarolt and not kommandant:
                 raise KommandantSzerkesztette("ezt az eljárást a Kommandant szerkesztette: előbb kérdezd meg")
-            verziok = ([{"torzs": regi.torzs, "leiras": regi.leiras, "modositva": regi.modositva}] + regi.regi)[:VERZIO_MAX]
-            mind[nev] = Eljaras(nev=nev, leiras=leiras, torzs=torzs, letrehozva=regi.letrehozva, modositva=most,
-                                hasznalva=regi.hasznalva, hasznalat=regi.hasznalat, forras=regi.forras or forras[:200],
-                                kommandant_szerkesztette=kommandant or regi.kommandant_szerkesztette, regi=verziok)
-        else:
-            if len(mind) >= DARAB_MAX:
-                ejtheto = [e for e in mind.values() if not e.kommandant_szerkesztette]
-                if not ejtheto:
-                    raise EljarasElutasit("az eljárástár tele van, és mindet a Kommandant szerkesztette")
-                del mind[min(ejtheto, key=lambda e: e.hasznalva or e.letrehozva).nev]
-            mind[nev] = Eljaras(nev=nev, leiras=leiras, torzs=torzs, letrehozva=most, modositva=most,
-                                forras=tisztit(forras, titkok=titkok)[:200], kommandant_szerkesztette=kommandant)
-        self._ment(mind)
-        return mind[nev].sor()
+            tartalom = skill_md(nev, leiras, torzs)
+            if t.fajl(h, nev, "SKILL.md") is not None:
+                elotte = kv._pillanat(t, h, nev)
+                t.fajl_ir(h, nev, "SKILL.md", tartalom)
+
+                def fv(rec):
+                    rec["patch_count"] = int(rec.get("patch_count") or 0) + 1
+                    rec["patch_generation"] = int(rec.get("patch_generation") or 0) + 1
+                    rec["last_patched_at"] = iso
+                    rec.update(kudarc_sor=0, elavult=False, elavult_ido=0.0, state=SK.STATE_ACTIVE, archived_at=None)
+                    rec["locked"] = bool(rec.get("locked")) or kommandant
+                    rec["forras"] = rec.get("forras") or tisztit(forras, titkok=titkok)[:200]
+                kv._rekord_mod(t, h, nev, fv)
+                kv._naploz(t, "edit", h, nev, elotte, kv._pillanat(t, h, nev), k=k)
+            else:
+                aktiv = [(n2, r) for (h2, n2), r in t.allapotok([h]).items()
+                         if r.get("state") != SK.STATE_ARCHIVED and t.fajl(h, n2, "SKILL.md") is not None]
+                if len(aktiv) >= DARAB_MAX:
+                    ejtheto = [(n2, r) for n2, r in aktiv if not r.get("locked") and not r.get("pinned")]
+                    if not ejtheto:
+                        raise EljarasElutasit("az eljárástár tele van, és mindet a Kommandant szerkesztette")
+                    regi_nev = min(ejtheto, key=lambda x: SK.iso_epoch(x[1].get("last_used_at"))
+                                   or SK.iso_epoch(x[1].get("created_at")))[0]
+                    kv._archival_tx(t, h, regi_nev, k, evidence={"ok": f"az eljárástár tele ({DARAB_MAX})"})
+                t.fajl_ir(h, nev, "SKILL.md", tartalom)
+                rec = SK._backfilled(None)
+                rec.update(created_by="kommandant" if kommandant else "agent", locked=kommandant, created_at=iso,
+                           first_seen_at=iso, forras=tisztit(forras, titkok=titkok)[:200])
+                t.allapot_ir(h, nev, rec)
+                kv._naploz(t, "create", h, nev, [], kv._pillanat(t, h, nev), k=k)
+        return {"nev": nev, "leiras": leiras}
 
     def javit(self, nev: str, regi_resz: str, uj_resz: str, *, irhat: bool, titkok=(), most: float | None = None) -> dict:
         """Egy rész cseréje (az oldal megváltozott, egy lépés rossz volt). A `regi_resz` pontosan egyszer szerepeljen."""
@@ -368,39 +550,53 @@ class Eljarastar:
         return self.ment(nev, e.leiras, e.torzs.replace(regi_resz, uj_resz), irhat=irhat, titkok=titkok, most=most)
 
     def visszaallit(self, nev: str, *, most: float | None = None) -> dict:
-        """Az előző verzió visszaállítása (a Kommandant kérésére)."""
-        mind = self._mind()
-        e = mind.get(nev)
-        if e is None or not e.regi:
-            raise EljarasElutasit("nincs korábbi verzió")
-        elozo, tobbi = e.regi[0], e.regi[1:]
-        e.regi = ([{"torzs": e.torzs, "leiras": e.leiras, "modositva": e.modositva}] + tobbi)[:VERZIO_MAX]
-        e.torzs, e.leiras, e.modositva, e.elavult, e.kudarc_sor = elozo["torzs"], elozo["leiras"], most or time.time(), False, 0
-        self._ment(mind)
-        return e.sor()
+        """Az előző verzió visszaállítása (a Kommandant kérésére): a skill-napló legutóbbi tartalmi bejegyzésének
+        visszavonása (a visszavonás visszavonása az újabb verziót hozza vissza)."""
+        import skill_kezelo as SK
+        self._migral()
+        e = self.konyvtar.utolso_bejegyzes(nev, self.hatokor, tartalmi=True)
+        if e is None:
+            p = self._pg().get(nev)
+            regiek = list(((p[0].rekord or {}).get("regi_verziok") or [])) if p else []
+            if not regiek:
+                raise EljarasElutasit("nincs korábbi verzió")
+            v = regiek[0]
+            with self.konyvtar.tar.tranzakcio(ir=True) as t:
+                t.allapot_ir(self.hatokor, nev, {**SK._backfilled(p[0].rekord), "regi_verziok": regiek[1:]})
+            return self.ment(nev, v.get("leiras") or p[1].leiras, v.get("torzs") or p[1].torzs, irhat=True,
+                             kommandant=bool(p[1].kommandant_szerkesztette), most=most)
+        ok, uzenet = self.konyvtar.visszavon(e["id"], k=SK.IrasKor(forras=SK.FORRAS_KOMMANDANT, hatokor=self.hatokor,
+                                                                    irhat=True))
+        if not ok:
+            raise EljarasElutasit(uzenet)
+        p = self._pg().get(nev)
+        return p[1].sor() if p else {"nev": nev, "leiras": ""}
 
     def torol(self, nev: str) -> bool:
-        mind = self._mind()
-        if mind.pop(nev, None) is None:
-            return False
-        self._ment(mind)
-        return True
+        """A Kommandant törlése (a kabin): a sorok törlődnek, a skill-napló megőrzi őket (visszavonható)."""
+        self._migral()
+        return self.konyvtar.torol_vegleg(nev, self.hatokor)
 
     # ── visszamérés ──
     def eredmeny(self, nev: str, siker: bool, *, most: float | None = None) -> bool:
         """A kör vége: az eljárást követő kör sikerült-e. Igaz, ha ettől lett elavult (a hívó szólhat róla)."""
-        mind = self._mind()
-        e = mind.get(nev)
-        if e is None:
+        import skill_kezelo as SK
+        p = self._pg().get(nev)
+        if p is None:
             return False
-        e.kudarc_sor = 0 if siker else e.kudarc_sor + 1
-        lett = (not e.elavult) and e.kudarc_sor >= LEFOKOZ_UTAN
-        e.elavult = e.elavult or lett
-        if lett:
-            e.elavult_ido = most or time.time()
-        if siker:
-            e.elavult, e.elavult_ido = False, 0.0
-        self._ment(mind)
+        b = p[0]
+        lett = False
+        with self.konyvtar.tar.tranzakcio(ir=True) as t:
+            rec = SK._backfilled(t.allapot(b.hatokor, nev))
+            kudarc = 0 if siker else int(rec.get("kudarc_sor") or 0) + 1
+            lett = (not rec.get("elavult")) and kudarc >= LEFOKOZ_UTAN
+            rec["kudarc_sor"] = kudarc
+            rec["elavult"] = bool(rec.get("elavult")) or lett
+            if lett:
+                rec["elavult_ido"] = most or time.time()
+            if siker:
+                rec["elavult"], rec["elavult_ido"] = False, 0.0
+            t.allapot_ir(b.hatokor, nev, rec)
         return lett
 
 

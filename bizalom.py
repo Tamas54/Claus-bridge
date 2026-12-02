@@ -225,6 +225,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "statdata_mnb_rates": "olvas", "statdata_policy_rates": "olvas", "statdata_recipe_book": "olvas",
     "statdata_search": "olvas", "statdata_yfinance": "olvas", "thread_summary": "olvas", "update_recipe": "beallit",
     "update_task": "ir", "upload_file": "ir", "write_memory": "ir",
+    # 12-02 (Hermes h1, beszelgetes_kereso.py): a régi beszélgetések keresője — csak olvas
+    "session_search": "olvas",
 }
 
 #: Az Echolot kifelé ható al-eszközei (a feladat-ügynök `ECHOLOT_KIFELE`-jével egyezik; a teszt őrzi)
@@ -324,7 +326,11 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     SZABALY_ESZKOZ: lambda a: "olvas" if str(a.get("muvelet") or "lista") == "lista" else "beallit",
     # 11-29 (Opus-prompt 04, eljaras_bekotes.py): a megtanult eljárás a Bridge SAJÁT feljegyzése (a kabin Eljárások
     # lapján a Kommandant elé kerül), kifelé nem hat → tervezet. Az eljárás szövegét a kapu nem látja: engedélyt nem ad.
-    "eljaras": lambda a: "olvas" if str(a.get("muvelet") or "lista") in ("lista", "olvas") else "tervezet",
+    "eljaras": lambda a: "olvas" if str(a.get("muvelet") or "lista") in ("lista", "olvas") else (
+        "beallit" if str(a.get("muvelet")) == "telepit" else "tervezet"),
+    # 12-02 (Hermes-átvétel, skill_kezelo.py): a skill-tár olvasása olvas; a skill írása a Bridge saját feljegyzése
+    # (naplózva, egy lépésben visszavonható), kifelé nem hat → tervezet. A telepítés linkről (fent) beállítás.
+    "skills_list": lambda a: "olvas", "skill_view": lambda a: "olvas", "skill_manage": lambda a: "tervezet",
     # 11-29 (Opus-prompt 07/B, homokozo_bekotes.py): a homokozó hálózat nélkül belső munkatermék (a kód a zárkában fut,
     # a kimenet a Bridge saját feltöltése) → tervezet. A hálózatos futtatás KIFELÉ HAT (ami a zárkában van, kijuthat) →
     # kuld; a végrehajtó ezen felül csak éles kapuval és bekapcsolt GEP_HALOZAT mellett futtatja.
@@ -337,6 +343,9 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     # 11-30 (Opus-prompt 15, erintettseg.py): a horgok és a jelzések olvasása; a figyelés felvétele vagy leállítása a
     # Bridge SAJÁT feljegyzése (a kabinban a Kommandant elé kerül), kifelé nem hat → tervezet
     "erintettseg": lambda a: "olvas" if str(a.get("muvelet") or "lista") == "lista" else "tervezet",
+    # 12-02 (Hermes h1, memoria_mag.py): a tartós memória a Bridge SAJÁT feljegyzése (a kabin Memória lapján a Kommandant
+    # elé kerül, ő szerkeszti, nullázza), kifelé nem hat → tervezet; a `view` olvas
+    "memory": lambda a: "olvas" if str(a.get("action") or "") == "view" and not a.get("operations") else "tervezet",
 }
 
 
@@ -513,7 +522,7 @@ BELSO_EREDMENY = frozenset({
     "gep_allapot", "dontes_szimulator", "gmail_tervezet", "studio_dokumentum", "studio_diasor", "utasit",
     SZABALY_ESZKOZ, "create_calendar_event",
     # az `eljaras` maga jelöli: az útmutató megbízható szöveg, a megtanult eljárás saját adatblokkban (eljaras.adatkent)
-    "eljaras",
+    "eljaras", "skills_list", "skill_view", "skill_manage",
     # 11-29 (05): a `sajat_adat` találata maga is adatblokk (`adattar.talalatok_szovege`, saját címkével)
     "sajat_adat",
     # 11-29 (07/C): a `szolgaltatas` a Bridge saját nyugtája (link, a felvettek neve — a szerver szövege nem); a felvett

@@ -415,8 +415,12 @@ KATEGORIAK: dict[str, dict] = {
         # kimondott nevére a kód a rejtett `sajat_adat` kategóriát tölti elő (egy eszköz, nem az egész memória)
         # 11-30: a `forraskod` (a Bridge saját forrásának keresője) is itt — a leírás nem nőhet; a Bridge saját szavára
         # a kód a rejtett `forraskod` kategóriát tölti elő (egy eszköz)
+        # 12-02 (Hermes-átvétel, skill_kezelo.py): a skills_list / skill_view / skill_manage az `eljaras` mellé
         "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat",
-                     "forraskod"),
+                     "forraskod", "skills_list", "skill_view", "skill_manage", "memory", "session_search"),
+        # 12-02 (Hermes h1, memoria_mag.py): a `memory` (tartós USER/MEMORY) és a `session_search` (régi beszélgetések)
+        # is itt — a leírás nem nő; az előtöltés kihagyja őket, a szándékra a saját rejtett kategóriájuk hozza
+        "elotoltes_nelkul": ("tartos_memoria", "beszelgetesek"),
         "minta": r"emlekszel|korabban|multkor|dontott|dontottunk|tudasbazis|elozmen|memori|\bregi\b|chat\s?gpt|"
                  r"gemini|masodik\s+velemeny|ellenorizd|mikor\s+(dont|beszel|volt)",
         "utmutato": U_MEMORIA,
@@ -521,6 +525,12 @@ U_FORRASKOD = """FORRÁSKÓD (`forraskod`): a Bridge saját szavát (jelentés, 
 `fájl:sor` és a környezete megmondja, mi ez és mit mér; a `kimeno` mező, hogy mikor és ki küldte. Röviden, egyszerűen \
 magyarázd el; ne mondd, hogy nem ismered."""
 REJTETT_KATEGORIAK: dict[str, dict] = {
+    # 12-02 (Hermes h1, memoria_mag.py, beszelgetes_kereso.py): a tartós memória és a régi beszélgetések — a szándékra a
+    # kód tölti elő (`memoria_mag.kategoriak`), csak Claude-körben
+    "tartos_memoria": {"leiras": "a tartós memória (USER/MEMORY)", "eszkozok": ("memory",),
+                       "utmutato": __import__("memoria_mag").U_MEMORIA},
+    "beszelgetesek": {"leiras": "a régi beszélgetések keresője", "eszkozok": ("session_search",),
+                      "utmutato": __import__("beszelgetes_kereso").U_KERESO},
     "forraskod": {"leiras": "a Bridge saját forráskódja", "eszkozok": ("forraskod",), "utmutato": U_FORRASKOD},
     "eljaras": {"leiras": "útmutatók és megtanult eljárások", "eszkozok": ("eljaras",), "utmutato": U_ELJARAS},
     # 11-30 (Faber #11): a feladat címe, állapota, lezárása → a kód tölti elő (`feladat_modositas_szandek`); a modell a

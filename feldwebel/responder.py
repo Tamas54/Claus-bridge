@@ -28,6 +28,8 @@ from feldwebel import jovahagyas as _jovahagyas
 import bejovo as _bejovo
 import bizalom as _bizalom
 import emlekezet as _emlekezet
+# TARTÓS MEMÓRIA + RÉGI BESZÉLGETÉSEK (12-02, Hermes h1: memoria_mag.py, beszelgetes_kereso.py): `memory`, `session_search`
+import memoria_mag as _memoria
 # ÜGYINTÉZŐ BÖNGÉSZŐ (2026-11-29, Opus-prompt 03): `bongeszo` + `belepes`; a lépés osztályát a kód adja a kapu előtt
 import ugyintezes as _ugyintezes
 # ELJÁRÁSOK (2026-11-29, Opus-prompt 04): az `eljaras` eszköz (útmutatók + megtanult eljárások), a kör eljárás-állapota,
@@ -397,12 +399,14 @@ TOOLS = [
     _ugyintezes.BELEPES_DEF,
     # ── Eljárások (2026-11-29, Opus-prompt 04, eljaras_bekotes.py) — halasztva: a `memoria` kategóriában, és a rejtett
     # `eljaras` kategóriában, amit a kód tölt elő (a stabil előtag nem nő)
-    _eljaras.ELJARAS_DEF,
+    _eljaras.ELJARAS_DEF, *_eljaras.SKILL_DEFS,      # 12-02: a Hermes skills_list / skill_view / skill_manage
     # ── Forráskód (2026-11-30, forraskod.py) — halasztva: a `memoria` és a rejtett `forraskod` kategóriában
     _forraskod.FORRASKOD_DEF,
 ]
 # 12-01: utazási ÁR nemzetközi forrásból (utazas.py): repülő (Google Flights + Ryanair), szállás (Booking), csomag (irodák)
 TOOLS.append(__import__("utazas").UTAZAS_DEF)
+# 12-02 (Hermes h1, memoria_mag.py): `memory` (USER/MEMORY) + `session_search` — halasztva, a `memoria` kategóriában
+TOOLS += _memoria.eszkoz_definiciok()
 
 # Tools that need confirmation before execution
 #: Egy válaszban legfeljebb ennyi modellkör (az utolsó eszköz nélkül, a szintézisé). A kombinált feladat (hír + szám
@@ -966,6 +970,11 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         _eb = _emlekezet.blokk(chat_id, claude_kor=claude_kor)
         if _eb:
             pk = _eb + (f"\n\n{pk}" if pk else "")
+        # TARTÓS MEMÓRIA (12-02, Hermes h1, memoria_mag.py): a Kommandant (USER) és a szerep (MEMORY) jegyzetei — a
+        # beszélgetés elején befagyasztva, a töréspont mögött; csak Claude-körbe (a SiliconFlow-alakból kimarad)
+        _mm = _memoria.blokk(sz.kulcs, chat_id, claude_kor=claude_kor)
+        if _mm:
+            pk = _mm + (f"\n\n{pk}" if pk else "")
     if pk:
         hely = len(messages) - 1 if len(messages) > 1 and messages[-1]["role"] == "user" else len(messages)
         if hely == 1:
@@ -1075,6 +1084,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             # is elindítaná: ilyenkor kimarad (a modell a betöltővel maga kérheti) — a plafon miatt (pult.HELYETTESIT)
             kategoriak = [k for k in kategoriak if k not in _pult.HELYETTESIT]
         kategoriak = list(kategoriak) + [_pult.KATEGORIA]
+    # TARTÓS MEMÓRIA / RÉGI BESZÉLGETÉS (12-02, Hermes h1): „jegyezd meg”, „mutasd a memóriádat”, „mit mondtam
+    # múltkor…” → a rejtett `tartos_memoria` / `beszelgetesek` kategória (egy-egy eszköz; csak Claude-körben)
+    kategoriak = list(kategoriak) + _memoria.kategoriak(text, claude_kor=claude_kor, elerheto=elerheto)
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -1221,12 +1233,13 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 messages.append(tool_msg)
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
                         fn_name == _kivonat.LAPOZ_NEV and tudasbazis_kor) or (
-                        fn_name == _eljaras.ESZKOZ and _eljaras.tanult_tartalom(teljes)) or _mcp.tartalom(fn_name, teljes) \
+                        _eljaras.tartalom(fn_name, teljes)) or _mcp.tartalom(fn_name, teljes) \
                         or _kassza.tartalom(fn_name, teljes) or _cegtar.vedett_kor(fn_name, text) \
                         or _irattar.tartalom(fn_name, teljes) or _merleg.tartalom(fn_name, teljes) \
                         or _emberek.tartalom(fn_name, teljes) or _ful.tartalom(fn_name, teljes) \
                         or _pult.tartalom(fn_name, teljes) or _ugyvivo.tartalom(fn_name, teljes) \
-                        or _erintettseg.tartalom(fn_name, teljes) or _forraskod.tartalom(fn_name, teljes):
+                        or _erintettseg.tartalom(fn_name, teljes) or _forraskod.tartalom(fn_name, teljes) \
+                        or _memoria.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -2005,13 +2018,17 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
     if name == "faber":
         # COORDINATOR (11-30): a kívánság a Kommandant kéréséből → ügy, az ügygazda viszi végig, és ő jelent
         return await _coordinator.atadas_utana(name, args, _faber_uzen(args or {}, ctx, kor=kor), kor)
-    if name == _eljaras.ESZKOZ:
+    if name == _eljaras.ESZKOZ or name in _eljaras.SKILL_ESZKOZOK:
         # a megtanult eljárás a Kommandant munkájából született: kínai modellnek nem megy (mint a tudásbázis)
         if modell and not futar_kliens.claude_modell(modell):
             return json.dumps({"error": "az eljárástár csak Claude-modellnek nyílik (a Kommandant munkájából született)"},
                               ensure_ascii=False)
         import asyncio as _aio       # a függvény később helyben is importálja az `asyncio`-t (UnboundLocalError)
-        return await _aio.to_thread(_eljaras.eszkoz, args or {})
+        return await _aio.to_thread(_eljaras.hiv, name, args or {})
+    if name in _memoria.ESZKOZOK:
+        # TARTÓS MEMÓRIA + RÉGI BESZÉLGETÉSEK (12-02, Hermes h1): csak Claude-modellnek (a Kommandant személyes adata)
+        import asyncio as _aio
+        return await _aio.to_thread(_memoria.vegrehajt, name, args or {}, kor=kor, modell=modell, get_db=ctx.get_db)
     if name in _ugyintezes.ESZKOZOK:
         return await _ugyintezes.hiv(name, args or {}, kor=kor)
     if name == "ugynok":
