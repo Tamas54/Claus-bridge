@@ -21,8 +21,8 @@ HOGYAN
   korlátoz (futásonként legfeljebb 5 $), ez csak a végső háló.
 * ALVÓ GÉP: a Railway-konténer nem alszik; a Hermes AwakeIdleMeter-e (alvás nem tétlenség) itt nem kell.
 
-KAPCSOLÓ: `CRON_TETLENSEG` (alap KI — a feladat-ügynökök futása élő és kritikus). KI állásban a régi falióra él,
-pontosan mint ma (`idokeret` → a régi érték, `orzo` → semmi).
+KAPCSOLÓ: `CRON_TETLENSEG` (alap BE, a Kommandant, 12-02). `ki` állásban a régi falióra él, pontosan mint korábban
+(`idokeret` → üres, `orzo` → semmi). A kifejezetten megadott időkeret (teszt, `beallit(idokeret_s=…)`) elsőbbséget kap.
 """
 from __future__ import annotations
 
@@ -36,11 +36,12 @@ TETLENSEG_POLL_S = 5.0
 ALAP_LIMIT_S = 600.0
 ALAP_PLAFON_S = 2 * 3600.0
 
-_BE = ("1", "be", "on", "true", "igen", "yes", "el")
+_KI = ("0", "ki", "off", "false", "nem", "no")
 
 
 def aktiv() -> bool:
-    return (os.environ.get("CRON_TETLENSEG") or "").strip().lower() in _BE
+    """Alap BE (a Kommandant, 12-02); `CRON_TETLENSEG=ki` → a régi falióra (10 perc)."""
+    return (os.environ.get("CRON_TETLENSEG") or "").strip().lower() not in _KI
 
 
 def _szam(nev: str, alap: float) -> float:

@@ -22,8 +22,12 @@ HOGYAN
   `plugins.recipes.validate_cron_schedule` ellenőrzi (legsűrűbb 15 perc).
 * A MEZŐ SZÖVEGE a tárolt promptba kerül: a Hermes `prompt_scan` szigorú mintái (prompt-injekció, rejtett unicode)
   előtte kiszűrik.
-* A LÉTREHOZÁS a FELADAT-ÜGYNÖKÖN át (`feladat_ugynok.vegrehajt("indit")`): második ütemező nincs (a Hermes: „there
-  is no second job engine”). Claude-on fut (Sonnet), a saját keretével; kifelé nem lép: a levélből Gmail-TERVEZET,
+* A MEGLÉVŐ ELŐBB (a Kommandant, 12-02: „a daily briefing az alap, ha másik időpontra kérem, ugyanaz megy, csak
+  máskor”): ha a kért tervrajzra meglévő recept vagy feladat-ügynök illik (`illo_meglevo`), az kapja meg az új
+  időpontot (`atutemez` — csak az ütemezés változik), és új nem jön létre. A válasz egy mondat: „A reggeli
+  összefoglaló mostantól hétköznap 7:00-kor megy.”
+* A LÉTREHOZÁS (ha nincs illő) a FELADAT-ÜGYNÖKÖN át (`feladat_ugynok.vegrehajt("indit")`): második ütemező nincs (a
+  Hermes: „there is no second job engine”). Claude-on fut (Sonnet), a saját keretével; kifelé nem lép: a levélből Gmail-TERVEZET,
   a naptárból JAVASLAT lesz (az ügynök eszközkészlete ezt eleve így tudja). A tervrajz kulcsa, a figyelt cím és a
   zóna a `cron_rend.cron_beallitas`-ba kerül.
 * SZÓBELI SZÁNDÉK (`felismer`) — LLM nélkül, a `feldwebel/eszkoz_ut.szandek()` mintájára: ütemezés-kifejezés („minden
@@ -397,34 +401,122 @@ def _ertesites(spec: dict) -> str:
     return "mindig" if spec.get("tervrajz") in MINDIG_SZOL else "ha_van"
 
 
+#: speciális (nem a generikus úton futó) receptek: tartalom szerint soha nem illesztjük rájuk a tervrajzot
+_SPECIALIS_ELOTAG = ("agora_", "delphoi_", "market_pulse_", "nulltarif_", "economic_brief", "market_brief",
+                     "area_briefs", "daily_press_review")
+
+
+def _nevelo(szo: str) -> str:
+    return "Az" if _ekezet_nelkul(szo[:1]) in "aeiou" else "A"
+
+
+def illo_meglevo(kulcs: str, *, get_db: Callable, nev: str = "") -> dict | None:
+    """A kért tervrajzra illő MEGLÉVŐ automatizmus (a Kommandant, 12-02: „a daily briefing az alap, ha másik időpontra
+    kérem, ugyanaz megy, csak máskor”). Sorrend: (1) a tervrajz alap-receptje (`MEGLEVO`, pl. `daily_briefing`);
+    (2) az ebből a tervrajzból született feladat-ügynök (`cron_beallitas.tervrajz`); (3) az azonos nevű ügynök;
+    (4) a tartalmára illő recept vagy ügynök (a tervrajz szándék-mintája a nevén és a leírásán — LLM nélkül; több
+    találatnál az ütemezett, azon belül a legrégebbi). → {tipus: recept|ugynok, recept, id, cim} vagy None."""
+    import feladat_ugynok
+    conn = get_db()
+    try:
+        sorok = conn.execute("SELECT id, name, description, cron_enabled, enabled FROM pyramid_recipes "
+                             "ORDER BY id").fetchall()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("tervrajz: a meglévő automatizmusok nem olvashatók: %s", e)
+        return None
+    finally:
+        conn.close()
+    elo = [r for r in sorok if r["enabled"] in (1, True, "1")]
+
+    def _ki(r) -> dict:
+        ugynok = feladat_ugynok.ugynok_e(r["name"])
+        cim = str(feladat_ugynok._meta(r).get("nev") or r["name"]) if ugynok else \
+            (tervrajz(kulcs).title if tervrajz(kulcs) else r["name"])
+        return {"tipus": "ugynok" if ugynok else "recept", "recept": r["name"], "id": int(r["id"]), "cim": cim,
+                "aktiv": bool(r["cron_enabled"])}
+    for alap in MEGLEVO.get(kulcs, ()):
+        r = next((x for x in elo if x["name"] == alap), None)
+        if r is not None:
+            return _ki(r)
+    try:
+        import cron_rend
+        sajat = {k for k, v in cron_rend.beallitasok(friss=True).items() if v.get("tervrajz") == kulcs}
+    except Exception:  # noqa: BLE001
+        sajat = set()
+    r = next((x for x in elo if x["name"] in sajat), None)
+    if r is not None:
+        return _ki(r)
+    nev = (nev or (tervrajz(kulcs).title if tervrajz(kulcs) else "")).strip().lower()
+    r = next((x for x in elo if feladat_ugynok.ugynok_e(x["name"])
+              and str(feladat_ugynok._meta(x).get("nev") or "").lower() == nev), None)
+    if r is not None:
+        return _ki(r)
+    minta = dict(_TERVRAJZ_MINTA).get(kulcs)
+    if minta is None:
+        return None
+    jeloltek = []
+    for x in elo:
+        if x["name"].startswith(_SPECIALIS_ELOTAG):
+            continue
+        szoveg = str(feladat_ugynok._meta(x).get("nev") or "") if feladat_ugynok.ugynok_e(x["name"]) else \
+            f"{x['name'].replace('_', ' ')} {x['description'] or ''}"
+        if minta.search(_ekezet_nelkul(szoveg)):
+            jeloltek.append(x)
+    if not jeloltek:
+        return None
+    jeloltek.sort(key=lambda x: (not x["cron_enabled"], int(x["id"])))
+    return _ki(jeloltek[0])
+
+
+def atutemez(meglevo: dict, cron: str, *, get_db: Callable, ki: str = "kommandant") -> dict:
+    """A meglévő automatizmus CSAK az időpontját kapja meg („ugyanaz megy, csak máskor”): a recept a közös
+    `plugins.recipes.apply_schedule`-lal (a modell, a kézbesítés, a tartalom marad), az ügynök a `modosit`-tal (csak az
+    ütemezés), és ha állt, újraindul. → {ok, uzenet} vagy {error}."""
+    import feladat_ugynok
+    if meglevo["tipus"] == "recept":
+        from plugins.recipes import apply_schedule
+        conn = get_db()
+        try:
+            out = apply_schedule(conn, meglevo["recept"], cron)
+            if out.get("error"):
+                return {"error": out["error"]}
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        out = feladat_ugynok.vegrehajt("modosit", {"id": meglevo["id"], "utemezes": cron}, get_db=get_db, ki=ki)
+        if not out.get("ok"):
+            return {"error": out.get("error") or "az ügynök ütemezése nem változott"}
+        if not meglevo.get("aktiv"):
+            feladat_ugynok.vegrehajt("ujraindit", {"id": meglevo["id"]}, get_db=get_db, ki=ki)
+    ido = utemezes_szoveg(cron)
+    cim = meglevo["cim"][:1].lower() + meglevo["cim"][1:] if meglevo["tipus"] == "recept" else f"„{meglevo['cim']}”"
+    nevelo = _nevelo(cim.lstrip("„"))
+    return {"ok": True, "muvelet": "atutemez", "recept": meglevo["recept"],
+            "uzenet": f"{nevelo} {cim} mostantól {ido}{'-kor' if ido[-1:].isdigit() else ''} megy."}
+
+
 def letrehoz(kulcs: str, ertekek: dict | None = None, *, get_db: Callable, ki: str = "kommandant",
-             nev: str = "") -> dict:
-    """Tervrajzból ütemezett feladat-ügynök. Ha már van ilyen nevű ügynök, az ütemezését és a feladatát frissíti
-    (nem hoz létre másodikat). → {ok, uzenet, ugynok, recept, spec} vagy {error}. Sosem dob."""
+             nev: str = "", meglevot_atutemez: bool = True) -> dict:
+    """Tervrajzból ütemezett automatizmus. Ha a kért tervrajzra MEGLÉVŐ recept vagy ügynök illik (`illo_meglevo`),
+    az kapja meg az új időpontot, és új nem jön létre (a Kommandant, 12-02); különben új feladat-ügynök indul.
+    → {ok, uzenet, recept, spec, muvelet} vagy {error}. Sosem dob."""
     import feladat_ugynok
     try:
         spec = kitolt(kulcs, ertekek)
     except BlueprintFillError as e:
         return {"error": str(e)}
     nev = (nev or spec["name"]).strip()
+    if meglevot_atutemez:
+        meglevo = illo_meglevo(kulcs, get_db=get_db, nev=nev)
+        if meglevo is not None:
+            out = atutemez(meglevo, spec["schedule"], get_db=get_db, ki=ki)
+            if out.get("ok"):
+                out["spec"] = spec
+            return out
     feladat = _feladat_szoveg(spec)
     args = {"nev": nev, "feladat": feladat, "utemezes": spec["schedule"], "ertesites": _ertesites(spec)}
-    conn = get_db()
-    try:
-        van = feladat_ugynok.keres(conn, nev)
-    finally:
-        conn.close()
-    pontos = [r for r in van if str(feladat_ugynok._meta(r).get("nev") or "").lower() == nev.lower()]
-    if pontos:
-        out = feladat_ugynok.vegrehajt("modosit", {"id": int(pontos[0]["id"]), "feladat": feladat,
-                                                   "utemezes": spec["schedule"], "ertesites": args["ertesites"]},
-                                       get_db=get_db, ki=ki)
-        if out.get("ok") and pontos[0]["cron_enabled"] in (0, False):
-            feladat_ugynok.vegrehajt("ujraindit", {"id": int(pontos[0]["id"])}, get_db=get_db, ki=ki)
-        muvelet = "modosit"
-    else:
-        out = feladat_ugynok.vegrehajt("indit", args, get_db=get_db, ki=ki)
-        muvelet = "indit"
+    out = feladat_ugynok.vegrehajt("indit", args, get_db=get_db, ki=ki)
     if not out.get("ok"):
         return {"error": out.get("error") or "a feladat-ügynök nem jött létre"}
     recept = feladat_ugynok.ELOTAG + feladat_ugynok.slug(nev)
@@ -442,25 +534,9 @@ def letrehoz(kulcs: str, ertekek: dict | None = None, *, get_db: Callable, ki: s
     keret = feladat_ugynok.KERET_FUTAS_ALAP
     szoveg = (f"Beütemeztem: „{nev}” — {utemezes_szoveg(spec['schedule'])}, {hova}"
               + (", csak ha van mit" if args["ertesites"] == "ha_van" else "") + ". "
-              + ("A meglévőt frissítettem. " if muvelet == "modosit" else "")
               + f"Claude-on fut, futásonként legfeljebb {keret:.2f} $. Leállítás: „állítsd le: {nev}”.")
-    meglevo = [m for m in MEGLEVO.get(spec["tervrajz"], ()) if _recept_aktiv(get_db, m)]
-    if meglevo:
-        szoveg += (f" Figyelem: a régi `{meglevo[0]}` recept is fut — ha ez kiváltja, szólj, és leállítom.")
     return {"ok": True, "uzenet": szoveg, "ugynok": out.get("ugynok"), "recept": recept, "spec": spec,
-            "muvelet": muvelet}
-
-
-def _recept_aktiv(get_db: Callable, nev: str) -> bool:
-    try:
-        conn = get_db()
-        try:
-            r = conn.execute("SELECT cron_enabled, enabled FROM pyramid_recipes WHERE name = ?", (nev,)).fetchone()
-        finally:
-            conn.close()
-        return bool(r and r["cron_enabled"] and r["enabled"])
-    except Exception:  # noqa: BLE001
-        return False
+            "muvelet": "indit"}
 
 
 # ══ 4. A SZÓBELI SZÁNDÉK (LLM nélkül) ══════════════════════════════════════════════════════════════════════════

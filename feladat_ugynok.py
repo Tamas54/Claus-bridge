@@ -2108,10 +2108,10 @@ def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return {"indult": False, "hiba": "nincs futó eseményhurok"}
-        import tetlenseg      # 12-02: a tétlenségi őr (CRON_TETLENSEG=be) a falióra helyett; kikapcsolva semmi
+        import tetlenseg      # 12-02: a tétlenségi őr a falióra helyett (CRON_TETLENSEG, alap be); ki: a régi
         task = loop.create_task(futas(rid, trigger=trigger, bemenet=bemenet, lanc=tuple(lanc),
                                       bemenet_vedett=bemenet_vedett, kuldo=kuldo, utasitas=utasitas,
-                                      ujrafuttatas=ujrafuttatas, **{**_DEPS, **tetlenseg.idokeret(IDOKERET_S)}),
+                                      ujrafuttatas=ujrafuttatas, **{**tetlenseg.idokeret(IDOKERET_S), **_DEPS}),
                                 context=contextvars.Context())
         _FUTO[rid] = (loop, task)
         tetlenseg.orzo(rid, task)

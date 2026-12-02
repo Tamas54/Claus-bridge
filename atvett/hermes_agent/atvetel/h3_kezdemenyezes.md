@@ -79,8 +79,13 @@ invariánsaival. Ág: `feat/hermes-h3-kezdemenyezes`. Ukáz: web-Claus #3382 (3.
    modell nélküli figyelőt kap (`kezdemenyezes.uj_levelek`: a capture-daemon legutóbbi levelei), és az ügynök CSAK új
    levélnél indul — a javaslat nettója ezért a mért levélszámmal számol (hetente legfeljebb annyi futás, ahány levél jött).
 3. **FELADATORIENTÁLT:** a Kommandant kimondott ütemezése („minden hétköznap 7-kor futtasd a reggeli összefoglalót és
-   küldd Telegramra”) AZONNAL végrehajtódik (ütemezett feladat-ügynök) — nem javaslat-kártya. Ha már van ilyen nevű, a
-   meglévőt frissíti, nem hoz létre másodikat.
+   küldd Telegramra”) AZONNAL végrehajtódik — nem javaslat-kártya. A Kommandant döntése (12-02): „a daily briefing az
+   alap, ha másik időpontra kérem, ugyanaz megy, csak máskor.” Ezért ha a kért tervrajzra MEGLÉVŐ recept vagy
+   feladat-ügynök illik (`tervrajz.illo_meglevo`: az alap-recept, pl. `daily_briefing`; az ebből a tervrajzból
+   született ügynök; az azonos nevű; a nevére-leírására illő — LLM nélkül), CSAK az időpontja változik
+   (`tervrajz.atutemez`: a recept a `plugins.recipes.apply_schedule`-lal, a modell, a kézbesítés, a tartalom marad),
+   és a válasz egy mondat: „A reggeli összefoglaló mostantól hétköznap 7:00-kor megy.” Új ügynök csak akkor jön létre,
+   ha nincs illő.
 4. **NINCS /PARANCS:** a Hermes `/blueprint`, `/suggestions` parancsa helyett szóban: „#J3 kérem”, „#J3 nem kell”,
    „javaslatok?”, és a tervrajz-szándék.
 5. **KÍNAI MODELLEK: KÜLÖN MEMÓRIA:** a tervrajzból született ügynök Claude-on fut (Sonnet); a láncolt kimenet és az
@@ -103,14 +108,20 @@ invariánsaival. Ág: `feat/hermes-h3-kezdemenyezes`. Ukáz: web-Claus #3382 (3.
 
 | Kapcsoló | Alap | Mit tesz |
 |---|---|---|
-| `CRON_REND` | KI | `be`: léptetés indítás előtt + függő slot, pótlási ablak, kimaradt ×N, feladatonkénti időzóna a régi percre-illesztés helyett |
-| `CRON_POTLAS` | be | (csak `CRON_REND=be` mellett) az ablakon túli késés egy pótló futás; `ki`: kihagyás |
-| `CRON_TETLENSEG` | KI | `be`: a feladat-ügynök futását a tétlenség állítja meg (`CRON_TETLENSEG_S`, 600 mp), a falióra plafon `CRON_PLAFON_S` (2 óra) |
+| `CRON_REND` | BE (a Kommandant, 12-02) | léptetés indítás előtt + függő slot, pótlási ablak, kimaradt ×N, feladatonkénti időzóna a régi percre-illesztés helyett; `ki` = a régi út |
+| `CRON_POTLAS` | KI | az ablakon TÚLI késés kihagyás („kimaradt ×N”) — egy hosszabb leállás után az élesítés pillanatában nem indul minden egyszerre; az ablakon belüli (egy szokásos újraindulás) lefut. `be`: egy pótló futás. Az `agora_*` ablaka 6 óra (a régi pótlásuk). |
+| `CRON_TETLENSEG` | BE (a Kommandant, 12-02) | a feladat-ügynök futását a tétlenség állítja meg (`CRON_TETLENSEG_S`, 600 mp), a falióra plafon `CRON_PLAFON_S` (2 óra); `ki` = a régi 10 perces falióra |
 | `INCIDENS` | be | a hibák incidensbe; a nyugtázott nem csörög; `ki` = pontosan a régi viselkedés |
 | `INCIDENS_ISMETLES_ORA` | 0 | a már riasztott incidens ennyi óra után szól újra (0 = minden alkalommal, mint ma) |
 | `KEZDEMENYEZES` | be | a napi javaslat-magvetés és a szóbeli felismerés; `ki` = egyik sem |
 | `KEZDEMENYEZES_ORA` | 10 | a napi magvetés órája (Budapest) |
-| `JAVASLAT_TELEGRAM` | KI | az új javaslat Telegram-kártyája gombokkal; KI állásban csak a kabinban |
+| `JAVASLAT_TELEGRAM` | BE (a Kommandant, 12-02: „Javaslat jöhet.”) | az új javaslat Telegram-kártyája gombokkal; `ki`: csak a kabinban |
+
+**Első indulás (`CRON_REND` alapból be):** üres `cron_utem` mellett minden recept következő slotja a MOSTANI perctől
+számít — a múlt nem pótlódik, a deploy pillanatában nem fut le minden egyszerre; a mostani perc slotja lefut, mint a régi
+úton. Nyári időszámításkor a nem létező időpont (02:30) egyszer fut 03:30-kor; télen a kétszer előforduló időpont egyszer
+fut (a régi percre-illesztés kétszer futtatta); óránkénti feladatnál a visszaállított óra egyszer. Tesztek:
+`TestElsoIndulas` (`tests/test_h3_cron_rend.py`).
 
 Új Postgres-táblák (mind `CREATE TABLE IF NOT EXISTS`, a `pgtar.sema` az első használatkor létrehozza; DSN: a meglévő
 `BRIDGE_PG_DSN` / tartalékai): `javaslat`, `cron_incidens`, `cron_futas`, `cron_jegyzettomb`, `cron_figyelo`,

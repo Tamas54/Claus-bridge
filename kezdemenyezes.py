@@ -11,7 +11,7 @@ MIT AD
 * `beallit(...)` — a server.py egyszer hívja (get_db, bot_token, chat_id, telegram).
 * `cron_lepes(most_helyi)` — a cron-szál percenként; naponta egyszer (`KEZDEMENYEZES_ORA`, alap 10, Budapest) a
   kezdeményezés: a katalógus, a bekötött fiókok és a skill-tervrajzok javaslatai (`javaslat.kezdemenyez`). Az új
-  javaslat a kabinba kerül; Telegram-kártya gombokkal csak `JAVASLAT_TELEGRAM=be` mellett (alap KI — DÖNTÉS KELL).
+  javaslat a kabinba kerül, és Telegram-kártyaként gombokkal is kimegy (`JAVASLAT_TELEGRAM`, alap BE).
 * `szobeli_kezel(ctx, szoveg, chat_id)` — a Feldwebel elején, LLM nélkül: „#J3 kérem / nem kell”, „javaslatok?”, és
   a tervrajz-szándék („minden hétköznap 7-kor futtasd a reggeli összefoglalót és küldd Telegramra”) → ütemezett
   feladat-ügynök. Ami nem ilyen: None (a rendes kör).
@@ -22,7 +22,8 @@ KAPCSOLÓK
 ---------
   KEZDEMENYEZES        alap be. `ki`: se napi kezdeményezés, se szóbeli felismerés (a javaslat-tár és a kabin él).
   KEZDEMENYEZES_ORA    a napi kezdeményezés órája (alap 10, Budapest; a csendes órákon kívül).
-  JAVASLAT_TELEGRAM    alap KI: az új javaslat Telegram-kártyája (gombokkal). KI állásban csak a kabinban jelenik meg.
+  JAVASLAT_TELEGRAM    alap BE (a Kommandant, 12-02: „Javaslat jöhet.”): az új javaslat Telegram-kártyája gombokkal;
+                       `ki`: csak a kabinban jelenik meg.
 """
 from __future__ import annotations
 
@@ -47,7 +48,8 @@ def bekapcsolva() -> bool:
 
 
 def telegram_kartya() -> bool:
-    return (os.environ.get("JAVASLAT_TELEGRAM") or "").strip().lower() in _BE
+    """Az új javaslat Telegram-kártyája (gombokkal). Alap: BE (a Kommandant, 12-02: „Javaslat jöhet.”)."""
+    return (os.environ.get("JAVASLAT_TELEGRAM") or "").strip().lower() not in _KI
 
 
 def ora() -> int:

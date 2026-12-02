@@ -35,9 +35,21 @@ AZ INVARIÁNSOK (a Hermes szerint; mind tesztelve)
 
 KAPCSOLÓK (Railway-változók)
 ---------------------------
-  CRON_REND    alap KI. `be`: az 1–3. pont (léptetés, függő slot, pótlási ablak, kimaradt ×N, időzóna) dönt a régi
-               percre-illesztés helyett. KI állásban a régi út fut, PONTOSAN mint ma (`dontes` → None).
-  CRON_POTLAS  alap be (csak `CRON_REND=be` mellett számít): az ablakon túli késés egy pótló futás; `ki`: kihagyás.
+  CRON_REND    alap BE (a Kommandant, 12-02). Az 1–3. pont (léptetés, függő slot, pótlási ablak, kimaradt ×N, időzóna)
+               dönt a régi percre-illesztés helyett. `ki`: a régi út fut, PONTOSAN mint korábban (`dontes` → None).
+  CRON_POTLAS  alap KI: az ablakon TÚLI késés kihagyás („kimaradt ×N”), az ablakon belüli fut; `be`: egy pótló futás.
+               Az `agora_*` receptek ablaka 6 óra (a régi pótlásuk).
+
+ELSŐ INDULÁS ÉS IDŐSZÁMÍTÁS
+--------------------------
+  * Az első induláskor (üres `cron_utem`) minden recept következő slotja a MOSTANI perctől számít: a múlt nem pótlódik,
+    a deploy pillanatában nem fut le minden egyszerre; a mostani perc slotja lefut (mint a régi úton), a régi
+    `cron_last_run` szerint ebben a percben már futott recept nem fut újra.
+  * Egy szokásos újraindulás (1–3 perc) alatti slot az ablakon belül van (a periódus fele, legalább 2 perc): lefut
+    egyszer — a régi úton ez elveszett. Hosszabb leállás után az ablakon túli slot „kimaradt ×N” sor, nem futás.
+  * Nyári időszámítás (márc. utolsó vasárnapja, 02:00 → 03:00): a nem létező falióra-időpont (pl. 02:30) egyszer fut,
+    a 03:30-as falióra-percben; téli (okt. utolsó vasárnapja, 03:00 → 02:00): a kétszer előforduló időpont EGYSZER fut
+    (a régi percre-illesztés kétszer futtatta).
   A 4–6. pont a feladat saját beállításán (`cron_beallitas`) múlik: beállítás nélkül semmi nem változik.
 
 TÁR: Postgres — `cron_beallitas` (a feladat beállításai) és `cron_utem` (a következő slot, a függő slot); a
@@ -67,6 +79,9 @@ MAX_TURELMI_S = 7200
 MIN_POT_PERC, MAX_POT_PERC = 0, 24 * 60
 MAX_SZAMOLT_SLOT = 1000            # a kimaradtak számolása itt megáll (a szám ilyenkor alsó becslés)
 KONTEXTUS_MAX = 8000               # a láncolt kimenet (a Hermes context_from csonkolása)
+#: az `agora_*` receptek régi, 6 órás pótlása (2026-07-08: egy heti esszé maradt ki egy élesítés miatt) — a rend
+#: ugyanezt adja: 6 órán belül egy pótló futás, azon túl kihagyás („kimaradt ×N”)
+AGORA_POT_PERC = 360
 BEALLITAS_GYORSTAR_S = 60.0
 #: Ez a folyamat. A függő slot bélyege ezt hordozza: más folyamat bélyege = az a folyamat meghalt a kiadás előtt.
 BOOT_ID = uuid.uuid4().hex[:12]
@@ -76,11 +91,15 @@ _BE = ("1", "be", "on", "true", "igen", "yes", "el")
 
 
 def aktiv() -> bool:
-    return (os.environ.get("CRON_REND") or "").strip().lower() in _BE
+    """A cron-rend dönt (alap BE, a Kommandant, 12-02); `CRON_REND=ki` → a régi percre-illesztés, pontosan mint
+    korábban."""
+    return (os.environ.get("CRON_REND") or "").strip().lower() not in _KI
 
 
 def potlas_alap() -> bool:
-    return (os.environ.get("CRON_POTLAS") or "").strip().lower() not in _KI
+    """Az ablakon TÚLI késés pótlása (alap KI): egy hosszabb leállás után az élesítés pillanatában ne induljon minden
+    egyszerre — az ablakon belüli késés (egy szokásos újraindulás percei) úgyis lefut. `CRON_POTLAS=be`: pótol."""
+    return (os.environ.get("CRON_POTLAS") or "").strip().lower() in _BE
 
 
 def _most() -> datetime:
@@ -517,8 +536,9 @@ def _dontes(r, most: datetime) -> Dontes:
             u["fuggo"] = None          # a saját folyamat bélyege: a slotot ez a folyamat már elintézte
             _utem_ir(nev, {**u, "cron": cron})
     if u.get("cron") != cron or u.get("kovetkezo") is None:
-        # új feladat vagy átírt ütemezés: horgony a régi `cron_last_run` (ha ebben a percben futott, a következő slot) —
-        # különben a mostani perc eleje (ha a mostani perc slot, most fut, mint a régi úton)
+        # ELSŐ INDULÁS (nincs ütem a tárban), új feladat vagy átírt ütemezés: a horgony a MOSTANI PERC eleje — a múltbeli
+        # slotok nem pótlódnak (az élesítés pillanatában nem indul minden egyszerre), a mostani perc slotja fut, mint a
+        # régi úton; ha a régi `cron_last_run` ebben a percben már futtatta, a következő slot jön
         regi = _iso_dt(r["cron_last_run"]) if "cron_last_run" in r.keys() else None
         horgony = most.replace(second=0, microsecond=0) - timedelta(seconds=1)
         if regi is not None and regi > horgony:
@@ -532,7 +552,10 @@ def _dontes(r, most: datetime) -> Dontes:
     if most < kov:
         return Dontes(False, kovetkezo=kov, jegyzet=jegyzet)
     keses = (most - kov).total_seconds()
-    ablak = turelmi_s(cron, kov, z, b.get("pot_perc"))
+    pot = b.get("pot_perc")
+    if pot is None and nev.startswith("agora_"):
+        pot = AGORA_POT_PERC
+    ablak = turelmi_s(cron, kov, z, pot)
     uj_kov = kovetkezo_slot(cron, most, z)
     darab = kimaradt_szam(cron, kov, most, z)
     plafon = darab >= MAX_SZAMOLT_SLOT

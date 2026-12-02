@@ -237,12 +237,58 @@ class TestSzobeli:
         assert [(x["name"], x["cron_schedule"], x["cron_enabled"]) for x in r] == \
             [("ugynok_reggeli_osszefoglalo", "0 7 * * 1-5", 1)]
         assert F._FUTO == {}                         # ütemezett: most nem indult el
-        # ugyanez még egyszer: a meglévőt frissíti, nem hoz létre másodikat
-        assert "frissítettem" in K.szobeli("minden nap 6:30-kor küldd a reggeli összefoglalót a kabinba")
+        # ugyanez még egyszer: a meglévő kapja az új időpontot, új nem jön létre — egy mondat a válasz
+        v = K.szobeli("minden nap 6:30-kor küldd a reggeli összefoglalót a kabinba")
+        assert v == "A „Reggeli összefoglaló” mostantól minden nap 6:30-kor megy."
         c = get_db()
         r = c.execute("SELECT cron_schedule FROM pyramid_recipes").fetchall()
         c.close()
         assert [x["cron_schedule"] for x in r] == ["30 6 * * *"]
+
+    def test_daily_briefing_az_alap_csak_az_idopont_valtozik(self, get_db):
+        c = get_db()
+        c.execute("INSERT INTO pyramid_recipes (name, description, prompt_template, cron_schedule, cron_model, "
+                  "cron_enabled, cron_delivery) VALUES ('daily_briefing', 'Napi reggeli brief: email + naptar', "
+                  "'Keszits tomor napi briefet', '15 7 * * *', 'opus', 1, 'both')")
+        c.commit()
+        c.close()
+        K.beallit(get_db=get_db, bot_token=lambda: "tok", chat_id=lambda: "1")
+        v = K.szobeli("Minden hétköznap 7-kor futtasd a reggeli összefoglalót és küldd Telegramra")
+        assert v == "A reggeli összefoglaló mostantól hétköznap 7:00-kor megy."
+        c = get_db()
+        r = c.execute("SELECT name, cron_schedule, cron_enabled, cron_model, cron_delivery, prompt_template "
+                      "FROM pyramid_recipes").fetchall()
+        c.close()
+        assert [tuple(x) for x in r] == [("daily_briefing", "0 7 * * 1-5", 1, "opus", "both",
+                                          "Keszits tomor napi briefet")]       # új ügynök nincs, csak az idő változott
+
+    def test_a_tartalmara_illo_meglevo_kapja_az_idot(self, get_db):
+        c = get_db()
+        c.execute("INSERT INTO pyramid_recipes (name, description, prompt_template, cron_schedule, cron_enabled) "
+                  "VALUES ('heti_mérleg', 'Heti áttekintés a Kommandantnak: kész, nyitott, jövő hét', 'x', NULL, 0)")
+        c.commit()
+        c.close()
+        K.beallit(get_db=get_db, bot_token=lambda: "tok", chat_id=lambda: "1")
+        v = K.szobeli("Minden vasárnap este 6-kor csinálj heti áttekintést")
+        assert v == "A heti áttekintés mostantól minden vasárnap 18:00-kor megy."
+        c = get_db()
+        r = c.execute("SELECT name, cron_schedule, cron_enabled FROM pyramid_recipes").fetchall()
+        c.close()
+        assert [tuple(x) for x in r] == [("heti_mérleg", "0 18 * * 0", 1)]
+
+    def test_specialis_receptre_nem_illeszt(self, get_db):
+        c = get_db()
+        c.execute("INSERT INTO pyramid_recipes (name, description, prompt_template, cron_schedule, cron_enabled) "
+                  "VALUES ('economic_brief_morning', 'Reggeli összefoglaló a piacról', 'x', '30 8 * * 1-5', 1)")
+        c.commit()
+        c.close()
+        K.beallit(get_db=get_db, bot_token=lambda: "tok", chat_id=lambda: "1")
+        assert "Beütemeztem" in K.szobeli("Minden hétköznap 7-kor futtasd a reggeli összefoglalót")
+        c = get_db()
+        r = c.execute("SELECT name, cron_schedule FROM pyramid_recipes ORDER BY id").fetchall()
+        c.close()
+        assert [tuple(x) for x in r] == [("economic_brief_morning", "30 8 * * 1-5"),
+                                         ("ugynok_reggeli_osszefoglalo", "0 7 * * 1-5")]
 
     @pytest.mark.parametrize("mondat", [
         "Mi volt a reggeli összefoglalóban?",
@@ -433,3 +479,26 @@ def test_fontos_level_figyelovel_es_merve(get_db):
         assert e1.valtozott and not e2.valtozott and e3.valtozott and "levél 0" in e3.blokk
     finally:
         figyelo._alaphelyzet()
+
+
+def test_uj_javaslat_telegram_kartyaja_alapbol_kimegy(get_db, monkeypatch):
+    import asyncio
+    monkeypatch.delenv("JAVASLAT_TELEGRAM", raising=False)
+    c = get_db()
+    ido = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()      # a kezdeményezés a valódi órát nézi
+    for i in range(4):
+        c.execute("INSERT INTO messages (timestamp, sender, recipient, subject, message) VALUES (?, 'capture-daemon', "
+                  "'kommandant', ?, 'x')", (ido, f"📧 Gmail: levél {i}"))
+    c.commit()
+    c.close()
+    kuldott = []
+
+    async def gombos(szoveg, gombok):
+        kuldott.append((szoveg, gombok))
+    K.beallit(get_db=get_db, bot_token=lambda: "tok", chat_id=lambda: "1", telegram_gombos=gombos,
+              fiokok=lambda: {"gmail", "naptar"})
+    ujak = asyncio.run(K.kezdemenyez())
+    assert ujak and len(kuldott) == len(ujak)
+    assert all("Cél:" in sz and [g["text"] for g in gb] == ["✅ Kérem", "✖ Nem kell"] for sz, gb in kuldott)
+    monkeypatch.setenv("JAVASLAT_TELEGRAM", "ki")
+    assert not K.telegram_kartya()

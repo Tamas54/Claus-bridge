@@ -57,8 +57,12 @@ def _run(c):
 
 class TestLeptetes:
     def test_kikapcsolva_a_regi_ut(self, monkeypatch):
-        monkeypatch.delenv("CRON_REND")
+        monkeypatch.setenv("CRON_REND", "ki")
         assert CR.dontes(_sor(), T0) is None
+
+    def test_alapbol_bekapcsolva(self, monkeypatch):
+        monkeypatch.delenv("CRON_REND")
+        assert CR.aktiv() and CR.dontes(_sor(), T0)
 
     def test_pontos_perc_fut_egyszer(self):
         d = CR.dontes(_sor(), T0)
@@ -99,7 +103,8 @@ class TestLeptetes:
 # ══ 2. KIMARADT ×N ═════════════════════════════════════════════════════════════════════════════════════════════
 
 class TestKimaradt:
-    def test_potlas_egy_futas_es_kimaradt_n_minusz_1(self):
+    def test_potlas_egy_futas_es_kimaradt_n_minusz_1(self, monkeypatch):
+        monkeypatch.setenv("CRON_POTLAS", "be")
         assert CR.dontes(_sor(), T0)
         _run(CR.elotte(_sor(), most=T0))
         d = CR.dontes(_sor(), T0 + timedelta(hours=4, minutes=1))   # 4 óra állás: slotok +1h..+4h
@@ -351,11 +356,91 @@ def test_tetlensegi_or_a_dolgozot_nem_a_megakadtat_igen(monkeypatch):
     assert orzo and "tétlenségi őr" in ok[0]
 
 
-def test_tetlenseg_kikapcsolva_a_regi_falora(monkeypatch):
+def test_tetlenseg_alapbol_be_kikapcsolva_a_regi_falora(monkeypatch):
     monkeypatch.delenv("CRON_TETLENSEG", raising=False)
+    assert TE.aktiv() and TE.idokeret(600) == {"idokeret_s": 7200.0}
+    monkeypatch.setenv("CRON_TETLENSEG", "ki")
     assert TE.idokeret(600) == {}
-    monkeypatch.setenv("CRON_TETLENSEG", "be")
-    assert TE.idokeret(600) == {"idokeret_s": 7200.0}
+    TE.orzo(1, None)                                     # kikapcsolva semmit nem indít (és nem dob)
+
+
+def test_tetlenseg_a_megadott_idokeret_elsobbsege(monkeypatch):
+    import inspect
+    import feladat_ugynok as F
+    assert "**{**tetlenseg.idokeret(IDOKERET_S), **_DEPS}" in inspect.getsource(F.hatterben)
+
+
+# ══ 7. ELSŐ INDULÁS, ÚJRAINDULÁS, IDŐSZÁMÍTÁS (a Kommandant, 12-02: alapból be — „ne fusson le minden egyszerre”) ══
+
+class TestElsoIndulas:
+    def test_elso_induláskor_nem_potol_csak_a_mostani_perc_fut(self, monkeypatch):
+        monkeypatch.delenv("CRON_POTLAS", raising=False)
+        regen = (T0 - timedelta(days=3)).isoformat()
+        receptek = [_sor(nev="daily_briefing", cron="0 7 * * *", utolso=regen),          # most 07:00 Bp: esedékes
+                    _sor(nev="hetfoi", cron="0 6 * * 1", utolso=regen),                  # hétfőn volt: múlt
+                    _sor(nev="oranként", cron="0 * * * *", utolso=regen),               # most 07:00: esedékes
+                    _sor(nev="reggel_5", cron="0 5 * * *", utolso=regen),               # ma 05:00 volt: múlt
+                    _sor(nev="negyedoras", cron="10,25,40,55 * * * *", utolso=regen)]   # most nem
+        most = T0 + timedelta(seconds=20)
+        indul = {r["name"] for r in receptek if CR.dontes(r, most)}
+        assert indul == {"daily_briefing", "oranként"}
+        assert [r for r in I.futasok(limit=100) if r["allapot"] == "kimaradt"] == []     # nincs pótlás, nincs vihar
+        for r in receptek:
+            _run(CR.elotte(r, most=most))
+        assert not any(CR.dontes(r, most + timedelta(seconds=30)) for r in receptek)    # ugyanabban a percben semmi
+
+    def test_rovid_ujrainditas_alatti_slot_lefut_egyszer(self, monkeypatch):
+        monkeypatch.delenv("CRON_POTLAS", raising=False)
+        sor = _sor(nev="daily_briefing", cron="0 7 * * *")
+        assert CR.dontes(sor, T0 - timedelta(minutes=10)) is not None      # az ütem a 07:00-s slotot várja
+        CR._ujraindulas()                                                   # élesítés 06:59:30-kor, 3 perc állás
+        d = CR.dontes(sor, T0 + timedelta(minutes=3))
+        assert d and d.slot == T0 and d.kimaradt == 0
+        _run(CR.elotte(sor, most=T0 + timedelta(minutes=3)))
+        assert not CR.dontes(sor, T0 + timedelta(minutes=4))
+
+    def test_hosszu_leallas_utan_kihagy_es_kimondja(self, monkeypatch):
+        monkeypatch.delenv("CRON_POTLAS", raising=False)
+        sor = _sor(nev="daily_briefing", cron="0 7 * * *")
+        CR.dontes(sor, T0 - timedelta(minutes=10))
+        CR._ujraindulas()
+        d = CR.dontes(sor, T0 + timedelta(hours=5))                         # 5 óra állás: az ablak 2 óra
+        assert not d and d.kimaradt == 1
+        assert I.futas_szoveg(I.futasok("daily_briefing")[0]).startswith("kimaradt ×1")
+        assert CR.dontes(sor, T0 + timedelta(days=1))                       # holnap rendben
+
+    def test_agora_regi_hat_oras_potlasa(self, monkeypatch):
+        monkeypatch.delenv("CRON_POTLAS", raising=False)
+        sor = _sor(nev="agora_essay_weekly", cron="0 7 * * 3")              # szerdánként 07:00 (T0 szerda)
+        CR.dontes(sor, T0 - timedelta(minutes=10))
+        CR._ujraindulas()
+        assert CR.dontes(sor, T0 + timedelta(hours=5))                      # 6 órán belül: egy pótló futás
+        sor2 = _sor(nev="agora_duty_x", cron="0 7 * * 3")
+        CR.dontes(sor2, T0 - timedelta(minutes=10))
+        CR._ujraindulas()
+        assert not CR.dontes(sor2, T0 + timedelta(hours=7))                 # 6 órán túl: kihagyás
+
+    def test_tavaszi_oraallitas_nem_letezo_ido_egyszer_fut(self):
+        z = CR.zona(None)
+        elotte = datetime(2026, 3, 28, 23, 0, tzinfo=timezone.utc)
+        s1 = CR.kovetkezo_slot("30 2 * * *", elotte, z)
+        assert s1 == datetime(2026, 3, 29, 1, 30, tzinfo=timezone.utc)      # 03:30 CEST — nem vész el
+        assert CR.kovetkezo_slot("30 2 * * *", s1, z) == datetime(2026, 3, 30, 0, 30, tzinfo=timezone.utc)
+
+    def test_oszi_oraallitas_ketszeres_ido_egyszer_fut(self):
+        z = CR.zona(None)
+        elotte = datetime(2026, 10, 24, 22, 0, tzinfo=timezone.utc)
+        s1 = CR.kovetkezo_slot("30 2 * * *", elotte, z)
+        assert s1 == datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)     # az első 02:30 (CEST)
+        assert CR.kovetkezo_slot("30 2 * * *", s1, z) == datetime(2026, 10, 26, 1, 30, tzinfo=timezone.utc)
+        # a 07:00-s slot télen 06:00 UTC: az óraátállítás napján sem csúszik
+        assert CR.kovetkezo_slot("0 7 * * *", elotte, z) == datetime(2026, 10, 25, 6, 0, tzinfo=timezone.utc)
+
+    def test_elso_indulas_dst_napjan_sem_potol(self, monkeypatch):
+        monkeypatch.delenv("CRON_POTLAS", raising=False)
+        most = datetime(2026, 3, 29, 1, 31, tzinfo=timezone.utc)            # 03:31 CEST, az átállás után
+        assert not CR.dontes(_sor(nev="ejjeli", cron="30 2 * * *"), most)    # első indulás: a mai slot elmúlt
+        assert CR.kovetkezo("ejjeli") == datetime(2026, 3, 30, 0, 30, tzinfo=timezone.utc)
 
 
 def test_cron_indit_a_figyelo_valtozasat_atadja(get_db, monkeypatch):

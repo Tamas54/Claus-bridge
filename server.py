@@ -14924,8 +14924,8 @@ async def _cron_loop():
             conn.close()
 
             for r in recipes:
-                # CRON-REND (2026-12-02, cron_rend.py; CRON_REND=be): léptetés indítás előtt, pótlási ablak, kimaradt ×N,
-                # feladatonkénti időzóna. Kikapcsolva (alap) None: a régi percre-illesztés dönt, pontosan mint eddig.
+                # CRON-REND (2026-12-02, cron_rend.py; alap be): léptetés indítás előtt, pótlási ablak, kimaradt ×N,
+                # feladatonkénti időzóna. CRON_REND=ki → None: a régi percre-illesztés dönt, pontosan mint eddig.
                 _cr = cron_rend.dontes(r, now_dt)
                 if _cr is not None:
                     if not _cr:
