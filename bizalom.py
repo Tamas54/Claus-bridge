@@ -346,6 +346,11 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     # 12-02 (Hermes h1, memoria_mag.py): a tartós memória a Bridge SAJÁT feljegyzése (a kabin Memória lapján a Kommandant
     # elé kerül, ő szerkeszti, nullázza), kifelé nem hat → tervezet; a `view` olvas
     "memory": lambda a: "olvas" if str(a.get("action") or "") == "view" and not a.get("operations") else "tervezet",
+    # 12-02 (egyesítés; Hermes 2. hullám): a munkasor kifelé nem hat (a munkás eszközei a feladat-ügynök engedélylistáján
+    # vannak): mutat/lista olvas, a többi belső munka → tervezet (munkasor_bekotes.bizalom_osztaly; késleltetett import)
+    "munkasor": lambda a: __import__("munkasor_bekotes").bizalom_osztaly(a),
+    # a teendőlista a kör saját munkajegyzete (ügy / beszélgetés állapotában, tábla sincs) → tervezet
+    "teendo": lambda a: "tervezet",
 }
 
 

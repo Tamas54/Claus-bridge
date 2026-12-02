@@ -158,6 +158,9 @@ def _regisztralt_eszkozok() -> set[str]:
     nevek |= set(elokeszites.ESZKOZOK)
     import kassza_bekotes   # 11-30 (10): a Kassza eszközei
     nevek |= set(kassza_bekotes.ESZKOZOK)
+    import munkasor_bekotes  # 12-02 (egyesítés): a Hermes-csomagok modulból jövő Feldwebel-eszközei
+    import teendolista
+    nevek |= {munkasor_bekotes.ESZKOZ, teendolista.ESZKOZ}
     return nevek
 
 
@@ -171,6 +174,13 @@ def test_a_bridge_mcp_eszkozei_is_szerepelnek():
     nevek = {t.name for t in _run(server.mcp.list_tools())}
     assert len(nevek) > 60
     assert sorted(n for n in nevek if not B.ismert(n)) == []
+
+
+def test_a_munkasor_es_a_teendo_osztalya():
+    """Egyesítés (12-02): a munkasor mutat/lista olvas, a többi belső munka; a teendőlista belső munkajegyzet."""
+    assert B.osztaly("munkasor", {"muvelet": "lista"}) == "olvas"
+    assert B.osztaly("munkasor", {"muvelet": "bont"}) == "tervezet"
+    assert B.osztaly("teendo", {"todos": []}) == "tervezet"
 
 
 def test_besorolas_nelkuli_eszkoz_ir_es_az_argumentum_szerinti_osztaly():

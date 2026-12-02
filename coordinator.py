@@ -100,7 +100,22 @@ FAJTA_NEV = {"faber": "Faber", "ai_task": "AI-ügynökök (ai_task)", "ugynok": 
              "coordinator": "a Coordinator saját köre"}
 #: a Faber-kérelem állapota (a Faber `allit()`-ja, `faber:esemeny`) → a résztvevőé (a `server.FABER_TETEL_ALLAPOT`-tal egyezik)
 FABER_ALLAPOT = {"uj": FUT, "dolgozik": FUT, "cli_clausnak": FUT, "jovahagyasra_var": DONTES, "elesitve": KESZ,
-                 "nincs_valtozas": KESZ, "elvetve": ELVETVE, "bukott": HIBA, "nem_tudta": HIBA, "visszaallitva": HIBA}
+                 "nincs_valtozas": KESZ, "elvetve": ELVETVE, "bukott": HIBA, "nem_tudta": HIBA, "visszaallitva": HIBA,
+                 # 12-02 (egyesítés, az önfejlesztő Faber új állapotai): az első kapu döntésre vár; az elfogyott keret
+                 # megállás, nem hiba (a következő éjszaka folytatja); az alkotmány tiltása végleges „nem sikerült”
+                 "inditasra_var": DONTES, "keret_elfogyott": FUT, "alkotmany_tiltva": HIBA}
+#: a Faber-állapotok, amelyeknél a közös név („dolgozik”, „nem sikerült”) félrevezetne — a Kommandant ezt látja helyette
+FABER_ALLAPOT_NEV = {
+    "inditasra_var": "az első kapunál vár: indulás előtt a döntésedre (Kezdd el / Nem kell)",
+    "keret_elfogyott": "megállt: elfogyott az éjszakai keret; a következő éjszaka keretéből folytatja",
+    "alkotmany_tiltva": "nem indult: az alkotmány tiltja (a Faber saját kapujához gépi kérelem nem nyúlhat)",
+}
+
+
+def allapot_nev(p: dict) -> str:
+    """Egy résztvevő állapota a Kommandant nyelvén: a Faber beszédes állapota, ha van, különben a közös név."""
+    return FABER_ALLAPOT_NEV.get(str(p.get("faber_allapot") or "")) or ALLAPOT_NEV.get(p.get("allapot"),
+                                                                                       p.get("allapot"))
 
 UGY_NYUGTA = ("Ügy nyílt: {jel}. A Coordinator viszi végig, és ha kész, egy üzenetben jelenti itt. Közben nem kell "
               "semmit tenned.")
@@ -788,7 +803,7 @@ def _frissit(f) -> tuple[list, list[str]]:
     for p in r:
         if p.get("allapot") in VEGALLAPOT or p.get("fajta") == "coordinator":
             continue
-        regi = (p.get("allapot"), (p.get("ref") or {}).get("kerelem"))
+        regi = (p.get("allapot"), (p.get("ref") or {}).get("kerelem"), p.get("faber_allapot"))
         try:
             if p["fajta"] == "faber" and get_db:
                 if foglalt is None:
@@ -803,12 +818,12 @@ def _frissit(f) -> tuple[list, list[str]]:
         except Exception as e:  # noqa: BLE001 — egy forrás hibája nem viheti el a többit
             logger.warning("coordinator: a(z) %s résztvevő nem frissíthető: %s", p.get("fajta"), e)
             continue
-        p["allapot_nev"] = ALLAPOT_NEV.get(p.get("allapot"), p.get("allapot"))
+        p["allapot_nev"] = allapot_nev(p)
         p["eredmeny_rovid"] = _rovid(p.get("eredmeny"), 200)
-        if (p.get("allapot"), (p.get("ref") or {}).get("kerelem")) != regi:
+        if (p.get("allapot"), (p.get("ref") or {}).get("kerelem"), p.get("faber_allapot")) != regi:
             kid = (p.get("ref") or {}).get("kerelem")
             valt.append(f"{p.get('nev')}{f' #{kid}' if kid and p['fajta'] == 'faber' else ''}: "
-                        f"{p.get('faber_allapot') or p['allapot_nev']}")
+                        f"{FABER_ALLAPOT_NEV.get(str(p.get('faber_allapot') or '')) or p.get('faber_allapot') or p['allapot_nev']}")
     return r, valt
 
 

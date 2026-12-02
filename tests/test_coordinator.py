@@ -704,3 +704,15 @@ def test_hatterkor_faber_kivansaga_nem_a_kommandante():
     from feldwebel import responder
     assert responder._faber_forras({"hatter": True, "szerep": "feldwebel", "text": "recept"}) == ("", "hatter")
     assert responder._faber_forras(None) == ("", "hatter")
+
+
+def test_a_faber_uj_allapotai_beszedesek():
+    """Egyesítés (12-02): az önfejlesztő Faber új állapotai nem „dolgozik”-ként látszanak."""
+    import coordinator as C
+    assert C.FABER_ALLAPOT["inditasra_var"] == C.DONTES
+    assert C.FABER_ALLAPOT["alkotmany_tiltva"] == C.HIBA
+    assert C.FABER_ALLAPOT["keret_elfogyott"] == C.FUT
+    for allapot, szo in (("inditasra_var", "első kapu"), ("keret_elfogyott", "keret"), ("alkotmany_tiltva", "alkotmány")):
+        nev = C.allapot_nev({"allapot": C.FABER_ALLAPOT[allapot], "faber_allapot": allapot})
+        assert szo in nev and nev != C.ALLAPOT_NEV[C.FUT]
+    assert C.allapot_nev({"allapot": C.FUT, "faber_allapot": "dolgozik"}) == "dolgozik"
