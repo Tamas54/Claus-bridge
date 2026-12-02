@@ -454,6 +454,15 @@ def register_tools(app, deps):
                     {"error": "A bizalmi kapu javaslatát ez az eszköz nem hagyja jóvá: a Kommandant a kabin munkapadján "
                               "(Jóváhagyom) vagy egy szóval („igen”) dönt róla.",
                      "draft_id": draft_id, "status": row["status"]}, ensure_ascii=False)
+        # --- SIGNAL MÁSNAK (2026-12-02, signal_kuld.py): a Kommandant saját Signaljáról megy ki — csak ő hagyhatja jóvá
+        # (egy szava, a Telegram-gomb vagy a kabin); egy MCP-kliens nem. Elvetni lehet.
+        if row["kind"] == "signal":
+            if dec == "approve" or row["status"] != "pending":
+                conn.close()
+                return json.dumps(
+                    {"error": "Signal-tervezetet ez az eszköz nem hagy jóvá: a Kommandant egy szóval („mehet”), a "
+                              "Telegram-gombbal vagy a kabin munkapadján dönt róla.",
+                     "draft_id": draft_id, "status": row["status"]}, ensure_ascii=False)
         if row["kind"] in ("tweet", "hog"):
             if dec == "approve" or row["status"] != "pending":
                 conn.close()

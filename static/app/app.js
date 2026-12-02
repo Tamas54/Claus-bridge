@@ -2035,6 +2035,7 @@ function kozlesSor(k) {
 }
 
 function draftKartya(d) {
+  if (d.fajta === 'signal' && d.signal) return signalKartya(d);
   if (d.fajta === 'kapu') return kapuKartya(d);
   if (d.fajta === 'tweet') return tweetKartya(d);
   if (d.fajta === 'hog') return hogKartya(d);
@@ -2063,6 +2064,40 @@ function draftKartya(d) {
     d.felvetel_id ? el('button', { class: 'gomb gomb-kicsi', type: 'button', style: 'margin-top:6px',
       title: 'A felvétel átirata, ahol elhangzott', onclick: () => nezetValt({ tipus: 'ful', id: String(d.felvetel_id) }) },
     `A felvétel (#H${d.felvetel_id})`) : null, sor, hiba);
+}
+
+// ── SIGNAL MÁSNAK (2026-12-02, signal_kuld.py) ─────────────────
+// A tervezet: kinek (a gép kereste ki a névjegyeid közül: név + a szám utolsó 2 jegye; csoportnál név + tagszám), a
+// teljes szöveg. Egy találat: Jóváhagyom; több: jelöltenként egy gomb (a gomb maga a döntés); nulla: csak Elvetem.
+function signalKartya(d) {
+  const s = d.signal;
+  const sor = el('div', { class: 'kartya-gombok' });
+  const hiba = el('div', { class: 'kartya-hiba', hidden: !s.hiba }, s.hiba ? `Előző próba: ${s.hiba}` : '');
+  const dont = async (dontes, jelolt) => {
+    sor.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const j = await api('/api/ui/signal/dont', { method: 'POST', body: { id: d.id, dontes, jelolt } });
+      ertesit(j.uzenet || (dontes === 'reject' ? 'Elvetve.' : 'Jóváhagyva.'));
+      await frissit({});
+    } catch (e) {
+      if (e instanceof Hiba401) return;
+      hiba.hidden = false; hiba.textContent = e.message;
+      sor.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    }
+  };
+  if (s.feloldas === 'tobb') {
+    s.jeloltek.forEach((j) => sor.append(el('button', { class: 'gomb gomb-fo gomb-kicsi', onclick: () => dont('approve', j.sorszam) },
+      `Küldés → ${j.cimke}`)));
+  } else if (s.feloldas !== 'nincs') {
+    sor.append(el('button', { class: 'gomb gomb-fo gomb-kicsi', onclick: () => dont('approve') }, 'Jóváhagyom — elküldöm'));
+  }
+  sor.append(el('button', { class: 'gomb gomb-kicsi', onclick: () => dont('reject') }, 'Elvetem'));
+  return el('div', { class: 'draft kapu' },
+    el('div', { class: 'kapu-fej' }, el('b', {}, `${s.csoport ? '👥' : '📨'} Signal · ${s.cimzett_sor}`), allapotChip('rád vár', 'var')),
+    el('small', {}, [s.ugynok ? `${s.ugynok} tervezete` : 'tervezet', d.ido ? ` · ${relativ(d.ido)}` : ''].join('')),
+    el('div', { class: 'kapu-kerdes' }, `«${s.szoveg}»`),
+    el('div', { class: 'halk kapu-ok' }, [s.allapot_szoveg, s.csoport_jegyzet].filter(Boolean).join(' ')),
+    sor, hiba);
 }
 
 // ── BIZALMI KAPU (2026-11-29, bizalom.py) ─────────────────────

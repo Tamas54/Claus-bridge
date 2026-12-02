@@ -229,6 +229,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "update_task": "ir", "upload_file": "ir", "write_memory": "ir",
     # 12-02 (Hermes h1, beszelgetes_kereso.py): a régi beszélgetések keresője — csak olvas
     "session_search": "olvas",
+    # 12-02 (signal_kuld.py): a Signal-üzenet másnak — a hívás TERVEZET; a küldés a Kommandant jóváhagyása után
+    "signal_kuld": "tervezet", "signal_kuldes": "kuld",
 }
 
 #: Az Echolot kifelé ható al-eszközei (a feladat-ügynök `ECHOLOT_KIFELE`-jével egyezik; a teszt őrzi)
@@ -451,6 +453,9 @@ def cimzettek(muvelet: str, args: dict | None) -> list[str]:
         return [r] if r else []
     if muvelet == "family_chat":
         return ["család"]
+    if muvelet == "signal_kuldes":                      # 12-02: név + a szám utolsó 2 jegye (signal_kuld.py)
+        c = str(a.get("cimke") or a.get("cimzett") or "").strip().lower()
+        return [c] if c else []
     if muvelet == "belepes":
         d = _domain(a.get("url") or a.get("oldal") or a.get("domain") or "")
         return [d] if d else []
@@ -1050,7 +1055,7 @@ MUVELET_NEV = {
     "execute_recipe": "recept futtatása", "create_recipe": "új recept", "schedule_recipe": "recept ütemezése",
     "export_task": "export e-mailben", "agora": "Agora-komment", "story_comments": "sztori-komment",
     SZABALY_ESZKOZ: "bizalmi szabály", "vita": "vita-parancs", "utasit": "utasítás másik ügynöknek",
-    "family_chat": "családi üzenet", "bongeszo": "böngésző-lépés",
+    "family_chat": "családi üzenet", "bongeszo": "böngésző-lépés", "signal_kuldes": "Signal-üzenet",
 }
 
 

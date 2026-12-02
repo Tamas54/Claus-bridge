@@ -99,6 +99,8 @@ import coordinator as _coordinator
 # OPENUI (2026-12-02): generatív felület a kabinban — az útmutató a rejtett `felulet` kategóriában (csak kabinba menő,
 # felületet kívánó körben), a Studio-eszköz, és a generált gomb körének kapuja (openui_bekotes.py)
 import openui_bekotes as _openui
+# SIGNAL MÁSNAK (2026-12-02): tervezet → a Kommandant jóváhagyása → aláírt tétel a gépnek (signal_kuld.py)
+import signal_kuld as _signal_kuld
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -418,6 +420,7 @@ TOOLS = [
 TOOLS.append(__import__("utazas").UTAZAS_DEF)
 # 12-02 (Hermes h1, memoria_mag.py): `memory` (USER/MEMORY) + `session_search` — halasztva, a `memoria` kategóriában
 TOOLS += _memoria.eszkoz_definiciok()
+TOOLS += [_signal_kuld.ESZKOZ_DEF]
 
 # Tools that need confirmation before execution
 #: Egy válaszban legfeljebb ennyi modellkör (az utolsó eszköz nélkül, a szintézisé). A kombinált feladat (hír + szám
@@ -917,6 +920,14 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _store_bridge_reply(ctx, text, _kp, agent_id, eszkozok=["bizalmi_kapu"], szerep=sz)
             return _kp
 
+        # SIGNAL MÁSNAK (2026-12-02): a legutóbbi kör Signal-tervezetére egy szó („mehet” / „nem”) vagy a jelölt száma —
+        # LLM nélkül (signal_kuld.igen_kezel); a jóváhagyás aláírt tételt ad a gépnek. Tervezet nélkül None: tovább.
+        _sk = await _signal_kuld.igen_kezel(ctx, text, chat_id)
+        if _sk is not None:
+            _nyom_eszkoz(_signal_kuld.ESZKOZ, _sk)
+            _store_bridge_reply(ctx, text, _sk, agent_id, eszkozok=[_signal_kuld.ESZKOZ], szerep=sz)
+            return _sk
+
         # MEGERŐSÍTÉS (2026-11-22): a legutóbbi naptárjavaslatra egy szó elég („igen”, „mehet” / „nem”) — LLM nélkül,
         # a kód dönt (feldwebel/jovahagyas.py). Ami nem ilyen, az a rendes kör.
         _jv = await _jovahagyas.kezel(ctx, text, chat_id)
@@ -1267,7 +1278,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                         or _emberek.tartalom(fn_name, teljes) or _ful.tartalom(fn_name, teljes) \
                         or _pult.tartalom(fn_name, teljes) or _ugyvivo.tartalom(fn_name, teljes) \
                         or _erintettseg.tartalom(fn_name, teljes) or _forraskod.tartalom(fn_name, teljes) \
-                        or _memoria.tartalom(fn_name, teljes):
+                        or _memoria.tartalom(fn_name, teljes) or _signal_kuld.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -2380,6 +2391,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"task_id": task_id, "status": task["status"], "message": "Nincs eredmény"})
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    if name == _signal_kuld.ESZKOZ:
+        # SIGNAL MÁSNAK (2026-12-02): TERVEZET — a címzettet a gép oldja fel, a küldés a Kommandant jóváhagyásán múlik
+        return await _signal_kuld.eszkoz(args or {}, ctx, kor, modell=modell)
 
     if name == "send_email":
         to = args.get("to", "")

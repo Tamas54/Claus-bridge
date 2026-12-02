@@ -1077,6 +1077,10 @@ def _draftok(conn) -> list[dict]:
         elif r["kind"] == bizalom.KIND:
             # BIZALMI KAPU (2026-11-29): a pontos művelet, a címzett, a kérdés és a kapu oka — erre mondja az igent
             d.update(bizalom.kartya(p), reszlet="")
+        elif r["kind"] == "signal":
+            # SIGNAL MÁSNAK (2026-12-02): a címzett (vagy a jelöltek), a teljes szöveg, csoportnál „CSOPORTBA megy”
+            import signal_kuld
+            d.update(signal_kuld.kartya(p), reszlet="")
         elif r["kind"] == hog.KIND:
             # OPERATION HOG (2026-11-23): az oldal címe, a kártya-főcím, az elemzés és a tényvonalak (összecsukva), a
             # tweet-szöveg karakterszámmal és a mód (válasz / idézet / saját poszt); ha az oldal már kint van, az is

@@ -185,10 +185,21 @@ FÁJL EXPORT (docx/xlsx/pptx):
 U_LEVEL = """LEVELEZÉS:
 Ha emailre kell válaszolni (vagy új levelet kell írni):
 - Írd meg a draft választ magyarul, a Kommandant stílusában (hivatalos de nem merev)
-- Kérd a megerősítését mielőtt bármit küldenél
 - Aláírás: a Kommandant nevében „Üdvözlettel, Csizmadia Tamás”; ha az ügynök a saját nevében ír, a saját nevével
 - A címzettet a gmail_search-csel keresd meg (korábbi levelezés), ha csak nevet mond.
-- Email küldés SOHA nem automatikus — mindig kérj megerősítést."""
+- Email küldés SOHA nem automatikus — mindig kérj megerősítést.
+- A kért csatornán küldj (Signal: `signal_kuld`); ha nem megy, mondd ki, NE cseréld másikra."""
+
+#: 12-02 (signal_kuld.py): a rejtett `signal_uzenet` kategória útmutatója — a Signal-szándékra csak ez töltődik elő
+U_SIGNAL = """SIGNAL-ÜZENET MÁSNAK (`signal_kuld`): a Kommandant saját Signalján, a gépén át, személynek vagy csoportnak.
+- Ha a Kommandant Signalt mond, ezt használd: e-mailt, Telegramot helyette NEM. Ha nem megy, egy mondatban mondd ki,
+  és ne cseréld le magadtól (mást csak javasolhatsz).
+- TERVEZET: a címzettet a Kommandant gépe keresi ki a névjegyei (csoportnál a csoportjai) közül; kimenni csak a
+  Kommandant jóváhagyásával megy („mehet”, a Telegram-gomb vagy a kabin). Soha ne írd, hogy kiment.
+- `cimzett`: a név, ahogy a Kommandant mondta (vagy a szám); csoportnak `tipus="csoport"` — a csoport üzeneteit a
+  rendszer nem látja, csak küldeni tud oda. `nevben`: sajat (a te nevedben) vagy kommandant (az ő nevében).
+- Aláírás a végén: a saját nevedben a neved (pl. „Leutnant (Csizmadia Tamás MI-hadnagya)”), a Kommandant nevében
+  „Csizmadia Tamás”. A válaszodban a teljes szöveg és a `kerdes` szó szerint."""
 
 U_NAPTAR = """HATÁRIDŐ → NAPTÁR: ha mellékletben, levélben vagy üzenetben határidőt (vagy időpontot) találsz, ajánld fel, hogy
   beírod a naptárba emlékeztetővel: hívd a `calendar_create`-et — ez csak JAVASLAT, a Kommandant igenje nélkül nem
@@ -278,8 +289,11 @@ meg a zip belsejét, a javítottat a ki/-be írd, és küldd (telegram_fajl uplo
 #: kategória → (egysoros leírás a betöltőnek, eszközök, a szándék mintája ékezet nélkül, útmutató)
 KATEGORIAK: dict[str, dict] = {
     "levelezes": {
-        "leiras": "levélküldés (megerősítéssel), csatolmány olvasása, fájl továbbküldése",
-        "eszkozok": ("send_email", "read_gmail_attachment", "send_file_email"),
+        "leiras": "levél és Signal-üzenet (megerősítéssel), csatolmány, fájl továbbküldése",
+        "eszkozok": ("send_email", "read_gmail_attachment", "send_file_email", "signal_kuld"),
+        # 12-02: a `signal_kuld` a levél-kör ELŐTÖLTÉSÉBŐL kimarad (a plafon miatt); a Signal-szándékra a rejtett
+        # `signal_uzenet` hozza, és a modell kérésére (a levelezés betöltésével) is jön
+        "elotoltes_nelkul": ("signal_uzenet",),
         "minta": r"\blevel|e-?mail|\bmail|gmail|csatolmany|valaszolj|valasz.*(neki|ra\b)|postafiok|inbox|"
                  r"\bkuldd?\s+el|\birj\b.*\b(nak|nek)\b|\birj\s+(neki|egy)",
         "utmutato": U_LEVEL,
@@ -587,6 +601,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # generátorból, atvett/openui/prompt.txt) és a Studio-eszköz; a kód tölti elő (`openui_bekotes.kell_elotoltes`)
     "felulet": {"leiras": "generatív felület a kabinban (OpenUI)", "eszkozok": ("felulet_studio",),
                 "utmutato": __import__("openui_bekotes").utmutato()},
+    # 12-02 (signal_kuld.py): a Signal-üzenet másnak — a „Signalon írd meg …” szándékra a `szandek()` EZT tölti elő a
+    # levelezés helyett (a Kommandant: „NEM emailt akartam küldeni, hanem signal üzenetet”); a `levelezes` betöltve hozza
+    "signal_uzenet": {"leiras": "Signal-üzenet másnak (tervezet)", "eszkozok": ("signal_kuld",), "utmutato": U_SIGNAL},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.
@@ -674,9 +691,22 @@ def ekezet_nelkul(s: str) -> str:
 _MINTAK = {k: re.compile(v["minta"]) for k, v in KATEGORIAK.items()}
 
 
+#: 12-02 (signal_kuld.py): a kimondott Signal-csatorna — és mellette a kimondott e-mail (akkor a levelezés is marad)
+_SIGNAL_MINTA = re.compile(r"\bsignal|\bszignal(on|ban|ra|t)\b")
+_EMAIL_MINTA = re.compile(r"e-?mail|\blevel|gmail|\bmail\b")
+
+
+def signal_szandek(szoveg: str) -> bool:
+    """A Kommandant a Signalt nevezi meg („Signalon írd meg …”) — LLM nélkül."""
+    return bool(_SIGNAL_MINTA.search(ekezet_nelkul(szoveg)))
+
+
 def szandek(szoveg: str, elozo: str = "") -> list[str]:
     """A determinisztikus útválasztó: mely kategóriák kellenek valószínűleg (LLM nélkül, állandó sorrendben).
-    `elozo`: az előző forduló (a Kommandant előző üzenete és a válasz) — rövid jóváhagyásnál ebből dönt."""
+    `elozo`: az előző forduló (a Kommandant előző üzenete és a válasz) — rövid jóváhagyásnál ebből dönt.
+
+    12-02: ha a Kommandant a Signalt nevezi meg, a rejtett `signal_uzenet` kategória (csak a `signal_kuld`) jön a
+    levelezés HELYETT — a `send_email` nem töltődik elő, hacsak az e-mailt is ki nem mondja."""
     import llm_kapu
     from melleklet import van_melleklet
     s = ekezet_nelkul(szoveg)
@@ -687,7 +717,10 @@ def szandek(szoveg: str, elozo: str = "") -> list[str]:
         kat += ["tanacs", "dokumentum", "naptar_feladat"]
     if llm_kapu.tanacs_keres(szoveg):
         kat += ["tanacs"]
-    return [k for k in KATEGORIAK if k in kat]
+    signal = bool(_SIGNAL_MINTA.search(s))
+    if signal and not _EMAIL_MINTA.search(s):
+        kat = [k for k in kat if k != "levelezes"]
+    return [k for k in KATEGORIAK if k in kat] + (["signal_uzenet"] if signal else [])
 
 
 # ══ STRATÉGIAI MÓD (2026-11-24, strategiai.py) ═════════════════════════════════════════════════════════════════
@@ -715,7 +748,7 @@ _STRAT_MASNAK = re.compile(r"^\W*(kimi|deep\s?seek|glm|qwen|faber|cli[\s-]?claus
 _STRAT_NYUGTA = re.compile(r"^\W*(koszi|koszonom|kosz|ok[e]?|rendben|ertem|vettem|szuper|remek)\W*$")
 #: a stratégiai beszélgetés után ezek műveleti kérések (levél, naptár, fájl, közzététel…), nem a vita folytatása
 _STRAT_MUVELET = ("levelezes", "naptar_feladat", "dokumentum", "kommunikacio", "kozzetetel", "receptek",
-                  "web_melyebb", "ai_ugynokok", "feladat_ugynokok")
+                  "web_melyebb", "ai_ugynokok", "feladat_ugynokok", "signal_uzenet")
 _STRAT_LINK = re.compile(r"https?://\S", re.IGNORECASE)
 
 

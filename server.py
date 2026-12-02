@@ -12593,7 +12593,8 @@ def _feldwebel_naptarra_var(chat_id: str) -> bool:
         return False
     try:
         from feldwebel.jovahagyas import var_e
-        return var_e(get_db, chat_id) or bizalom.var_e(get_db, chat_id)
+        import signal_kuld      # 12-02: a Signal-tervezet is a Feldwebel „mehet”-jére vár (nem a Faberé)
+        return var_e(get_db, chat_id) or bizalom.var_e(get_db, chat_id) or signal_kuld.var_e(get_db, chat_id)
     except Exception:  # noqa: BLE001
         return False
 
@@ -13081,7 +13082,9 @@ async def _gomb_kezel(cq: dict) -> str:
         logger.info("Telegram-gomb: ismételt nyomás (%s) — eldobva", adat.split(":")[0])
         return "ismetles"
     javaslat_gomb = kezdemenyezes.gomb_e(adat)      # 12-02: az automatizmus-javaslat [Kérem] / [Nem kell] gombja
-    gomb = faber_relay.gomb_e(adat) or javaslat_gomb
+    import signal_kuld
+    signal_gomb = signal_kuld.gomb_e(adat)           # 12-02: a Signal-tervezet [Mehet] / [Mégse] / jelölt-gombja
+    gomb = faber_relay.gomb_e(adat) or javaslat_gomb or signal_gomb
     await _telegram_api("answerCallbackQuery", {"callback_query_id": cq.get("id"),
                                                 "text": GOMB_NYUGTA if gomb else "Ismeretlen gomb"})
     if not gomb:
@@ -13093,6 +13096,9 @@ async def _gomb_kezel(cq: dict) -> str:
     if javaslat_gomb:
         await _telegram_push(await kezdemenyezes.gomb_kezel(adat))
         return "javaslat"
+    if signal_gomb:
+        await _telegram_push(await signal_kuld.gomb_kezel(adat))
+        return "signal"
     # 11-30 (09): a FELHŐS kérelem gombját a merge-komponens viszi; a gépié a relayen megy
     felho_valasz = await faber_api.gomb_kezel_async(adat) if "faber_api" in globals() else None
     if felho_valasz is not None:
