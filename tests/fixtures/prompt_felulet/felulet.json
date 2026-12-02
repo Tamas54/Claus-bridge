@@ -1,6 +1,6 @@
 {
  "feldwebel": {
-  "eszkoz_db": 78,
+  "eszkoz_db": 85,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -34,8 +34,13 @@
    "bongeszo",
    "belepes",
    "eljaras",
+   "skills_list",
+   "skill_view",
+   "skill_manage",
    "forraskod",
    "utazas",
+   "memory",
+   "session_search",
    "lexonomics",
    "medical",
    "echolot",
@@ -64,6 +69,8 @@
    "pult",
    "ugyvivo",
    "erintettseg",
+   "teendo",
+   "munkasor",
    "faber",
    "ugynok",
    "feladat",
@@ -88,7 +95,7 @@
   "rendszer_token": 5278
  },
  "leutnant": {
-  "eszkoz_db": 78,
+  "eszkoz_db": 85,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -122,8 +129,13 @@
    "bongeszo",
    "belepes",
    "eljaras",
+   "skills_list",
+   "skill_view",
+   "skill_manage",
    "forraskod",
    "utazas",
+   "memory",
+   "session_search",
    "lexonomics",
    "medical",
    "echolot",
@@ -152,6 +164,8 @@
    "pult",
    "ugyvivo",
    "erintettseg",
+   "teendo",
+   "munkasor",
    "faber",
    "ugynok",
    "feladat",

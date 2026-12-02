@@ -1160,7 +1160,7 @@
  },
  {
   "defer_loading": true,
-  "description": "Útmutatók és a Bridge megtanult eljárásai. lista; olvas(nev, fajl?); ment(nev kisbetű-kötőjel, leiras, torzs: lépések eszköznevekkel, buktatók, ellenőrzés); javit(nev, regi, uj).",
+  "description": "Útmutatók és a Bridge megtanult eljárásai. lista; olvas(nev, fajl?); ment(nev kisbetű-kötőjel, leiras, torzs: lépések eszköznevekkel, buktatók, ellenőrzés); javit(nev, regi, uj) — előbb olvas; telepit(url: GitHub/skills.sh, ha a Kommandant kéri).",
   "input_schema": {
    "properties": {
     "fajl": {
@@ -1174,7 +1174,8 @@
       "lista",
       "olvas",
       "ment",
-      "javit"
+      "javit",
+      "telepit"
      ],
      "type": "string"
     },
@@ -1189,6 +1190,9 @@
     },
     "uj": {
      "type": "string"
+    },
+    "url": {
+     "type": "string"
     }
    },
    "required": [
@@ -1197,6 +1201,104 @@
    "type": "object"
   },
   "name": "eljaras"
+ },
+ {
+  "defer_loading": true,
+  "description": "List available skills (name + description). Use skill_view(name) to load full content.",
+  "input_schema": {
+   "properties": {
+    "category": {
+     "description": "Optional category filter to narrow results",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "skills_list"
+ },
+ {
+  "defer_loading": true,
+  "description": "Load a skill's SKILL.md, or one of its linked references, templates or scripts. The first call returns SKILL.md plus a 'linked_files' dict; call again with file_path to read one.",
+  "input_schema": {
+   "properties": {
+    "file_path": {
+     "description": "OPTIONAL: Path to a linked file within the skill (e.g., 'references/api.md', 'templates/config.yaml', 'scripts/validate.py'). Omit to get the main SKILL.md content.",
+     "type": "string"
+    },
+    "name": {
+     "description": "The skill name (use skills_list to see available skills).",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "name": "skill_view"
+ },
+ {
+  "defer_loading": true,
+  "description": "Create, update or archive skills: your procedural memory for recurring tasks. The operations apply atomically — any failure rolls every touched skill back. Ops: create (content = full SKILL.md with name + description frontmatter; must precede that skill's other ops), patch (old_string/new_string — preferred; or content = full rewrite), write_file/remove_file (file_path under references/ templates/ scripts/ assets/), delete (archives; sole op; absorbed_into = the umbrella). Read the target with skill_view first. Description: max 200 chars, 'Use when <trigger>. <behavior>.' Write lessons, not logs.",
+  "input_schema": {
+   "properties": {
+    "operations": {
+     "items": {
+      "properties": {
+       "absorbed_into": {
+        "type": "string"
+       },
+       "action": {
+        "enum": [
+         "create",
+         "patch",
+         "write_file",
+         "remove_file",
+         "delete"
+        ],
+        "type": "string"
+       },
+       "category": {
+        "type": "string"
+       },
+       "content": {
+        "type": "string"
+       },
+       "file_content": {
+        "type": "string"
+       },
+       "file_path": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "new_string": {
+        "type": "string"
+       },
+       "old_string": {
+        "type": "string"
+       },
+       "replace_all": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "action",
+       "name"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "operations"
+   ],
+   "type": "object"
+  },
+  "name": "skill_manage"
  },
  {
   "defer_loading": true,
@@ -1336,6 +1438,131 @@
    "type": "object"
   },
   "name": "utazas"
+ },
+ {
+  "defer_loading": true,
+  "description": "Save durable facts to persistent memory that survive across sessions. Memory is injected into every future turn, so keep entries compact and high-signal.\n\nHOW: make ALL your changes to one target in ONE call via an 'operations' array (each item: {action, content?, old_text?}). The batch applies atomically and the char limit is checked only on the FINAL result — so a single call can remove/patch stale entries to free room AND add new ones, even when an add alone would overflow. The response reports current/limit chars and confirms completion; one batch call finishes the update, so don't repeat it.\n\nWHEN: only for facts that apply to EVERY session regardless of task: who the user is, stable environment facts, standing conventions with no task home. Anything learned while doing a task (procedures, pitfalls, and the user's preferences and corrections for that kind of work) belongs in the task's skill/procedure, where it loads only when relevant; memory is injected into every turn and must stay small.\n\nIF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that removes or shortens enough stale entries and adds the new one together.\n\nTARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your notes (environment, conventions, tool quirks, lessons).\n\nSKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, completed-work logs, temporary TODO state (use session_search for those). Reusable procedures belong in a skill, not memory.\n\nREAD: action='view' (no operations) returns the live entries — use it when asked to show the memory. Entries the Kommandant wrote or edited himself are locked: never change or remove them.",
+  "input_schema": {
+   "properties": {
+    "action": {
+     "description": "Only for reading: 'view' returns the live entries of the target (omit operations).",
+     "enum": [
+      "view"
+     ],
+     "type": "string"
+    },
+    "operations": {
+     "description": "Changes applied atomically in one call against the final char budget; a single change is a one-item list.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "action": {
+        "enum": [
+         "add",
+         "patch",
+         "remove"
+        ],
+        "type": "string"
+       },
+       "content": {
+        "description": "Required for 'add' and 'patch'. For 'add', the new entry. For 'patch', the text that replaces old_text; the rest of the entry is kept.",
+        "type": "string"
+       },
+       "old_text": {
+        "description": "REQUIRED for 'patch' and 'remove': text from one entry. 'patch' replaces exactly this span (it must occur once in the entry); 'remove' deletes the whole entry. Omit for 'add'.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "target": {
+     "description": "Which memory store: 'memory' for personal notes, 'user' for user profile.",
+     "enum": [
+      "memory",
+      "user"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "target"
+   ],
+   "type": "object"
+  },
+  "name": "memory"
+ },
+ {
+  "defer_loading": true,
+  "description": "Search or read past conversations (Postgres full-text, Hungarian + English, suffixes folded), or scroll inside one. A conversation = one participant thread on one day; session_id looks like 'kommandant|bridge@2026-12-02'. Five shapes, picked by args: `query` = discovery (top-N matching conversations, top result fully hydrated); `session_id` + `around_message_id` = scroll (window of messages around an anchor); `query` + `session_id` = search inside that conversation (matching messages, with ids to scroll around); `session_id` alone = read a whole conversation day; no args = browse recent conversations. Results are actual stored messages, no LLM. Searches conversation history ONLY — when the user gave a direct source (URL, file, contact, live system), inspect that first; never conclude 'not found' from history alone. Use for questions about past conversations: 'what did we do about X', 'where did we leave Y', 'mit mondtam a múltkor a …-ról'.",
+  "input_schema": {
+   "properties": {
+    "after": {
+     "description": "Discovery shape only. Inclusive lower bound on message time. ISO date/datetime (e.g. 2026-06-01) or relative duration (7d, 24h, 2w = within the last N). Use only when the user names a time frame.",
+     "type": "string"
+    },
+    "around_message_id": {
+     "description": "Scroll shape. Message id to center the window on — use match_message_id from a discovery result, or any id from a prior window.",
+     "type": "integer"
+    },
+    "before": {
+     "description": "Discovery shape only. Exclusive upper bound on message time. ISO date/datetime (a date-only value is midnight UTC that day) or relative duration (7d = older than a week).",
+     "type": "string"
+    },
+    "detail": {
+     "default": "adaptive",
+     "description": "Discovery shape only. 'adaptive' fully hydrates the top-ranked result and returns only the exact anchor message for lower-ranked results. 'full' returns bookends and the complete anchored window for every result.",
+     "enum": [
+      "adaptive",
+      "full"
+     ],
+     "type": "string"
+    },
+    "exclude_session_ids": {
+     "description": "Discovery shape only. Conversation ids already inspected this task, so a later query explores instead of repeating a hit.",
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 20,
+     "type": "array"
+    },
+    "limit": {
+     "description": "Max conversations to return. Discovery defaults to 3; browse/no-args defaults to 10. Bump discovery to 5–10 when the topic likely spans several conversations.",
+     "maximum": 10,
+     "type": "integer"
+    },
+    "query": {
+     "description": "Search query (discovery shape). Keywords in Hungarian or English; all words must match (word starts, suffixes folded), else any word. With session_id, searches inside that conversation. Omit to browse recent conversations. Ignored when session_id + around_message_id are set (scroll shape).",
+     "type": "string"
+    },
+    "session_id": {
+     "description": "Conversation to scroll, search, or read (from a prior discovery call). With around_message_id: scroll. With query: search inside it. Alone: read it whole.",
+     "type": "string"
+    },
+    "sort": {
+     "description": "Discovery shape only. Temporal order instead of relevance: 'newest' for \"where did we leave X\", 'oldest' for \"how did X start\".",
+     "enum": [
+      "newest",
+      "oldest"
+     ],
+     "type": "string"
+    },
+    "window": {
+     "default": 5,
+     "description": "Scroll shape only. Messages to return on each side of the anchor (anchor itself always included).",
+     "maximum": 20,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "session_search"
  },
  {
   "defer_loading": true,
@@ -2216,6 +2443,206 @@
    "type": "object"
   },
   "name": "erintettseg"
+ },
+ {
+  "defer_loading": true,
+  "description": "Teendőlista a több lépéses munkához (3+ lépés). Akkor használd, ha a feladat 3 vagy több lépés, vagy a Kommandant több feladatot ad; egy-két lépésben megválaszolható kérdésre SOHA. „Mind az N tétel” feladatnál minden tétel külön sor legyen, hogy egy se maradjon el némán. Paraméter nélkül hívva visszaadja a mostani listát.\nA lista sorrendje a prioritás. Egyszerre CSAK EGY elem lehet in_progress. A nagy szakaszokat bontsd alfeladatokra (parent). Egy elemet csak akkor jelölj completed-nek, ha a munka IGAZOLTAN kész (ahol lehet, ellenőrizve), soha szándék alapján. Ha valami nem sikerül, cancelled, és vegyél fel egy javított elemet. Mindig a teljes listát adja vissza a verzióval.\nAz első lépés ELŐTT írd meg; utána a frissítést a következő eszközhívásoddal EGYÜTT küldd, ne külön lépésként. A listát ne ismételd el szövegben. Ha a `verzio`-t megadod (a legutóbb látott verzió), és közben a lista megváltozott, az írás hibát ad: olvasd újra.",
+  "input_schema": {
+   "properties": {
+    "merge": {
+     "default": false,
+     "description": "true: a meglévő elemek frissítése azonosító szerint, az újak hozzáadása. false: a teljes lista cseréje egy friss tervre.",
+     "type": "boolean"
+    },
+    "todos": {
+     "description": "A beírandó elemek.",
+     "items": {
+      "properties": {
+       "content": {
+        "description": "A lépés leírása",
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "parent": {
+        "description": "Egy másik elem azonosítója: ez lesz az alfeladata. Felső szintű elemnél hagyd el.",
+        "type": "string"
+       },
+       "status": {
+        "enum": [
+         "pending",
+         "in_progress",
+         "completed",
+         "cancelled"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "content",
+       "status"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "verzio": {
+     "description": "A legutóbb látott verzió (ütközés-őr).",
+     "type": "integer"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "teendo"
+ },
+ {
+  "defer_loading": true,
+  "description": "MUNKASOR: egy nagyobb feladat bontása kártyákra, amelyeket munkások párhuzamosan visznek, ellenőrrel. Szervezőként: `tabla` (új tábla a feladathoz — kartyak listával, vagy bont=true: a bontó szétszedi), `raj` (párhuzamos szakértők → ellenőr → összegző), `bont` (triage-kártya kész gyerek-listából), `pontosit`, `lista`, `mutat`, `megjegyzes`, `felold` (elakadt kártya újraindítása), `lezar` (a tábla archiválása), `kesz` (csak átnézésre váró kártya jóváhagyása). Munkásként a saját kártyádon: `mutat`, `kesz` / `atnezes` (lezárás összegzéssel és forrásokkal), `blokk` (csak ha tényleg nem mehet tovább), `valtoztatas` (ellenőrként visszaadás), `eletjel`, `megjegyzes`, `uj` (gyerek-kártya másik szerepnek), `kapcsol`. A kártya jele „#M12”.",
+  "input_schema": {
+   "properties": {
+    "berlo": {
+     "type": "string"
+    },
+    "bont": {
+     "type": "boolean"
+    },
+    "cel": {
+     "type": "string"
+    },
+    "cim": {
+     "type": "string"
+    },
+    "ellenor": {
+     "description": "az ellenőr szerepe (alap: ellenor)",
+     "type": "string"
+    },
+    "ellenor_szerep": {
+     "type": "string"
+    },
+    "eredmeny": {
+     "description": "az átadható termék (Markdown, forrásokkal)",
+     "type": "string"
+    },
+    "fajta": {
+     "enum": [
+      "capability",
+      "dependency",
+      "needs_input",
+      "transient"
+     ],
+     "type": "string"
+    },
+    "fokonyv": {
+     "description": "a főkönyvi feladat jele (#F12), ahová az eredmény visszafut",
+     "type": "string"
+    },
+    "gyerek": {
+     "type": "integer"
+    },
+    "kartya": {
+     "description": "a kártya száma vagy jele (#M12); munkásként üresen a sajátod",
+     "type": "string"
+    },
+    "kartyak": {
+     "description": "[{cim, leiras, szerep, ellenor, szulok: [index]}] — tabla vagy bont",
+     "items": {
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "keret_usd": {
+     "type": "number"
+    },
+    "leiras": {
+     "type": "string"
+    },
+    "letrehozott": {
+     "description": "csak az `uj` sikeres válaszából kapott számok",
+     "items": {
+      "type": "integer"
+     },
+     "type": "array"
+    },
+    "megjegyzes": {
+     "type": "string"
+    },
+    "metaadat": {
+     "description": "{forrasok, ellenorzes, fuggosegek, nyitott_kockazat}",
+     "type": "object"
+    },
+    "munkasok": {
+     "description": "raj: [{szerep, cim, leiras}]",
+     "items": {
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "muvelet": {
+     "enum": [
+      "mutat",
+      "lista",
+      "kesz",
+      "atnezes",
+      "valtoztatas",
+      "blokk",
+      "eletjel",
+      "megjegyzes",
+      "uj",
+      "kapcsol",
+      "tabla",
+      "bont",
+      "pontosit",
+      "raj",
+      "felold",
+      "lezar"
+     ],
+     "type": "string"
+    },
+    "ok": {
+     "description": "blokk / valtoztatas oka: a kész kérdés vagy a pontos javítás",
+     "type": "string"
+    },
+    "osszegzes": {
+     "description": "1-3 mondat: mit végeztél, miből látszik (magyarul)",
+     "type": "string"
+    },
+    "osszegzo_szerep": {
+     "type": "string"
+    },
+    "szerep": {
+     "description": "a névsor egy szerepe (kutato, elemzo, iro, ellenor, osszegzo, tervezo, faber)",
+     "type": "string"
+    },
+    "szoveg": {
+     "type": "string"
+    },
+    "szulo": {
+     "type": "integer"
+    },
+    "szulok": {
+     "description": "a szülő kártyák száma (uj) vagy indexe (tabla.kartyak)",
+     "items": {
+      "type": "integer"
+     },
+     "type": "array"
+    },
+    "tabla": {
+     "description": "a tábla száma",
+     "type": "integer"
+    },
+    "zaro": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "muvelet"
+   ],
+   "type": "object"
+  },
+  "name": "munkasor"
  },
  {
   "defer_loading": true,
