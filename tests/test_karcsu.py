@@ -46,7 +46,9 @@ AJANLAS_TOKEN = int(len("\n\n" + load_ajanlasi_szabaly()) / SZOVEG_OSZTO) + 1
 
 #: A plafonok (becsült token). A stabil előtag a cache-elt rész; a tipikus kör előtöltés nélkül; előtöltéssel.
 STABIL_PLAFON = 7_000 + AJANLAS_TOKEN
-TIPIKUS_PLAFON = 8_000 + AJANLAS_TOKEN
+#: +100 (12-02, a Kommandant panasza: „közben a 17-es taskról beszél, ami Zolira nem tartozik” — a VÉGREHAJTÁS egy sora:
+#: a régi állítás helyesbítése egyszer, külön sorban, tervezetbe soha; a megnevezett csatorna nem cserélhető; +64 token).
+TIPIKUS_PLAFON = 8_100 + AJANLAS_TOKEN
 ELOTOLTOTT_PLAFON = 10_000 + AJANLAS_TOKEN
 
 
