@@ -32,7 +32,57 @@ export function memoriaRajzol(cel, h) {
       el('div', { class: 'halk' }, `Tár: ${d.tar}${d.bekapcsolva ? '' : ' · KI VAN KAPCSOLVA (MEMORIA_MAG=ki): a promptba nem kerül'}`
         + (d.jovahagyas !== 'ki' ? ` · írás-jóváhagyás: ${d.jovahagyas}` : ''))));
     if ((d.fuggo || []).length) lap.append(fuggoRajzol(d.fuggo));
+    if (d.tanulokor) lap.append(tanulokorRajzol(d.tanulokor));
     for (const t of d.tarak || []) lap.append(tarRajzol(t));
+    if (d.jegyzetek) lap.append(jegyzetRajzol(d.jegyzetek));
+  }
+
+  // TANULÓKÖR (12-02): mit tanult a rendszer — mikor, miből, mit; írásonként Visszavonom (`/api/ui/memoria/tanulokor/visszavon`)
+  function tanulokorRajzol(tk) {
+    const doboz = el('section', { class: 'mem-tar' }, el('h3', {}, 'Mit tanult a rendszer (tanulókör)'),
+      el('div', { class: 'halk' }, tk.magyarazat || ''));
+    if (tk.napi_sor) doboz.append(el('p', {}, tk.napi_sor));
+    if (tk.hiba) { doboz.append(el('div', { class: 'ures' }, tk.hiba)); return doboz; }
+    if (!(tk.korok || []).length) { doboz.append(el('div', { class: 'ures' }, 'Még nem futott tanulókör.')); return doboz; }
+    for (const k of tk.korok) {
+      const fej = `${k.ido ? relativ(new Date(k.ido * 1000).toISOString()) : ''} · ${k.miert_indult || ''} · ${k.szerep || ''}`
+        + (k.mod === 'arnyek' ? ' · árnyékban (nem írt)' : '') + (k.allapot !== 'kesz' ? ` · ${k.allapot}` : '');
+      const d = el('details', { class: 'mem-naplo' }, el('summary', {}, fej));
+      if (k.forras_kerdes) d.append(el('div', { class: 'halk' }, `Miből: „${k.forras_kerdes}”`));
+      if (k.miert) d.append(el('div', { class: 'halk' }, k.miert));
+      const lista = el('ul', {});
+      for (const m of k.muveletek || []) {
+        const sor = el('li', {}, `${m.fajta}${m.nev ? ` „${m.nev}”` : ''}: ${m.mit || ''}`
+          + (m.arnyek ? ' (árnyék — nem íródott)' : '') + (m.visszavonva ? ' — visszavonva' : ''));
+        if (m.visszavonhato) {
+          sor.append(' ', el('button', { class: 'gomb gomb-kicsi gomb-vesz', type: 'button', onclick: async (ev) => {
+            if (!confirm('Visszavonod ezt az írást? Az előző állapot jön vissza.')) return;
+            ev.target.disabled = true;
+            try { const r = await api('/api/ui/memoria/tanulokor/visszavon', { method: 'POST', body: { kor: k.id, idx: m.idx } }); ertesit(r.uzenet || 'Visszavonva.'); ujra(); }
+            catch (e) { ev.target.disabled = false; hibaKezel(e); }
+          } }, 'Visszavonom'));
+        }
+        lista.append(sor);
+      }
+      if ((k.muveletek || []).length) d.append(lista);
+      for (const f of k.faber || []) d.append(el('div', { class: 'halk' }, `Faber-jel (${f.forras}): ${f.hiany}` + (f.kuldve ? ' — elküldve' : ` — ${f.kihagyva || 'nem ment'}`)));
+      if (k.osszegzes) d.append(el('pre', { class: 'halk', style: 'white-space:pre-wrap' }, k.osszegzes));
+      doboz.append(d);
+    }
+    return doboz;
+  }
+
+  // JEGYZETEK (12-02): a jegyzetháló Bridge-oldali része, a mi formánkban (egy tény = egy jegyzet)
+  function jegyzetRajzol(j) {
+    const doboz = el('section', { class: 'mem-tar' }, el('h3', {}, `Jegyzetek (${j.db || 0})`),
+      el('div', { class: 'halk' }, 'Egy tény = egy jegyzet: frontmatter, Why / How to apply, [[kapcsolatok]]. A fenti sorok ezek indexe; ami kimarad a sorokból, az itt és a tudásbázisban kereshető marad.'));
+    if (j.hiba) { doboz.append(el('div', { class: 'ures' }, j.hiba)); return doboz; }
+    for (const x of j.sorok || []) {
+      doboz.append(el('details', { class: 'mem-naplo' },
+        el('summary', {}, `${x.cim || x.nev} · ${x.tipus} · ${x.kie || ''}${x.zarolt ? ' · zárolt' : ''}`),
+        el('pre', { style: 'white-space:pre-wrap' }, x.md || x.leiras)));
+    }
+    return doboz;
   }
 
   function fuggoRajzol(fuggo) {

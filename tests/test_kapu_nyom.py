@@ -499,6 +499,9 @@ NYOMTAR = re.compile(r"\bnyomtar\s*\(|\bPgNyomtar\b|\bMemNyomtar\b|\bnyom\._MEM\
 #: aki a nyomtárhoz nyúlhat, és miért. Az új sor csak indokkal.
 NYOMTAR_ENGEDETT = {
     "nyom.py": "maga a nyomtár",
+    "hasznalat_jel.py": "12-02 (tanulókör H3-horga): „ezt háromszor kérte kézzel” — determinisztikus, LLM nélkül; a "
+                        "kérdésekből csak a hasonlóság számít, a javaslat-kártyára a kitakart, 80 karakteres cím megy, "
+                        "modellhez semmi (a promptot építő tanulokor.py a nyomhoz nem nyúl)",
     "tanulo.py": "a tanuló: determinisztikus tábla a nyomokból, LLM nélkül",
     "tanulo_bekotes.py": "az éjszakai frissítés, a heti jelentés és a kabin-kártya adata (összesítés, kérdésszöveg nélkül)",
     "ui_kabin.py": "a kabin 👍/👎 visszajelzése (`visszajelez`)",
@@ -514,7 +517,7 @@ NYOMTAR_ENGEDETT = {
                       "Kommandant jele az ügyén át (`elokeszites.dont`). A nyom tartalma promptba nem kerül",
 }
 #: tömeges olvasás (`listaz`: sok kör kérdésszövege) csak a tanuló moduljaiban
-TOMEGES_ENGEDETT = {"nyom.py", "tanulo.py", "tanulo_bekotes.py"}
+TOMEGES_ENGEDETT = {"nyom.py", "tanulo.py", "tanulo_bekotes.py", "hasznalat_jel.py"}
 #: prompt-építők és a SiliconFlow-kontextus építői: ezek a nyomhoz semmilyen úton nem nyúlnak
 PROMPT_EPITOK = ("feldwebel/briefing.py", "feldwebel/responder.py", "feldwebel/history.py", "futar_kliens.py",
                  "feladat_ugynok.py", "nachtschicht.py", "strategiai.py", "youngereka_chat.py")

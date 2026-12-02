@@ -1281,10 +1281,21 @@ def batch_tartalek_szoveg(batch: dict) -> str:
     return "; ".join(reszek)
 
 
+def _tanulokor_sor() -> str:
+    """12-02 (tanulokor.py, Hermes h1): mit tanult aznap a rendszer — egy sor a reggeli jelentésbe. Hibánál üres."""
+    try:
+        import tanulokor
+        return tanulokor.napi_sor()
+    except Exception as e:  # noqa: BLE001 — a sor hiánya a jelentést nem állítja meg
+        logger.warning("nachtschicht: a tanulókör sora nem készült el: %s", e)
+        return ""
+
+
 def jelentes(*, datum: datetime, eredmenyek: list, panaszok: list, szamla: Szamla, proba: bool,
              megjegyzes: str = "", kimaradt: str = "", hianyok: list | None = None, batch: dict | None = None,
-             figyelmeztetesek: list | None = None) -> str:
-    """A reggeli Telegram-üzenet (HTML). `batch`: a `BatchMenet` statisztikája — ha egy hívás sima úton ment, kimondja."""
+             figyelmeztetesek: list | None = None, tanult: str = "") -> str:
+    """A reggeli Telegram-üzenet (HTML). `batch`: a `BatchMenet` statisztikája — ha egy hívás sima úton ment, kimondja.
+    `tanult` (12-02): a tanulókör napi egy sora (`tanulokor.napi_sor`) — tájékoztatás, nem jóváhagyás."""
     fej = f"{FEJLEC} · {datum.astimezone(BP):%m-%d} ({NAPOK[datum.astimezone(BP).weekday()]})"
     if proba:
         fej += " · <b>PRÓBAFUTÁS</b>"
@@ -1326,6 +1337,8 @@ def jelentes(*, datum: datetime, eredmenyek: list, panaszok: list, szamla: Szaml
         sorok.append("\n<i>Nem láttam: " + html.escape("; ".join(hianyok)[:300]) + "</i>")
     for f in figyelmeztetesek or []:
         sorok.append(f"\n<i>↻ {html.escape(f)}</i>")
+    if tanult.strip():
+        sorok.append(f"\n🧠 <i>{html.escape(tanult.strip()[:600])}</i>")
     if batch and batch.get("sima_hivasok"):
         sorok.append(f"\n⚠ <i>{batch['sima_hivasok']} hívás nem a batch-ben, hanem sima úton (teljes áron) futott le — "
                      f"{html.escape(batch_tartalek_szoveg(batch))}.</i>")
@@ -1485,7 +1498,7 @@ async def ejszaka(*, forras, get_db, memoria_ir, telegram: Callable | None = Non
             "eszkozok": e.get("eszkozok"), "elutasitva": e.get("elutasitva"), "hiba": e.get("hiba")})
     szoveg = jelentes(datum=most, eredmenyek=eredmenyek, panaszok=panaszok, szamla=szamla, proba=proba,
                       megjegyzes=megjegyzes, kimaradt=kimaradt, hianyok=a.hianyok, batch=bstat,
-                      figyelmeztetesek=figyelmeztetesek)
+                      figyelmeztetesek=figyelmeztetesek, tanult=await asyncio.to_thread(_tanulokor_sor))
     naplo(get_db, f"nachtschicht:jelentes · {datum}", {
         "datum": datum, "proba": proba, "koltes_usd": round(szamla.usd, 4), "keret_usd": szamla.keret, "batch": bstat,
         "hivasok": szamla.hivasok, "keret_elfogyott": szamla.elfogyott, "jelek": len(a.eros()),

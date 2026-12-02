@@ -45,6 +45,9 @@ MIT AD
   `session_search(...)` — a Hermes öt alakja: DISCOVERY (`query`), SCROLL (`session_id` + `around_message_id`),
   SEARCH-IN-SESSION (`query` + `session_id`), READ (`session_id`), BROWSE (argumentum nélkül). JSON-szöveg.
   `ESZKOZ_DEF` + `eszkoz(args, kor=, modell=, get_db=)` — a Feldwebel eszköze. `szinkron(get_db)` — az index frissítése.
+  `kereses` / `kereses_async` (12-02, tanulókör) — EGY bejárat, két forrás: előbb a TUDÁSBÁZIS (a futáron át, a
+  Kommandant gépén — „a mi memóriarendszerünk az alap”), mellé a Bridge-index a legutóbbi éjszakai indexelés óta jött
+  üzenetekre; ha a futár nem él, a Bridge-index a tartalék. A válasz kimondja, honnan jött (lásd a 7. szakaszt).
 """
 from __future__ import annotations
 
@@ -914,6 +917,9 @@ SESSION_SEARCH_SCHEMA = {
         "conversations, top result fully hydrated); `session_id` + `around_message_id` = scroll (window of messages "
         "around an anchor); `query` + `session_id` = search inside that conversation (matching messages, with ids to "
         "scroll around); `session_id` alone = read a whole conversation day; no args = browse recent conversations. "
+        "Discovery (`query`) first asks the Kommandant's knowledge base (all his past conversations: CLI, web-Claus, "
+        "Bridge) through his machine, then the Bridge's own index for messages newer than last night's indexing — or "
+        "the Bridge index alone when the machine is off; every part of the answer names its source (`forras`). "
         "Results are actual stored messages, no LLM. Searches conversation history ONLY — when the user gave a direct "
         "source (URL, file, contact, live system), inspect that first; never conclude 'not found' from history alone. "
         "Use for questions about past conversations: 'what did we do about X', 'where did we leave Y', "
@@ -980,13 +986,155 @@ def szandek(szoveg: str) -> bool:
 
 
 def eszkoz(args: dict, *, kor: dict | None = None, modell: str = "", get_db=None) -> str:
-    """A Feldwebel/Leutnant `session_search` eszköze: csak Claude-modellnek (a Kommandant beszélgetése). Sosem dob."""
+    """A Feldwebel/Leutnant `session_search` eszköze: csak Claude-modellnek (a Kommandant beszélgetése). A keresés EGY
+    bejárat, két forrással (`kereses`): előbb a tudásbázis (futár), aztán a Bridge saját indexe. Sosem dob."""
     try:
         import futar_kliens
         if modell and not futar_kliens.claude_modell(modell):
             return tool_error("a beszélgetés-kereső csak Claude-modellnek nyílik (a Kommandant beszélgetései)")
-        a = {k: v for k, v in (args if isinstance(args, dict) else {}).items() if k in SESSION_SEARCH_SCHEMA[
-            "parameters"]["properties"]}
-        return session_search(**a, hivo="feldwebel", get_db=get_db, aktualis_szal=SAJAT_SZAL)
+        return kereses(args, modell=modell, get_db=get_db, hivo="feldwebel", aktualis_szal=SAJAT_SZAL)
     except Exception as e:  # noqa: BLE001
         return tool_error(f"{type(e).__name__}: {str(e)[:200]}")
+
+
+# ══ 7. EGY BEJÁRAT, KÉT FORRÁS (12-02, tanulókör — a Kommandant: „a mi új memóriarendszerünk amúgy az alap!”) ══════
+#
+# A régi beszélgetések ALAPJA a TUDÁSBÁZIS (`~/memoria-rag`, a Kommandant gépén): minden beszélgetése (a CLI-átiratok, a
+# web-Claus, a Bridge-üzenetek éjszakai pillanatképe) egy helyen, jelentés szerinti kereséssel. A Bridge a futáron át
+# éri el (`futar_kliens.hiv("tudasbazis")`) — ha a gép ki van kapcsolva, nem. A Bridge saját indexe (fent) a TARTALÉK:
+#   1. a futár nem él (kikapcsolt gép, nincs csatorna, nem Claude-kör) → minden a Bridge-indexből, kimondva;
+#   2. a futár él → a tudásbázis válasza, és MELLÉ a Bridge-index a legutóbbi éjszakai indexelés (04:30, Budapest)
+#      óta jött üzenetekre: azok még nincsenek a tudásbázisban;
+#   3. a nem-keresés alakok (session_id, görgetés, böngészés) a Bridge beszélgetéseit címzik → csak a Bridge-index.
+# A válasz minden darabja megmondja, honnan jött (`forras`), és miért onnan (`miert`).
+
+#: a tudásbázis beszélgetés-forrásai (a futár `tudas.py -f` szűrői: a CLI-átirat, a Bridge-üzenet, a web-Claus, a régi
+#: claude-mem kérdései, a Bridge-viták)
+KB_SZUROK = ("atirat", "bridge_uzenet", "web_atirat", "cm_kerdes", "bridge_vita")
+#: ennyi ideig nem kérdezzük újra a futárt, ha nem nyugtázott (a kikapcsolt gépre nem várunk minden kérdésnél 25 mp-et)
+FUTAR_SZUNET_S = 600
+#: a tudásbázis éjszakai Bridge-pillanatképe és indexelése (Budapest): ami ennél frissebb, az még csak a Bridge-ben van
+EJSZAKAI_INDEX = (4, 30)
+_FUTAR_ALLAPOT: dict = {"kiesett": 0.0, "ok": ""}
+
+
+def friss_hatar(most: float | None = None) -> float:
+    """A legutóbbi éjszakai tudásbázis-indexelés kezdete (unix mp): az ennél újabb Bridge-üzenet még nincs a
+    tudásbázisban."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    bp = ZoneInfo("Europe/Budapest")
+    m = datetime.fromtimestamp(time.time() if most is None else most, bp)
+    h = m.replace(hour=EJSZAKAI_INDEX[0], minute=EJSZAKAI_INDEX[1], second=0, microsecond=0)
+    if h > m:
+        h -= timedelta(days=1)
+    return h.timestamp()
+
+
+def futar_akadaly(modell: str = "", *, most: float | None = None) -> str | None:
+    """Miért NEM kérdezhető most a tudásbázis (None: kérdezhető). Determinisztikus, hívás nélkül."""
+    try:
+        import futar_kliens
+        if modell and not futar_kliens.claude_modell(modell):
+            return f"{futar_kliens.CSAK_CLAUDE} (a kört a(z) {modell} adta)"
+        if not futar_kliens.claude_elerheto():
+            return "az Anthropic most nem elsődleges vagy nincs kulcs — a tudásbázis csak Claude-nak megy ki"
+        if not futar_kliens.bekotve():
+            return "nincs futár-csatorna (Telegram-token) a Bridge-en"
+    except Exception as e:  # noqa: BLE001
+        return f"a futár állapota nem olvasható ({type(e).__name__})"
+    most = time.time() if most is None else most
+    if most - float(_FUTAR_ALLAPOT["kiesett"] or 0) < FUTAR_SZUNET_S:
+        perc = int((most - _FUTAR_ALLAPOT["kiesett"]) // 60)
+        return (f"{_FUTAR_ALLAPOT['ok'] or 'a géped nem válaszolt'} ({perc} perce; {FUTAR_SZUNET_S // 60} percig nem "
+                f"próbálom újra)")
+    return None
+
+
+def _iso_nap(epoch: float | None) -> str | None:
+    return datetime.fromtimestamp(float(epoch), UTC).strftime("%Y-%m-%d") if epoch else None
+
+
+async def kereses_async(args: dict | None, *, modell: str = "", get_db=None, hivo: str = "feldwebel",
+                        aktualis_szal: str = SAJAT_SZAL, futar=None, most: float | None = None) -> dict:
+    """EGY bejárat, két forrás, sorrendben (lásd fent). `futar`: a futár-hívó (teszt; alapból `futar_kliens.hiv`).
+    → szótár: a keresés alakja, `forras` („tudasbazis”, „bridge_index”, „tudasbazis+bridge_index”), `forrasok`
+    (darabonként a forrás, az ok és a találat), `forras_megjegyzes` (egy mondat a Kommandant nyelvén). Sosem dob."""
+    a = {k: v for k, v in (args if isinstance(args, dict) else {}).items()
+         if k in SESSION_SEARCH_SCHEMA["parameters"]["properties"]}
+    query = str(a.get("query") or "").strip()
+    if not query or a.get("session_id") or a.get("around_message_id") is not None:
+        r = json.loads(session_search(**a, hivo=hivo, get_db=get_db, aktualis_szal=aktualis_szal))
+        if r.get("success") is not False:
+            r.update(forras="bridge_index", forras_megjegyzes=(
+                "A Bridge saját beszélgetés-indexe: ez az alak (egy nap olvasása, görgetés, böngészés) csak itt van."))
+        return r
+    most = time.time() if most is None else most
+    try:
+        tol, ig = _ido_ablak(a.get("after"), a.get("before"))
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
+    forrasok: list[dict] = []
+    akadaly = futar_akadaly(modell, most=most)
+    if akadaly is None:
+        try:
+            import futar_kliens
+            param = {"kerdes": query[:futar_kliens.KERDES_PLAFON], "szurok": list(KB_SZUROK), "tol": _iso_nap(tol)}
+            nyers = await (futar or futar_kliens.hiv)("tudasbazis", param, get_db=_get_db(get_db), modell=modell)
+            d = json.loads(nyers)
+        except Exception as e:  # noqa: BLE001 — a futár hibája tartalékra visz, nem állít meg
+            d = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
+        if isinstance(d, dict) and "error" not in d:
+            forrasok.append({"forras": "tudasbazis", "nev": str(d.get("forras") or "a Kommandant tudásbázisa"),
+                             "miert": "az alap: minden korábbi beszélgetés (CLI, web-Claus, Bridge) egy helyen",
+                             "valasz": str(d.get("valasz") or ""), "mp": d.get("mp")})
+        else:
+            akadaly = str((d or {}).get("error") or "a futár nem adott választ")
+            if "nem elérhető" in akadaly or "nem jött válasz" in akadaly:
+                _FUTAR_ALLAPOT.update(kiesett=most, ok=akadaly)
+    kb = bool(forrasok)
+    bi_args = dict(a)
+    if kb:
+        hatar = friss_hatar(most)
+        if ig is not None and ig <= hatar:
+            bi_args = None                      # a kért időszak egésze a tudásbázisban van
+        else:
+            bi_args["after"] = datetime.fromtimestamp(max(hatar, tol or 0), UTC).isoformat(timespec="seconds")
+    if bi_args is not None:
+        bi = json.loads(session_search(**bi_args, hivo=hivo, get_db=get_db, aktualis_szal=aktualis_szal))
+        if not kb or bi.get("results"):
+            forrasok.append({"forras": "bridge_index", "eredmeny": bi, "miert": (
+                "friss: a legutóbbi éjszakai tudásbázis-indexelés óta jött Bridge-üzenetek (még nincsenek a "
+                "tudásbázisban)" if kb else f"tartalék: a tudásbázis most nem érhető el — {akadaly}")})
+    nevek = [f["forras"] for f in forrasok]
+    if kb:
+        megj = ("Előbb a tudásbázisban kerestem (a géped, futár)" + (
+            "; a legutóbbi éjszaka óta jött Bridge-üzenetek a Bridge saját indexéből." if "bridge_index" in nevek
+            else "; a Bridge-indexben nincs újabb találat."))
+    else:
+        megj = f"A tudásbázis most nem érhető el ({akadaly}), ezért a Bridge saját indexéből kerestem."
+    return {"success": True, "mode": "discover", "query": query, "forras": "+".join(nevek) or "—",
+            "forrasok": forrasok, "forras_megjegyzes": megj}
+
+
+def kereses(args: dict | None, **kw) -> str:
+    """A `kereses_async` szinkron bejárata (a Feldwebel-végrehajtó szálból hívja: ott nincs futó eseményhurok; ha
+    mégis van, külön szálon fut). JSON-szöveg. Sosem dob."""
+    import asyncio
+    try:
+        try:
+            asyncio.get_running_loop()
+            fut = True
+        except RuntimeError:
+            fut = False
+        if not fut:
+            return json.dumps(asyncio.run(kereses_async(args, **kw)), ensure_ascii=False)
+        eredmeny: dict = {}
+        t = threading.Thread(target=lambda: eredmeny.update(r=asyncio.run(kereses_async(args, **kw))), daemon=True)
+        t.start()
+        t.join(timeout=300)
+        return json.dumps(eredmeny.get("r") or {"success": False, "error": "a keresés nem fejeződött be"},
+                          ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("beszélgetés-kereső: az egyesített keresés hibázott: %s", e)
+        return tool_error(f"Search failed: {type(e).__name__}: {str(e)[:200]}")

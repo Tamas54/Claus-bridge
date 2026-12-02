@@ -162,7 +162,9 @@ def test_a_feldwebel_eszkoze(get_db):
     _ir(get_db, ALAP + [(f"2026-11-30T08:0{i}:00+00:00", "kommandant", "bridge", f"zaj {i}") for i in range(9)])
     r = json.loads(memoria_mag.vegrehajt("session_search", {"query": "forint", "nem_letezo": 1},
                                          kor={"chat_id": "42"}, modell="claude-sonnet-5-5", get_db=get_db))
-    assert r["count"] == 1 and memoria_mag.tartalom("session_search", json.dumps(r))
+    # 12-02 (tanulókör): egy bejárat, két forrás — a tesztben nincs futár (nincs kulcs), a Bridge-index a tartalék
+    assert r["forras"] == "bridge_index" and r["forrasok"][0]["miert"].startswith("tartalék")
+    assert r["forrasok"][0]["eredmeny"]["count"] == 1 and memoria_mag.tartalom("session_search", json.dumps(r))
     assert B.szandek("mit mondtam múltkor a felmondásról?") and not B.szandek("mi a helyzet a forinttal?")
 
 

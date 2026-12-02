@@ -35,6 +35,8 @@ import ugyintezes as _ugyintezes
 # ELJÁRÁSOK (2026-11-29, Opus-prompt 04): az `eljaras` eszköz (útmutatók + megtanult eljárások), a kör eljárás-állapota,
 # az előtöltés LLM nélkül, a kör végi visszamérés és mentés (eljaras_bekotes.py)
 import eljaras_bekotes as _eljaras
+# TANULÓKÖR (12-02, Hermes h1: tanulokor.py): a kör UTÁN, háttérben — skill és jegyzet a javításból, kérésből, ütemre
+import tanulokor as _tanulokor
 # SAJÁT ADATFORRÁSOK (2026-11-29, Opus-prompt 05): a `sajat_adat` eszköz (Drive, Notion, Obsidian… — adat_bekotes.py);
 # csak Claude-elsődlegességnél kínáljuk, és találattal a kör védett (mint a `tudasbazis`)
 import adat_bekotes as _adat
@@ -819,6 +821,7 @@ def _eljaras_kor(fv):
                           kor_adat={"chat_id": chat_id}) as ek:
             valasz = await fv(text, chat_id, agent_id, **kw)
             _eljaras.zar(ek, valasz)
+            _tanulokor.kor_utan(text, chat_id, szerep=sz, hatter=kw.get("hatter"), ek=ek, valasz=valasz)
             return valasz
     return burok
 

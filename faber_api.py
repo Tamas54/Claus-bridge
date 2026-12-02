@@ -170,6 +170,7 @@ async def api_futas_zar(request, sz):
     mezok = {m: d.get(m) for m in ("allapot", "koltseg_usd", "session_id", "pr_szam", "pr_fej_sha", "diffstat",
                                     "teszt_ok", "jelek", "megjegyzes", "kerelem")}
     f = _sor().futas_zar(int(request.path_params["fid"]), munkas=sz, **mezok)
+    __import__("tanulokor").faber_utan(f, sor=_sor())      # 12-02: a futás utáni tanulókör (háttérben, sosem dob)
     return JSONResponse(f)
 
 
