@@ -771,6 +771,8 @@ async def _lepes(fid: int) -> bool:
             tools = await feladat_ugynok.eszkoz_definiciok(forras, sf=False, ugynok=u)
             hivo = feladat_ugynok.chat_modellel(MODELL, chat=_DEPS.get("chat"))
             vh = feladat_ugynok.vegrehajto(forras, fny, get_db=_get_db(), u=u, szamla=szamla, chat=_DEPS.get("chat"))
+            # MUNKASOR (2026-12-02, Hermes 2. hullám): a feladat bonthat munkasorra (csak MUNKASOR_MOD=el); sosem dob
+            tools, vh = __import__("munkasor_bekotes").feladat_lepes_eszkoz(fid, tools, vh)
             hurok = {"purpose": cel(fid), "szamla": szamla, "vegrehajto": vh, "tar": kivonat.EredmenyTar(),
                      "cache_rendszer": "1h", "zaro_eszkozzel": True}
             uzenetek = [{"role": "system", "content": mag()},

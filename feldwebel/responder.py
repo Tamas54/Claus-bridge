@@ -67,6 +67,9 @@ import ful as _ful
 # PULT (2026-11-30, Opus-prompt 12/8): a saját termékek (Lexonomics, Echolot, Studio, StatData) összesített
 # telemetriája (`pult`); csak Claude-elsődlegességnél, halasztva, a rejtett `pult` kategóriában; csak olvas
 import pult as _pult
+# MUNKASOR (2026-12-02, Hermes 2. hullám): egy munka bontása kártyákra (`munkasor`); csak Claude-elsődlegességnél,
+# halasztva, a rejtett `munkasor` kategóriában, csak kimondott szándékra előtöltve
+import munkasor_bekotes as _munkasor
 # ÜGYVIVŐ (2026-11-30, Opus-prompt 14): a Kommandant ügyét hetekig viszi a létra szerint (`ugyvivo`); csak
 # Claude-elsődlegességnél, halasztva, a rejtett `ugyvivo` kategóriában; „#V3 nyisd meg / elfogadom / lezárom”, „hol tart
 # a dugattyú?” LLM nélkül. A megnyitás és minden döntés a bizalmi kapun át, a Kommandant szavára
@@ -1075,6 +1078,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             # is elindítaná: ilyenkor kimarad (a modell a betöltővel maga kérheti) — a plafon miatt (pult.HELYETTESIT)
             kategoriak = [k for k in kategoriak if k not in _pult.HELYETTESIT]
         kategoriak = list(kategoriak) + [_pult.KATEGORIA]
+    if _munkasor.ESZKOZ in elerheto and _munkasor.szandek(text):     # MUNKASOR: „bontsd szét”, „#M12”, raj
+        kategoriak = list(kategoriak) + [_munkasor.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -1836,7 +1841,7 @@ async def _eszkozkeszlet() -> list:
               + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok()
               + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + _emberek.eszkoz_definiciok()
               + _ful.eszkoz_definiciok() + _pult.eszkoz_definiciok() + _ugyvivo.eszkoz_definiciok()
-              + _erintettseg.eszkoz_definiciok()
+              + _erintettseg.eszkoz_definiciok() + _munkasor.eszkoz_definiciok()
               + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
@@ -2074,6 +2079,9 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # PULT (12/8): a saját termékek összesített telemetriája — csak Claude-modellnek; csak olvas. Termék nélkül a
         # Kommandant mostani üzenete (`kor["text"]`) dönt
         return await _pult.hiv(args or {}, modell=modell, kor=kor)
+    if name == _munkasor.ESZKOZ:
+        # MUNKASOR (Hermes 2. hullám): szervezőként (tábla, bontás, raj, felold); csak Claude-modellnek
+        return await _munkasor.hiv(args or {}, kor=kor, modell=modell)
     if name == _gep.ESZKOZ:
         # SAJÁT GÉP (07/B): a kód a zárkában; kínai modell nem futtat (kimondott hiba), a hálózatos mód a saját kapuján
 

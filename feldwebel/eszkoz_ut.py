@@ -564,6 +564,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # a kód tölti elő (`erintettseg.szandek`). Csak Claude-körben van az eszköz a készletben.
     "erintettseg": {"leiras": "mi érinti a Kommandantot (Érintettség)", "eszkozok": ("erintettseg",),
                     "utmutato": U_ERINTETTSEG},
+    # 12-02 (Hermes 2. hullám): a munkasor — „bontsd szét”, „#M12”, raj; a szándékra a kód tölti elő
+    # (`munkasor_bekotes.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "munkasor": __import__("munkasor_bekotes").REJTETT_KATEGORIA,
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

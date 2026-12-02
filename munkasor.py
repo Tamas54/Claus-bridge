@@ -173,7 +173,8 @@ TABLAK: dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]] = {
     "munkasor_kapcsolat": (("id", "tabla_id", "szulo", "gyerek"), (), False),
     "munkasor_futas": (("id", "kartya_id", "tabla_id", "szerep", "status", "forras_status", "claim_lock",
                         "claim_expires", "munkas", "peldany", "munkas_indult", "eletjel", "max_futas_s", "kezdet",
-                        "veg", "kimenet", "osszegzes", "metaadat", "hiba", "usd"), ("metaadat",), False),
+                        "veg", "kimenet", "osszegzes", "metaadat", "hiba", "usd", "bizonyitek"), ("metaadat", "bizonyitek"),
+                       False),
     "munkasor_esemeny": (("id", "kartya_id", "tabla_id", "futas_id", "fajta", "adat", "ido"), ("adat",), False),
     "munkasor_megjegyzes": (("id", "kartya_id", "tabla_id", "szerzo", "szoveg", "ido"), (), False),
     "munkasor_peldany": (("id", "gep", "indult", "eletjel"), (), True),
@@ -258,7 +259,8 @@ CREATE TABLE IF NOT EXISTS munkasor_futas (
     osszegzes      text,
     metaadat       jsonb,
     hiba           text,
-    usd            double precision NOT NULL DEFAULT 0
+    usd            double precision NOT NULL DEFAULT 0,
+    bizonyitek     jsonb
 );
 CREATE INDEX IF NOT EXISTS munkasor_futas_kartya ON munkasor_futas (kartya_id, kezdet);
 CREATE TABLE IF NOT EXISTS munkasor_esemeny (
@@ -581,6 +583,10 @@ class KeszKontextus:
     fantom: list = field(default_factory=list)
     atnezesbol: bool = False
     ki: Optional[str] = None
+    #: a FUTTATÓ által látott kimenetek (a modell szava nem az): a kártya korábbi futásaié + a mostanié — a
+    #: bizonyítéknapló (h2-kapu) alakjában: {eszkoz, eredmeny, args} | {parancs, exit_code, kimenet} | {teszt: {...}}
+    #: | {termek, hivatkozas}
+    bizonyitek: list = field(default_factory=list)
 
 
 def _erdemi(s) -> bool:
@@ -625,6 +631,49 @@ def kesz_kapuk_beallit(kapuk: list[tuple[str, Callable]] | None) -> None:
 
 def kesz_kapuk() -> list[str]:
     return [n for n, _ in _KESZ_KAPUK]
+
+
+def bizonyitek_kartya(k: KeszKontextus) -> dict:
+    """A kártya a bizonyítéknapló alakjában: `munka` = `munkasor:<id>` (a napló kulcsa), és ha a kártya adata
+    megadja, `ellenorzo_parancsok` / `elvart_hatokor`."""
+    adat = k.kartya.get("adat") or {}
+    d = {"id": k.kartya.get("id"), "munka": f"munkasor:{k.kartya.get('id')}", "cim": k.kartya.get("cim"),
+         "atnezesbol": k.atnezesbol}
+    for x in ("ellenorzo_parancsok", "elvart_hatokor"):
+        if adat.get(x):
+            d[x] = adat[x]
+    return d
+
+
+def kesz_kapu_bizonyitekkal(nev: str, fn: Callable[[dict, list], tuple]) -> None:
+    """Egy `(kartya, bizonyitek) → (ok, indok)` alakú kapu (a h2-kapu `bizonyiteknaplo.kesz_kapu`-ja) a láncba —
+    a bekötés egy sor: `munkasor.kesz_kapu_bizonyitekkal("bizonyitek", bizonyiteknaplo.kesz_kapu)`."""
+    def kapu(k: KeszKontextus) -> Optional[str]:
+        ok, indok = fn(bizonyitek_kartya(k), list(k.bizonyitek or []))
+        return None if ok else (str(indok or "nincs igazolva"))
+    kesz_kapu_hozzaad(nev, kapu)
+
+
+_BIZONYITEK_KULCSOK = ("eszkoz", "eredmeny", "args", "parancs", "exit_code", "kimenet", "pipeline_status", "teszt",
+                       "termek", "hivatkozas", "teljes")
+BIZONYITEK_MAX = 30
+BIZONYITEK_KAR = 2_000
+
+
+def bizonyitek_tisztit(elemek) -> list[dict]:
+    """A futtató bizonyítékai tárolható alakban: csak a napló alakjai, mezőnként 2000 karakter, futásonként 30."""
+    ki = []
+    for x in (elemek or [])[-BIZONYITEK_MAX:]:
+        if not isinstance(x, dict):
+            continue
+        d = {}
+        for kulcs in _BIZONYITEK_KULCSOK:
+            if kulcs in x:
+                v = x[kulcs]
+                d[kulcs] = _rovid(v, BIZONYITEK_KAR) if isinstance(v, str) else v
+        if d.get("eszkoz") or d.get("parancs") is not None or isinstance(d.get("teszt"), dict) or d.get("termek"):
+            ki.append(json.loads(json.dumps(d, ensure_ascii=False, default=str)))
+    return ki
 
 
 def _kapu_itel(ctx: KeszKontextus) -> tuple[Optional[str], str]:
@@ -728,7 +777,7 @@ def _szulok(t, kid) -> list[int]:
 
 
 def _vegez_futast(t, k: dict, *, kimenet: str, status: Optional[str] = None, osszegzes=None, hiba=None,
-                  metaadat=None) -> Optional[int]:
+                  metaadat=None, bizonyitek=None) -> Optional[int]:
     """A futó próbálkozás zárása (kanban_db._end_run); None, ha nem volt futás. A kártya `current_run_id`-je nullázódik:
     az invariáns („current_run_id NULL ⇔ a futás lezárt”) minden úton tart."""
     rid = k.get("current_run_id")
@@ -739,7 +788,8 @@ def _vegez_futast(t, k: dict, *, kimenet: str, status: Optional[str] = None, oss
         t.ir(F, rid, status=status or kimenet, kimenet=kimenet, veg=_most(), claim_expires=None,
              osszegzes=_rovid(osszegzes, OSSZEGZES_MAX) if osszegzes is not None else r.get("osszegzes"),
              hiba=_rovid(hiba, HIBA_MAX * 8) if hiba is not None else r.get("hiba"),
-             metaadat=metaadat if metaadat is not None else r.get("metaadat"))
+             metaadat=metaadat if metaadat is not None else r.get("metaadat"),
+             **({"bizonyitek": bizonyitek_tisztit(bizonyitek)} if bizonyitek else {}))
     t.ir(K, k["id"], current_run_id=None)
     k["current_run_id"] = None
     return int(rid)
@@ -760,8 +810,9 @@ def _szintetikus_futas(t, k: dict, *, kimenet: str, osszegzes=None, hiba=None, m
 
 
 def _vegez_vagy_szintetikus(t, k, *, kimenet, status, osszegzes=None, metaadat=None, szintetikus: bool,
-                            szerep=_NINCS) -> Optional[int]:
-    rid = _vegez_futast(t, k, kimenet=kimenet, status=status, osszegzes=osszegzes, metaadat=metaadat)
+                            szerep=_NINCS, bizonyitek=None) -> Optional[int]:
+    rid = _vegez_futast(t, k, kimenet=kimenet, status=status, osszegzes=osszegzes, metaadat=metaadat,
+                        bizonyitek=bizonyitek)
     if rid is None and szintetikus:
         rid = _szintetikus_futas(t, k, kimenet=kimenet, osszegzes=osszegzes, metaadat=metaadat, szerep=szerep)
     return rid
@@ -1172,7 +1223,7 @@ def _letrehozott_ellenoriz(t, k: dict, ids) -> tuple[list, list]:
 
 def kesz(kid, *, osszegzes: Optional[str] = None, eredmeny: Optional[str] = None, metaadat: Optional[dict] = None,
          letrehozott: Optional[Iterable] = None, futas_id=None, eroltetett: bool = False,
-         ki: Optional[str] = None) -> dict:
+         ki: Optional[str] = None, bizonyitek: Optional[list] = None) -> dict:
     """`running|ready|blocked|review → done` (kanban_db.complete_task), a kész-kapun át. → {"ok", "status", "ok_szoveg"}.
 
     * Nyitott szülővel nem zár (a szülő közben újranyílhatott) — a válasz megnevezi a szülőket.
@@ -1197,15 +1248,18 @@ def kesz(kid, *, osszegzes: Optional[str] = None, eredmeny: Optional[str] = None
         atiranyit = bool(k.get("ellenor")) and not atnezesbol and k["status"] in ("running", "ready")
         igazolt, fantom = _letrehozott_ellenoriz(t, k, letrehozott)
         tb = t.sor(T, k["tabla_id"]) or {}
+        # a kártya korábbi futásainak bizonyítéka (a megvalósítóé az ellenőr jóváhagyásakor) + a mostani futásé
+        korabbi = [b for r in t.sorok(F, {"kartya_id": kid}) for b in (r.get("bizonyitek") or [])]
     if atiranyit:
         if fantom:
             _kesz_elutasit(kid, hermes_kesz_kapu(KeszKontextus(k, tb, futas, osszegzes, eredmeny, metaadat,
                                                                fantom=fantom)) or "fantom", "hermes")
         ok, ok_szoveg = atnezest_ker(kid, osszegzes=osszegzes or eredmeny, metaadat=metaadat, futas_id=futas_id,
-                                     eroltetett=eroltetett)
+                                     eroltetett=eroltetett, bizonyitek=bizonyitek)
         return {"ok": ok, "status": "review" if ok else k["status"], "atiranyitva": True, "ok_szoveg": ok_szoveg}
     ctx = KeszKontextus(kartya=k, tabla=tb, futas=futas, osszegzes=osszegzes, eredmeny=eredmeny, metaadat=metaadat,
-                        letrehozott=igazolt, fantom=fantom, atnezesbol=atnezesbol, ki=ki)
+                        letrehozott=igazolt, fantom=fantom, atnezesbol=atnezesbol, ki=ki,
+                        bizonyitek=korabbi + bizonyitek_tisztit(bizonyitek))
     elutasitas, kapu = _kapu_itel(ctx)
     if elutasitas:
         _kesz_elutasit(kid, elutasitas, kapu, osszegzes=osszegzes)
@@ -1225,7 +1279,8 @@ def kesz(kid, *, osszegzes: Optional[str] = None, eredmeny: Optional[str] = None
             "eredmeny"), befejezve=most, claim_lock=None, claim_expires=None, block_kind=None, block_recurrences=0,
              consecutive_failures=0, last_failure_error=None)
         atadas = osszegzes if osszegzes is not None else eredmeny
-        rid = _vegez_futast(t, k, kimenet="completed", status="done", osszegzes=atadas, metaadat=metaadat)
+        rid = _vegez_futast(t, k, kimenet="completed", status="done", osszegzes=atadas, metaadat=metaadat,
+                            bizonyitek=bizonyitek)
         if rid is None and (osszegzes or metaadat or eredmeny or elozo == "review"):
             s_o, s_m = atadas, metaadat
             if elozo == "review" and not s_o and not s_m:
@@ -1354,7 +1409,8 @@ def _elozo_ellenor(t, kid):
 
 
 def atnezest_ker(kid, *, osszegzes: Optional[str], metaadat: Optional[dict] = None, ellenor: Optional[str] = None,
-                 futas_id=None, eroltetett: bool = False) -> tuple[bool, Optional[str]]:
+                 futas_id=None, eroltetett: bool = False, bizonyitek: Optional[list] = None
+                 ) -> tuple[bool, Optional[str]]:
     """`running|ready → review` (kanban_db.request_review): a kártya az ellenőré lesz (`szerep` = ellenőr), a
     megvalósító az eseményen marad (a visszadobás hozzá talál vissza). A blokk-ismétlődést nem érinti — az átnézés
     nem blokk. Élő foglalást csak a saját futás vagy `eroltetett` zárhat."""
@@ -1388,7 +1444,7 @@ def atnezest_ker(kid, *, osszegzes: Optional[str], metaadat: Optional[dict] = No
         t.ir(K, kid, status="review", claim_lock=None, claim_expires=None,
              **({"szerep": ell} if ell else {}))
         rid = _vegez_vagy_szintetikus(t, k, kimenet="review_requested", status="review", osszegzes=osszegzes,
-                                      metaadat=metaadat, szintetikus=True, szerep=megval)
+                                      metaadat=metaadat, szintetikus=True, szerep=megval, bizonyitek=bizonyitek)
         _esemeny(t, k, "review_requested", {"summary": _elso_sor(osszegzes) or None, "implementer": megval,
                                             "reviewer": ell}, futas_id=rid)
     return True, None

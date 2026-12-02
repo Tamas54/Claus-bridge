@@ -113,6 +113,8 @@ import automatizmus
 import elokeszites
 # FELADAT-FŐKÖNYV (2026-11-30, Opus-prompt 08/B): az egyszeri, több lépéses, a Kommandantra is váró munka
 import feladat_fokonyv
+# MUNKASOR (2026-12-02, Hermes 2. hullám): egy feladat bontása több munkásra — munkasor.py + munkasor_bekotes.py
+import munkasor_bekotes
 import bejovo
 import ai_task_or
 # FÜL (2026-11-30, Opus-prompt 12/7): a Kommandant felvett megbeszélése → átirat → teendő-javaslat → tudásbázis
@@ -13950,6 +13952,10 @@ try:
     })
 except Exception as _fae:  # noqa: BLE001
     logger.error("Faber-sor (faber_api) bekötése bukott (a Bridge megy tovább): %s", _fae, exc_info=True)
+try:    # MUNKASOR (2026-12-02): a Faber útjai a munkasorhoz, ugyanazon a kapun (/api/faber/sor/munkasor/<művelet>)
+    munkasor_bekotes.regisztral(mcp)
+except Exception as _mse:  # noqa: BLE001
+    logger.error("munkasor: a Faber-utak bekötése bukott (a Bridge megy tovább): %s", _mse, exc_info=True)
 
 # ── PYTHIA B3: publikus DELPHOI SaaS MCP-kapu — MÁSODIK, IZOLÁLT FastMCP-app ──
 # a fő Starlette-appban. A fő `mcp` custom-route listája Starlette BaseRoute-okat
@@ -14839,6 +14845,8 @@ async def _cron_loop():
             # FELADAT-FŐKÖNYV (2026-11-30, 08/B): a várakozó feladatok kódból (oldalváltozás, fájl, időpont — modell
             # nélkül), a munkapadon eldőlt javaslatok, az újraindulás után folytatódó feladatok (feladat_fokonyv.py)
             feladat_fokonyv.cron_lepes(now_local)
+            # MUNKASOR (2026-12-02, Hermes 2. hullám): a diszpécser egy köre (MUNKASOR_MOD: ki | arnyek (alap) | el)
+            munkasor_bekotes.cron_lepes(now_local, get_db=get_db)
             # AI-TASK ŐR (2026-12-01, ai_task_or.py): az induláskor lezárt (újraindulás) és a futás közben elakadt
             # Pyramid-feladatokról EGY értesítés — a csend helyett kimondott bukás; a Coordinator ügye így lezárulhat
             if _AI_TASK_INDULASKOR:

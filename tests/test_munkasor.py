@@ -592,3 +592,33 @@ def test_tick_tabla_kerete(m):
     ms.tabla_koltes(tb, 1.2)
     e = ms.tick(szerepek=["kutato"], inditas=lambda k: None)
     assert e.kihagyva == [(a, "a tábla kerete elfogyott")] and ms.kartya(a)["status"] == "ready"
+
+
+# ── 11. a bizonyítéknapló alakja (h2-kapu: kesz_kapu(kartya, bizonyitek) → (ok, indok)) ──────────────────────
+
+def test_bizonyitekos_kapu_a_futtato_bizonyitekat_latja_a_megvalositoet_is(m):
+    latott = []
+
+    def naplo_kapu(kartya, bizonyitek):
+        latott.append((kartya, bizonyitek))
+        ok = any(b.get("eszkoz") == "web_fetch" for b in bizonyitek)
+        return ok, "igazolva" if ok else "nincs igazolva — eszköz-bizonyíték nélkül"
+    ms.kesz_kapu_bizonyitekkal("bizonyitek", naplo_kapu)
+    a = ms.letrehoz(m.tabla, "rész", szerep="kutato", ellenor="ellenor",
+                    adat={"ellenorzo_parancsok": ["pytest -q"], "elvart_hatokor": "teljes"})
+    k = foglal(a)
+    ms.kesz(a, osszegzes="kész", futas_id=k["current_run_id"],
+            bizonyitek=[{"eszkoz": "web_fetch", "args": {"url": "https://x.hu"}, "eredmeny": "x" * 5000},
+                        {"modell_szerint": "minden zöld"}])
+    assert len(ms.futasok(a)[-1]["bizonyitek"][0]["eredmeny"]) == ms.BIZONYITEK_KAR                 # tárolva, vágva
+    assert len(ms.futasok(a)[-1]["bizonyitek"]) == 1                                      # az állítás nem bizonyíték
+    e = ms.foglal_atnezes(a, munkas="e", peldany=None)
+    assert ms.kesz(a, osszegzes="megfelel", futas_id=e["current_run_id"])["status"] == "done"
+    kartya, bizonyitek = latott[-1]
+    assert kartya["munka"] == f"munkasor:{a}" and kartya["elvart_hatokor"] == "teljes"
+    assert kartya["ellenorzo_parancsok"] == ["pytest -q"] and kartya["atnezesbol"] is True
+    assert bizonyitek[0]["eszkoz"] == "web_fetch"            # a megvalósító futásáé, az ellenőr jóváhagyásakor
+    b = ms.letrehoz(m.tabla, "bizonyíték nélkül")
+    kb = foglal(b)
+    with pytest.raises(ms.KeszElutasitva, match="eszköz-bizonyíték nélkül"):
+        ms.kesz(b, osszegzes="kész", futas_id=kb["current_run_id"])

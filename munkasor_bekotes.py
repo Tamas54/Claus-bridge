@@ -371,7 +371,7 @@ async def _munkas_kor(k: dict) -> float:
     u = {"rid": 0, "nev": ms._rovid(f"{ms.jel(kid)} {k['cim']}", 80), "modell": modell, "tudasbazis_erintett": True,
          "vitapartnerek": [{"id": "opus", "nev": feladat_ugynok.VITA_FIX["opus"]}], "utasithat": [], "vita_max": 2,
          "azon": f"munkasor:{kid}", "cel_alap": cel(k, "eszkoz")}
-    allapot: dict = {"vege": None}
+    allapot: dict = {"vege": None, "bizonyitek": []}
     hatokor = Hatokor(ki=ms.jel(kid), kartya_id=kid, futas_id=fid, tabla_id=int(k["tabla_id"]), munkas=True,
                       ellenor_mod=futas.get("forras_status") == "review", allapot=allapot)
     eletjel_ido: dict = {}
@@ -389,7 +389,11 @@ async def _munkas_kor(k: dict) -> float:
             if nev == ESZKOZ:
                 return json.dumps(await _szalon(vegrehajt, str((args or {}).get("muvelet") or ""), args or {},
                                                 hatokor), ensure_ascii=False, default=str)
-            return await vh0(nev, args, modell_)
+            eredmeny = await vh0(nev, args, modell_)
+            # BIZONYÍTÉK: amit a FUTTATÓ látott (az eszköz és a valódi eredménye) — a modell szava nem az; a lezáró
+            # hívás ezt adja a kész-kapunak (a bizonyítéknapló alakjában), és a futás sorára kerül
+            allapot["bizonyitek"].append({"eszkoz": nev, "args": args, "eredmeny": str(eredmeny)[:ms.BIZONYITEK_KAR]})
+            return eredmeny
         hurok = {"purpose": cel(k), "szamla": szamla, "vegrehajto": vh, "tar": kivonat.EredmenyTar(),
                  "cache_rendszer": "1h", "zaro_eszkozzel": True}
         uzenetek = [{"role": "system", "content": mag()},
@@ -753,6 +757,15 @@ def _vegrehajt(m: str, a: dict, h: Hatokor) -> dict:
         return _hiba(f"munkásként a(z) {m!r} nem hívható: a te dolgod a kártyád ({ms.jel(h.kartya_id)})")
     kid = _szam(a.get("kartya")) or (h.kartya_id if (h.munkas or h.kulso) else None)
     fid = _szam(a.get("futas")) if h.kulso else h.futas_id
+    # a bizonyíték a FUTTATÓÉ: a Bridge-munkásnál a gyűjtött eszközhívások; a külső munkásnál (Faber) a saját futtatója
+    # küldi (hitelesített kulccsal); a modell argumentuma soha nem bizonyíték
+    if h.munkas:
+        bizonyitek = list(h.allapot.get("bizonyitek") or [])
+    elif h.kulso:
+        b = a.get("bizonyitek")
+        bizonyitek = b if isinstance(b, list) else ([b] if isinstance(b, dict) else [])
+    else:
+        bizonyitek = []
     if h.munkas and m in LEZARO and kid != h.kartya_id:
         return _hiba(f"csak a saját kártyádat zárhatod le ({ms.jel(h.kartya_id)})")
     if h.munkas and h.allapot.get("vege") and m in LEZARO + ("eletjel",):
@@ -790,7 +803,7 @@ def _vegrehajt(m: str, a: dict, h: Hatokor) -> dict:
         if m == "kesz":
             out = ms.kesz(kid, osszegzes=a.get("osszegzes"), eredmeny=a.get("eredmeny"),
                           metaadat=a.get("metaadat") if isinstance(a.get("metaadat"), dict) else None,
-                          letrehozott=a.get("letrehozott") or None, futas_id=fid, ki=h.ki)
+                          letrehozott=a.get("letrehozott") or None, futas_id=fid, ki=h.ki, bizonyitek=bizonyitek)
             if out.get("ok"):
                 h.allapot["vege"] = out["status"]
                 return {"ok": True, "status": out["status"], "uzenet": _uzenet("review" if out["status"] == "review"
@@ -799,7 +812,7 @@ def _vegrehajt(m: str, a: dict, h: Hatokor) -> dict:
         if m == "atnezes":
             ok, ok_ = ms.atnezest_ker(kid, osszegzes=a.get("osszegzes"), ellenor=_szerep(a.get("ellenor"), alap=False),
                                       metaadat=a.get("metaadat") if isinstance(a.get("metaadat"), dict) else None,
-                                      futas_id=fid)
+                                      futas_id=fid, bizonyitek=bizonyitek)
             if ok:
                 h.allapot["vege"] = "review"
                 return {"ok": True, "status": "review", "uzenet": _uzenet("review", k)}
@@ -1008,9 +1021,10 @@ ms.jelzes_horog_hozzaad("fokonyv", _fokonyv_jelzes)
 
 def feladat_lepes_eszkoz(fid, tools: list, vh: Callable) -> tuple[list, Callable]:
     """A FŐKÖNYV LÉPÉSÉNEK horga (feladat_fokonyv._lepes): a feladat a saját lépéséből bonthat munkasorra — a tábla a
-    feladathoz kötődik, az eredmény visszafut. `ki` módban változatlan. Sosem dob."""
+    feladathoz kötődik, az eredmény visszafut. CSAK `el` módban: árnyékban a Bridge munkásai nem indulnak, és a
+    feladat egy soha el nem induló táblára várna. Sosem dob."""
     try:
-        if mod() == "ki":
+        if mod() != "el":
             return tools, vh
         h = Hatokor(ki=f"#F{int(fid)}", fokonyv_id=int(fid))
 
