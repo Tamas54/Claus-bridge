@@ -310,3 +310,40 @@ def test_eszkoz_nelkuli_ai_query_nem_kap_eszkoz_direktivat(ai_kapu, monkeypatch)
 def test_eszkoz_direktiva_kell():
     assert vk.eszkoz_direktiva_kell(False) is True
     assert vk.eszkoz_direktiva_kell(True) is False
+
+
+# ══ 5. A KULCS MELLÉKHATÁSA: „CSAK GONDOLKODÓ” KISZOLGÁLÓ ═══════════════════════════════════════════════════════
+
+def test_csak_gondolkodo_kiszolgalo_400_utan_a_kapcsolo_lekerul_a_kulcs_marad(venice, monkeypatch):
+    """MÉRVE 12-02: egy kulcs a GLM-et olyan kiszolgálóhoz vitte, amelyik a `disable_thinking`-et 400-zal dobja
+    („GLM-5.3 is a thinking-only model; disabling thinking … is not supported”). Kulcs nélkül ez véletlenszerűen
+    ugyanígy előfordul. A közös tölcsér önjavítása (`_SF_DROPPABLE_PARAMS`) leveszi a gondolkodás-kapcsolót és
+    újrapróbál — ugyanazzal a kulccsal, tehát ugyanott, ahol a cache él."""
+    import asyncio
+    import httpx
+    import server
+    from tests.test_sf_selfheal import FakeResp, FakeSF
+
+    async def _azonnal(_s):
+        return None
+    monkeypatch.setattr(asyncio, "sleep", _azonnal)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    llm_kapu.sf_megszakito.alaphelyzet()
+    fake = FakeSF([FakeResp(400, '{"error":"GLM-5.3 is a thinking-only model; disabling thinking '
+                                 '(reasoning_effort=\'none\') is not supported."}'),
+                   FakeResp(200, "", {"model": "z-ai-glm-5-3", "choices": [{"message": {"content": "kész"},
+                                                                             "finish_reason": "stop"}],
+                                      "usage": {"prompt_tokens": 3000, "completion_tokens": 5,
+                                                "prompt_tokens_details": {"cached_tokens": 2048}},
+                                      "cost": {"usd": 0.001}})])
+    monkeypatch.setattr(httpx, "AsyncClient", fake)
+    monkeypatch.setattr(server, "SILICONFLOW_API_KEY", "teszt-kulcs")
+    p = {**_body(model="zai-org/GLM-5.3"), "thinking": {"type": "disabled"}, "max_tokens": 2000}
+    data, err, notes = asyncio.run(server.sf_chat(p, purpose="agora/komment/glm53"))
+    assert err is None and data["choices"][0]["message"]["content"] == "kész"
+    elso, masodik = fake.calls
+    assert elso["venice_parameters"].get("disable_thinking") is True
+    assert "disable_thinking" not in masodik["venice_parameters"]
+    assert elso["prompt_cache_key"] == masodik["prompt_cache_key"]
+    assert any("thinking" in n for n in notes)                           # kimondva
+    assert vk.osszesito()["celok"]["agora/komment"]["cache_olvas"] == 2048
