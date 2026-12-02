@@ -26,9 +26,15 @@ A SORREND A KÖRBEN (ki kapja előbb a Kommandant üzenetét):
      csak eszközt töltenek elő, ezért többen is egyszerre illhetnek.
   3. (2. kör) a tanulókör „tanuld meg / ebből csinálj skillt”-je.
 
+SAJÁT ESZKÖZ ELŐBB (egyesítés, 2. kör): ha egy átvett útmutató ugyanazt tudja, mint a Bridge saját eszköze (pl. a
+Hermes `meeting-action-items` skillje és a Fül: a megbeszélés teendői), az útmutató fejlécében `helyette: <eszköz>`; ha
+az eszköz szándéka elkapja a mondatot, az útmutató NEM töltődik elő (`eljaras.illok`) — a saját eszköz viszi, a kör nem
+drágul. Az eszközök: `SAJAT_ESZKOZ`.
+
 MIT AD
 ------
-`JEGYZEK`, `mind(szoveg)`, `valaszolo(szoveg)` (az első VÁLASZOLÓ felismerő a sorrend szerint, vagy None).
+`JEGYZEK`, `mind(szoveg)`, `valaszolo(szoveg)` (az első VÁLASZOLÓ felismerő a sorrend szerint, vagy None),
+`sajat_eszkoz(nev, szoveg)` (a Bridge saját eszközének szándéka elkapja-e).
 """
 from __future__ import annotations
 
@@ -113,3 +119,21 @@ def valaszolo(szoveg: str) -> str | None:
             except Exception:  # noqa: BLE001
                 continue
     return None
+
+
+def _ful(s: str) -> bool:
+    import ful
+    return ful.szandek(s)
+
+
+#: a Bridge saját eszközei, amelyek egy átvett útmutatót kiváltanak (`helyette:` a fejlécben) — név → szándék
+SAJAT_ESZKOZ: dict[str, Callable[[str], bool]] = {"ful": _ful}
+
+
+def sajat_eszkoz(nev: str, szoveg: str) -> bool:
+    """A Bridge `nev` eszközének szándéka elkapja-e a mondatot. Ismeretlen név vagy hiba: False (az útmutató marad)."""
+    fv = SAJAT_ESZKOZ.get(str(nev or "").strip())
+    try:
+        return bool(fv and fv(szoveg))
+    except Exception:  # noqa: BLE001
+        return False

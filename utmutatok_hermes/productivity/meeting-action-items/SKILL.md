@@ -3,6 +3,7 @@ name: meeting-action-items
 description: "Turn meeting notes into cited decisions, owners, tickets."
 kulcsszavak: "!jegyzokonyv, !meeting, ertekezlet, megbeszeles, felelos, dontesek, teendo"
 vegrehajto: bridge
+helyette: ful
 version: 0.1.0
 author: Ben Barclay (benbarclay), Hermes Agent
 license: MIT

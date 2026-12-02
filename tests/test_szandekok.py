@@ -36,3 +36,15 @@ def test_a_valaszolo_sorrend_a_faber_elol():
 def test_a_jegyzek_nevei_egyediek_es_mindnek_van_peldaja():
     nevek = [f.nev for f in SZ.JEGYZEK]
     assert len(nevek) == len(set(nevek)) and all(f.pelda and f.hol for f in SZ.JEGYZEK)
+
+
+def test_a_sajat_eszkoz_elobb_a_fulre_a_hermes_utmutato_nem_toltodik_elo():
+    """Egyesítés (2. kör): a megbeszélés teendőit a Fül adja — a Hermes `meeting-action-items` (helyette: ful) a
+    Fül-kérdésre nem töltődik elő (a tipikus Fül-kör nem drágul); beillesztett jegyzőkönyvre igen."""
+    import eljaras
+    import pgtar
+    t = eljaras.Eljarastar(pgtar.MemKv())
+    assert SZ.sajat_eszkoz("ful", "Milyen teendők jöttek ki a tegnapi megbeszélésből?")
+    assert [x["nev"] for x in t.illok("Milyen teendők jöttek ki a tegnapi megbeszélésből?")] == []
+    assert "meeting-action-items" in [x["nev"] for x in t.illok("Írd ki a teendőket ebből a megbeszélés-jegyzőkönyvből")]
+    assert not SZ.sajat_eszkoz("nincs-ilyen", "bármi")

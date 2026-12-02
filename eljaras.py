@@ -415,6 +415,12 @@ class Eljarastar:
             fajta = "tanult" if e.pg else "utmutato"
             if e.kulcsszavak:
                 hit = [k for k in e.kulcsszavak if re.search(r"(?<![a-z0-9])" + re.escape(k.lstrip("!")), s)]
+                # egyesítés (12-02): az átvett útmutató helyett a Bridge saját eszköze, ha annak szándéka elkapja a
+                # kérdést (`helyette: ful` — a felvett megbeszélés teendői a Fülé), és a kérdés nem nevezi meg a
+                # skill saját tárgyát (`!` kulcsszó, pl. a beillesztett jegyzőkönyv): a kör nem drágul a duplikátummal
+                if ((e.meta or {}).get("helyette") and not any(k.startswith("!") for k in hit)
+                        and __import__("szandekok").sajat_eszkoz(e.meta["helyette"], szoveg)):
+                    continue
                 if len(hit) >= 2 or any(k.startswith("!") for k in hit):
                     ki.append({"nev": nev, "fajta": fajta, "pont": len(hit)})
                 continue
