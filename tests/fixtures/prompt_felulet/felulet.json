@@ -1,6 +1,6 @@
 {
  "feldwebel": {
-  "eszkoz_db": 86,
+  "eszkoz_db": 87,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -41,6 +41,7 @@
    "utazas",
    "memory",
    "session_search",
+   "signal_kuld",
    "lexonomics",
    "medical",
    "echolot",
@@ -91,12 +92,12 @@
    "eszkoztar",
    "eredmeny_lapoz"
   ],
-  "mag_eszkoz_token": 3101,
+  "mag_eszkoz_token": 3102,
   "rendszer_kar": 9884,
   "rendszer_token": 5342
  },
  "leutnant": {
-  "eszkoz_db": 86,
+  "eszkoz_db": 87,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -137,6 +138,7 @@
    "utazas",
    "memory",
    "session_search",
+   "signal_kuld",
    "lexonomics",
    "medical",
    "echolot",
@@ -187,7 +189,7 @@
    "eszkoztar",
    "eredmeny_lapoz"
   ],
-  "mag_eszkoz_token": 3101,
+  "mag_eszkoz_token": 3102,
   "rendszer_kar": 10839,
   "rendszer_token": 5858
  }
