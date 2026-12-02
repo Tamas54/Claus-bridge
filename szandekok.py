@@ -24,7 +24,8 @@ A SORREND A KÖRBEN (ki kapja előbb a Kommandant üzenetét):
      ütemezés) — a bizalmi kapu „igen”-je (`bizalom.igen_kezel`, a legutóbbi kör javaslatára) — aztán az eszköz-
      kategóriák előtöltése (`eszkoz_ut.szandek`, a memória, a régi beszélgetés, a munkasor): ezek nem válaszolnak,
      csak eszközt töltenek elő, ezért többen is egyszerre illhetnek.
-  3. (2. kör) a tanulókör „tanuld meg / ebből csinálj skillt”-je.
+  3. a kör UTÁN (`responder._eljaras_kor` → `tanulokor.kor_utan`): a tanulókör „tanuld meg / ebből csinálj skillt” és
+     „jegyezd meg” szándéka (a „jegyezd meg” a körbe a memória-eszközt is előtölti: szándékos kettős réteg, `PAROK`).
 
 SAJÁT ESZKÖZ ELŐBB (egyesítés, 2. kör): ha egy átvett útmutató ugyanazt tudja, mint a Bridge saját eszköze (pl. a
 Hermes `meeting-action-items` skillje és a Fül: a megbeszélés teendői), az útmutató fejlécében `helyette: <eszköz>`; ha
@@ -47,8 +48,9 @@ class Felismero:
     nev: str
     fv: Callable[[str], bool]
     hol: str
-    valaszol: bool          # True: a kör helyett válaszol (elnyeli az üzenetet); False: csak eszközt tölt elő
+    valaszol: bool          # True: a kör helyett válaszol (elnyeli az üzenetet); False: előtölt vagy a kör UTÁN fut
     pelda: str
+    reteg: str = "elotoltes"   # „valasz” | „elotoltes” (eszközt tölt elő a körbe) | „utana” (a kör után, háttérben)
 
 
 def _faber(s: str) -> bool:
@@ -81,20 +83,45 @@ def _munkasor(s: str) -> bool:
     return munkasor_bekotes.szandek(s)
 
 
+def _tanuld(s: str) -> bool:
+    import tanulokor
+    return tanulokor.szandek(s) == "tanuld"
+
+
+def _jegyezd_utana(s: str) -> bool:
+    import tanulokor
+    return tanulokor.szandek(s) == "jegyezd"
+
+
+def _felulet(s: str) -> bool:
+    import openui_bekotes
+    return openui_bekotes.szandek(s)
+
+
 JEGYZEK: tuple[Felismero, ...] = (
     Felismero("faber_onfejleszto", _faber, "server._handle_telegram_message → Faber FEJLESZT", True,
-              "állítsd be magadnak az árfolyam-figyelő eszközt"),
+              "állítsd be magadnak az árfolyam-figyelő eszközt", "valasz"),
     Felismero("javaslat_valasz", _javaslat, "responder → kezdemenyezes.szobeli_kezel → javaslat.szobeli", True,
-              "#J3 kérem"),
+              "#J3 kérem", "valasz"),
     Felismero("szobeli_utemezes", _utemezes, "responder → kezdemenyezes.szobeli_kezel → tervrajz.felismer", True,
-              "minden hétköznap 7-kor küldd el a reggeli összefoglalót Telegramra"),
+              "minden hétköznap 7-kor küldd el a reggeli összefoglalót Telegramra", "valasz"),
     Felismero("tartos_memoria", _memoria, "responder → memoria_mag.kategoriak (előtöltés)", False,
-              "jegyezd meg, hogy a kedvenc színem a kék"),
+              "mutasd a memóriádat", "elotoltes"),
     Felismero("regi_beszelgetes", _beszelgetes, "responder → memoria_mag.kategoriak (előtöltés)", False,
-              "mit mondtam múltkor a Lexonomicsról?"),
+              "mit mondtam múltkor a Lexonomicsról?", "elotoltes"),
     Felismero("munkasor", _munkasor, "responder → munkasor_bekotes.szandek (előtöltés)", False,
-              "bontsd szét ezt a kutatást, és csinálják párhuzamosan"),
+              "bontsd szét ezt a kutatást, és csinálják párhuzamosan", "elotoltes"),
+    Felismero("felulet", _felulet, "responder → openui_bekotes.kell_elotoltes (előtöltés, csak kabin-körben)", False,
+              "mutasd táblázatban a három ajánlatot", "elotoltes"),
+    Felismero("tanulokor_tanuld", _tanuld, "responder._eljaras_kor → tanulokor.kor_utan (a kör UTÁN: skill)", False,
+              "ebből csinálj skillt", "utana"),
+    # a „jegyezd meg” KÉT réteget indít, szándékosan: a körbe a memória-eszköz (tartos_memoria, előtöltés) ÉS a kör után
+    # a tanulókör jegyzete (tanulokor_jegyezd) — ez nem ütközés, a próba ezt egy párként engedi
+    Felismero("tanulokor_jegyezd", _jegyezd_utana, "responder._eljaras_kor → tanulokor.kor_utan (a kör UTÁN: jegyzet)",
+              False, "jegyezd meg, hogy kedden nem érek rá", "utana"),
 )
+#: szándékos kettős réteg: ugyanaz a mondat a körbe előtölt ÉS a kör után tanul
+PAROK = {frozenset({"tartos_memoria", "tanulokor_jegyezd"})}
 
 
 def mind(szoveg: str) -> list[str]:

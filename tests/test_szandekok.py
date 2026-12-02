@@ -13,6 +13,8 @@ ESETEK = [(f.pelda, f.nev) for f in SZ.JEGYZEK] + [
     ("csináld meg magadnak a KSH-letöltő skillt", "faber_onfejleszto"),
     ("vasárnap 18:00-kor küldd el a heti áttekintést", "szobeli_utemezes"),
     ("felejtsd el, amit a lakásról mondtam", "tartos_memoria"),
+    ("tanuld meg, hogyan töltöm le a KSH-táblát", "tanulokor_tanuld"),
+    ("jegyezd meg, hogy a kedvenc színem a kék", "tartos_memoria"),
     ("#M12 hol tart?", "munkasor"),
     ("Mennyi most az euró árfolyama?", None),
     ("Írj egy levelet Lacinak a holnapi találkozóról.", None),
@@ -24,7 +26,11 @@ ESETEK = [(f.pelda, f.nev) for f in SZ.JEGYZEK] + [
 
 @pytest.mark.parametrize("mondat,vart", ESETEK)
 def test_minden_mondatot_pontosan_a_sajat_felismeroje_kap_el(mondat, vart):
-    assert SZ.mind(mondat) == ([vart] if vart else []), mondat
+    kapta = SZ.mind(mondat)
+    if vart and len(kapta) == 2 and frozenset(kapta) in SZ.PAROK:
+        assert vart in kapta, mondat                        # a „jegyezd meg”: előtöltés + tanulókör, szándékosan
+        return
+    assert kapta == ([vart] if vart else []), (mondat, kapta)
 
 
 def test_a_valaszolo_sorrend_a_faber_elol():
