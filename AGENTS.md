@@ -62,6 +62,25 @@ OpenJarvis) alkatrész, nem minta: ahol ütközik, a mi elvünk nyer, és az át
   a Kommandant „mehet”-jére, teljes zöld sor után. — *Eset:* 08-31, `492c6fb`: a `pytest | tail` elnyelte a kilépési
   kódot, 10 bukó teszttel élesedett egy javítás.
 
+## A Hermes-csomagok invariánsai (egyesítve 12-02; a horgaik egy helyen: `siabot_bekotes.py`)
+
+- **Skill** (`skill_kezelo`, `skilltar`, `skill_kurator`): olvasás írás előtt; a zárolt skillhez ügynök nem nyúl; a
+  kurátor archivál, nem töröl; minden írás a skill-naplóba, egy lépésben visszavonható. — *Eset:* 12-02: a Faber
+  beépítése és a kabin két külön tárat látott (külön napló) → egy tár, egy napló.
+- **Memória** (`memoria_mag`): a mag beszélgetésenként befagyasztott, a cache-töréspont mögött, csak Claude-körben; a
+  Kommandant bejegyzése zár. — *Eset:* 11-23, `2232322`: a változó prompt minden körben újraírta a cache-t.
+- **„Kész” csak gépi bizonyítékkal** (`megallasi_kapu`, `bizonyiteknaplo`): a modell szövege nem bizonyíték, a
+  célzott ellenőrzés nem „minden zöld”, a héj elrejtette kilépési kód nem számít. — *Eset:* 08-31, `492c6fb`.
+- **Munkasor** (`munkasor`): egy sor egy foglalás (`FOR UPDATE SKIP LOCKED`, egyszerre egy); két kudarc → zár és jelzés
+  a tábla gazdájának. — *Eset:* 12-02, eldobható PG: a `LIMIT 10 … SKIP LOCKED` mind a tízet zárolta.
+- **Kezdeményezés** (`javaslat`, `cron_rend`, `incidens`): javaslat csak méréssel (ajánlási szabály); a kimaradt futás
+  kimondva („kimaradt ×N”); a nyugtázott hiba nem csörög újra. — *Eset:* 11-30: a DELPHOI 0/12-es üres köre csendben ment.
+- **Csatornák** (`csatornak`, `csatorna_hermes`, `csatorna_naplo`): csak a Kommandant magánüzenete jut be; saját port
+  soha (a Bridge útja fogad, előbb hitelesít); a válasz a küldés előtt a naplóba, a kézbesített nem megy ki kétszer. —
+  *Eset:* 11-20, `70644ff`: a második Telegram-lekérdező végtelen 409-et adott.
+- **Átvett modul egy úton**: `atvett.hermes_agent.…`, soha `hermes_agent.…` (az `atvett/` a sys.path-on van: két
+  példány lenne). — *Eset:* 11-20, `70644ff` (a második modulpéldány); őr: `tests/test_hermes_import_ut.py`.
+
 ## Munkarend
 
 - Előbb keress: `~/memoria-rag/.venv/bin/python ~/memoria-rag/tudas.py "…" -f kod -f commit -f atirat` — ami megvan, azt
