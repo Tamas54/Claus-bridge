@@ -86,6 +86,9 @@ from feldwebel import visszadobas as _visszadobas
 # 11-30: a COORDINATOR (az ügygazda): az átadó ágak (faber, ai_task, ugynok, feladat, HOPSZ) ügyet nyitnak, az ígért
 # későbbi lépés várakozó ügy lesz — modell nélkül; a követés és a jelentés a coordinator.py-ban
 import coordinator as _coordinator
+# OPENUI (2026-12-02): generatív felület a kabinban — az útmutató a rejtett `felulet` kategóriában (csak kabinba menő,
+# felületet kívánó körben), a Studio-eszköz, és a generált gomb körének kapuja (openui_bekotes.py)
+import openui_bekotes as _openui
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -1075,6 +1078,11 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             # is elindítaná: ilyenkor kimarad (a modell a betöltővel maga kérheti) — a plafon miatt (pult.HELYETTESIT)
             kategoriak = [k for k in kategoriak if k not in _pult.HELYETTESIT]
         kategoriak = list(kategoriak) + [_pult.KATEGORIA]
+    # OPENUI (12-02): táblázat, diagram, összevetés, idővonal, űrlap — és a válasz a kabinba megy (vagy háttérkör, vagy
+    # diasor/dokumentum készül) → a rejtett `felulet` kategória (az OpenUI Lang útmutatója + a Studio-eszköz). LLM nélkül;
+    # Telegram-körben nem töltődik (ott a szöveg a válasz). A rendszerszöveg és az eszközlista bájtra ugyanaz marad.
+    if _openui.kell_elotoltes(text, kategoriak, hatter=hatter is not None):
+        kategoriak = list(kategoriak) + [_openui.KATEGORIA]
     elotoltes, betoltve = eszkoz_ut.elotoltes(kategoriak, elerheto)
     if _eljaras.REJTETT in betoltve:
         _eljaras.elotolt(elotoltes, ek)
@@ -1836,7 +1844,7 @@ async def _eszkozkeszlet() -> list:
               + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok()
               + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + _emberek.eszkoz_definiciok()
               + _ful.eszkoz_definiciok() + _pult.eszkoz_definiciok() + _ugyvivo.eszkoz_definiciok()
-              + _erintettseg.eszkoz_definiciok()
+              + _erintettseg.eszkoz_definiciok() + _openui.eszkoz_definiciok()
               + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
@@ -1943,6 +1951,10 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
     `kor` nélkül (a feladat-ügynök és a Nachtschicht hívja, csak olvasó eszközre) háttérkör."""
     a = args if isinstance(args, dict) else {}
     chat_id = (kor or {}).get("chat_id")
+    # OPENUI (12-02): a generált felület gombjának köre — a nem-olvasó, nem-tervezet lépés javaslat lesz (sosem dob)
+    _ou = await _openui.kapu_elott(name, a, ctx, kor)
+    if _ou is not None:
+        return _ou
     if _mcp.sajat_e(name):
         # 07/C: ami úgysem futhat (nincs ilyen szerver / eszköz, nem Claude-kör, írás élesítés nélkül), az a kapu ELŐTT
         # kimondott hibát kap — a Kommandant ne kapjon jóváhagyás-kérést olyanra, ami nem futna
@@ -2070,6 +2082,9 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
     if name == _erintettseg.ESZKOZ:
         # ÉRINTETTSÉG (15): csak Claude-modellnek; a lista olvas, a figyelés felvétele csak a Kommandant körében
         return await _aio.to_thread(_erintettseg.eszkoz, args or {}, modell=modell, kor=kor)
+    if name == _openui.ESZKOZ:
+        # OPENUI (12-02): egy ```openui blokk képként (PNG + SVG) és adatként a Kommandant Studiójába, minőségkapuval
+        return await _openui.hiv(args or {})
     if name == _pult.ESZKOZ:
         # PULT (12/8): a saját termékek összesített telemetriája — csak Claude-modellnek; csak olvas. Termék nélkül a
         # Kommandant mostani üzenete (`kor["text"]`) dönt

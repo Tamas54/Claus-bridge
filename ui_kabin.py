@@ -130,6 +130,7 @@ import feladat_ugynok
 import kimenet as kimenet_mod
 import hog
 import kozles_figyelo
+import openui_bekotes
 import twitter_poszt
 
 logger = logging.getLogger("ui_kabin")
@@ -155,6 +156,9 @@ FAJLOK = {
     "ikon-512.png": "image/png",
     "ikon-maskable-512.png": "image/png",
     "atkinson-next.woff2": "font/woff2",       # a skin betűje (Atkinson Hyperlegible Next, OFL), helyből
+    # 12-02: az OpenUI-felület (openui_bekotes.py): a rajzoló és a felsőbb lang-core előre buildelt bundle-je (MIT)
+    "openui.js": "text/javascript; charset=utf-8",
+    "openui/openui-lang.min.js": "text/javascript; charset=utf-8",
 }
 
 #: A felület ügynökei: azonosító → (név, szerep). A `feldwebel` a fő asszisztens (a Telegram-agy).
@@ -2536,6 +2540,8 @@ API_UTAK = [
     ("/api/ui/ugynok/utasitas", ["POST"], api_ugynok_utasitas),
     ("/api/ui/utazas", ["POST"], api_utazas),
     ("/api/ui/kep", ["GET"], api_kep),
+    # 12-02: az OpenUI-felület gombja (esemény a kapun át) és a „Studióba” gomb (openui_bekotes.py)
+    *[(ut, modok, _vedett(fn)) for ut, modok, fn in openui_bekotes.kabin_utak()],
 ]
 
 

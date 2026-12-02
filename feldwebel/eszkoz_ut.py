@@ -564,6 +564,10 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # a kód tölti elő (`erintettseg.szandek`). Csak Claude-körben van az eszköz a készletben.
     "erintettseg": {"leiras": "mi érinti a Kommandantot (Érintettség)", "eszkozok": ("erintettseg",),
                     "utmutato": U_ERINTETTSEG},
+    # 12-02 (OpenUI): táblázat, diagram, összevetés, idővonal, űrlap a kabinban — az OpenUI Lang útmutatója (a felsőbb
+    # generátorból, atvett/openui/prompt.txt) és a Studio-eszköz; a kód tölti elő (`openui_bekotes.kell_elotoltes`)
+    "felulet": {"leiras": "generatív felület a kabinban (OpenUI)", "eszkozok": ("felulet_studio",),
+                "utmutato": __import__("openui_bekotes").utmutato()},
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

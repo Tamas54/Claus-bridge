@@ -68,6 +68,7 @@ import llm_kapu
 import szolgaltato
 # Bridge UI v2 (2026-11-22): csatornafüggetlen kimenet — a webes kör válasza a webre megy, nem a Telegramra.
 import kimenet
+import openui_bekotes  # 12-02: a ```openui blokk szöveges tartaléka a Telegramnak
 # 12-01 (Faber #16): a proaktív üzenet küldője a Feldwebel-előzményben (ki küldte?) és a kimenő napló
 import forras_cimke
 import selfdiag
@@ -11602,6 +11603,9 @@ async def _telegram_kuld(text: str) -> bool:
     küldés kivétel nélkül lefutott."""
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return False
+    # OPENUI (12-02): a ```openui blokk helyett szöveges tartalék (táblázat szövegként, diagram helyett a számok) —
+    # nyers Lang soha nem megy ki; sosem dob (openui_bekotes.py)
+    text = openui_bekotes.tg_tartalek(text)
     try:
         import httpx
         async with httpx.AsyncClient(timeout=15) as client:

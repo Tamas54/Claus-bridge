@@ -22,6 +22,7 @@
 
 import { diktalas } from './diktalas.js';
 import { utazasRajzol } from './utazas.js';   // 12-01: az Utazás nézet (ár-összevető)
+import { beallit as openuiBeallit, hely as openuiHely } from './openui.js';   // 12-02: az ügynök ```openui felülete
 
 const UGYNOK = {
   feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
@@ -159,6 +160,8 @@ function md(szoveg) {
   let s = esc(szoveg);
   const tar = [];
   const tegy = (h) => `\u0000${tar.push(h) - 1}\u0000`;
+  // 12-02: az ügynök ```openui blokkja élő felület (openui.js rajzolja; a lezáratlan a szöveg végéig tart)
+  s = s.replace(/```openui(?:-lang)?[ \t]*\n?([\s\S]*?)(?:```|$)/g, (_, kod) => tegy(openuiHely(kod)));
   s = s.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, kod) => tegy(`<pre><code>${kod.replace(/\n$/, '')}</code></pre>`));
   s = s.replace(/`([^`\n]+)`/g, (_, k) => tegy(`<code>${k}</code>`));
   // 12-01: szállásképek — [![alt](kép)](link) és ![alt](kép); a kép a saját továbbítón át jön (CSP: img-src 'self')
@@ -1406,9 +1409,10 @@ function szerkesztoEpit() {
   if (!durva) setTimeout(() => ta.focus(), 30);
 }
 
-async function kuldes(szoveg, mellekletek = []) {
+async function kuldes(szoveg, mellekletek = [], felulet = null) {
   const n = { ...S.nezet };
   const kulcs = nezetKulcs(n);
+  if (felulet && S.futok[kulcs]) { ertesit('Előbb várd meg a futó választ.', true); return; }
   if (n.tipus === 'vita') {
     try {
       await api(`/api/ui/vita/${n.id}`, { method: 'POST', body: { szoveg } });
@@ -1424,7 +1428,10 @@ async function kuldes(szoveg, mellekletek = []) {
   atiratRajzol({ gorget: true });
   fejlecRajzol(); balRajzol(); S.ref.engedelyez?.();
   try {
-    const j = await api('/api/ui/chat', { method: 'POST', body: { szoveg, ugynok: n.id, mellekletek: mellekletek.map((t) => t.id) } });
+    // 12-02: a generált felület gombja (openui.js) a saját útján megy: a kör kifelé ható lépése csak javaslat lesz
+    const j = felulet ? await api('/api/ui/openui/esemeny', { method: 'POST', body: { ...felulet, ugynok: n.id } })
+      : await api('/api/ui/chat', { method: 'POST', body: { szoveg, ugynok: n.id, mellekletek: mellekletek.map((t) => t.id) } });
+    if (j.szoveg) fuggo.szoveg = j.szoveg;
     S.futok[kulcs].kor_id = j.kor_id;
     korKovet(j.kor_id, kulcs);
   } catch (e) {
@@ -3915,6 +3922,20 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('keydown', (e) => { if (e.key === 'Escape') fiokZar(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
 temaAlkalmaz(olvas('kabin.tema', 'auto'));
+// 12-02: az OpenUI-felület gombjai a kabin útjain mennek (openui.js); a belső link nézetet vált, a „vissza” visszahoz
+openuiBeallit({
+  kuldes, ertesit, api,
+  chatbe: () => { if (S.nezet.tipus !== 'ugynok' || !UGYNOK[S.nezet.id] || S.nezet.id === 'faber') nezetValt({ tipus: 'ugynok', id: 'feldwebel' }); },
+  nezetre: (ut) => {
+    history.replaceState({ ouNezet: { ...S.nezet } }, '');
+    history.pushState({}, '', ut);
+    nezetParam();
+    const uj = olvas('kabin.nezet', S.nezet);
+    history.replaceState({ ouNezet: uj }, '');
+    nezetValt(uj);
+  },
+});
+addEventListener('popstate', (ev) => { if (ev.state?.ouNezet) nezetValt(ev.state.ouNezet); });
 visszaMegjegyez();
 atvetelMegjegyez();
 nezetParam();

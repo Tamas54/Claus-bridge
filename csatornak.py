@@ -257,6 +257,8 @@ class Kozpont:
             logger.warning("csatornak: a %s csatornán a küldés nincs élesítve — az üzenet nem ment el", csatorna)
             return False
         mind = True
+        # 12-02 (OpenUI): a ```openui blokk helyett szöveges tartalék — nyers Lang nem megy ki (openui_bekotes.py)
+        szoveg = __import__("openui_bekotes").tartalek(szoveg)
         for i, darab in enumerate(darabol(szoveg, HOSSZ.get(csatorna, ALAP_HOSSZ))):
             try:
                 ok = await asyncio.to_thread(cs.send, cimzett, darab, conversation_id=valasz_erre if i == 0 else "")

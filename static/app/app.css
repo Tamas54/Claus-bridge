@@ -1207,3 +1207,107 @@ button.lj-irat.ful-sor:hover { background: var(--hover); }
   background: var(--bg-2); }
 .md-kep-cim { font-size: 12.5px; line-height: 1.35; }
 a.md-kep-link:hover .md-kep-cim { text-decoration: underline; }
+
+/* ── OPENUI: GENERATÍV FELÜLET A VÁLASZBAN (12-02, static/app/openui.js) ──
+ * Az ügynök ```openui blokkja: kártya, táblázat, diagram (SVG), összevetés, idővonal, KPI, űrlap. A diagram-paletta az
+ * arany és a négy állapotszín (sötét: világos tónusok, világos: mély tónusok) — a Studio-kép (openui_kep.py) ugyanez. */
+:root { --ou-0: var(--accent); --ou-1: var(--working); --ou-2: var(--done); --ou-3: var(--needs); --ou-4: var(--problem);
+  --ou-5: var(--link); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-tema="sotet"]) { --ou-0: var(--working); --ou-1: var(--accent-text); --ou-5: var(--ink-3); }
+}
+:root[data-tema="vilagos"] { --ou-0: var(--working); --ou-1: var(--accent-text); --ou-5: var(--ink-3); }
+.ou { display: block; margin: 10px 0; max-width: 100%; white-space: normal; }
+.ou-villan { animation: ou-villan 1.6s ease-out; }
+@keyframes ou-villan { from { box-shadow: 0 0 0 3px var(--accent-line); } to { box-shadow: 0 0 0 0 transparent; } }
+.ou-kartya { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: var(--radius);
+  background: var(--card); box-shadow: var(--shadow); }
+.ou-kartya.ou-sunk { background: var(--bg-2); box-shadow: none; }
+.ou-kartya.ou-clear { background: transparent; box-shadow: none; padding: 0; }
+.ou-kartya .ou-kartya { box-shadow: 0 0 0 1px var(--hair-2); }
+.ou-stack { display: flex; gap: 12px; min-width: 0; }
+.ou-oszlop { flex-direction: column; }
+.ou-sor { flex-direction: row; flex-wrap: wrap; }
+.ou-sor > * { flex: 1 1 160px; min-width: 0; }
+.ou-gap-s { gap: 6px; } .ou-gap-l { gap: 20px; }
+.ou-fej h3 { margin: 0; font-size: 18px; line-height: 1.3; }
+.ou-fej p { margin: 2px 0 0; color: var(--ink-2); font-size: 13.5px; }
+.ou-szoveg { margin: 0; }
+.ou-meret-small, .ou-meret-small-heavy { font-size: 12.5px; color: var(--ink-2); }
+.ou-meret-large, .ou-meret-large-heavy { font-size: 18px; }
+.ou-meret-small-heavy, .ou-meret-large-heavy { font-weight: 700; color: var(--ink); }
+.ou-callout { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2);
+  border-left: 4px solid var(--working); }
+.ou-callout.ou-warning { border-left-color: var(--accent); } .ou-callout.ou-error { border-left-color: var(--problem); }
+.ou-callout.ou-success { border-left-color: var(--done); } .ou-callout.ou-neutral { border-left-color: var(--ink-3); }
+.ou-stat { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--card-2); }
+.ou-stat-cimke { font-size: 12.5px; color: var(--ink-2); }
+.ou-stat-ertek { font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.ou-stat-ertek small { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.ou-stat-valt { font-size: 12.5px; color: var(--ink-2); }
+.ou-stat-valt.ou-up { color: var(--done); } .ou-stat-valt.ou-down { color: var(--problem); }
+.ou-cimkek { display: flex; flex-wrap: wrap; gap: 6px; }
+.ou-cimke { padding: 2px 9px; border-radius: 999px; background: var(--hair-2); font-size: 12.5px; color: var(--ink-2); }
+.ou-lista { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.ou-lista small { color: var(--ink-2); }
+.ou-ido { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--hair); display: grid; gap: 12px; }
+.ou-ido li { position: relative; display: grid; gap: 1px; }
+.ou-ido li::before { content: ""; position: absolute; left: -25px; top: 5px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--working); box-shadow: 0 0 0 3px var(--card); }
+.ou-ido li.ou-done::before { background: var(--done); } .ou-ido li.ou-current::before { background: var(--accent); }
+.ou-ido li.ou-next::before { background: var(--ink-3); }
+.ou-ido-datum { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ou-ido-reszlet { color: var(--ink-2); font-size: 13.5px; }
+.ou-tabla-gorget { overflow-x: auto; max-width: 100%; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--hair-2); }
+.ou-tabla { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ou-tabla th, .ou-tabla td { padding: 7px 10px; text-align: left; vertical-align: top; }
+.ou-tabla th { background: var(--card-2); color: var(--ink-2); font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+.ou-tabla tbody tr:nth-child(even) { background: var(--hair-2); }
+.ou-tabla .ou-szam { text-align: right; white-space: nowrap; }
+.ou-tabla .ou-legjobb { background: var(--accent-soft); font-weight: 700; }
+.ou-javasolt { margin: 6px 0 0; font-size: 13.5px; }
+.ou-diagram { margin: 0; display: grid; gap: 6px; }
+.ou-diagram figcaption span { color: var(--ink-2); }
+.ou-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.ou-racs { stroke: var(--hair); stroke-width: 1; }
+.ou-tengely { fill: var(--ink-2); font: 11px var(--font); }
+.ou-ertek { fill: var(--ink); font: 600 11px var(--font); }
+.ou-vonal { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.ou-s0 { fill: var(--ou-0); background: var(--ou-0); } .ou-s1 { fill: var(--ou-1); background: var(--ou-1); }
+.ou-s2 { fill: var(--ou-2); background: var(--ou-2); } .ou-s3 { fill: var(--ou-3); background: var(--ou-3); }
+.ou-s4 { fill: var(--ou-4); background: var(--ou-4); } .ou-s5 { fill: var(--ou-5); background: var(--ou-5); }
+.ou-v0 { stroke: var(--ou-0); } .ou-v1 { stroke: var(--ou-1); } .ou-v2 { stroke: var(--ou-2); }
+.ou-v3 { stroke: var(--ou-3); } .ou-v4 { stroke: var(--ou-4); } .ou-v5 { stroke: var(--ou-5); }
+.ou-szelet { stroke: var(--card); stroke-width: 0.02; }
+.ou-jel { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin: 0; padding: 0; list-style: none; }
+.ou-jel i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.ou-kor-doboz { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.ou-kor { width: min(220px, 60%); flex: 0 0 auto; }
+.ou-jel-kor { flex-direction: column; flex: 1 1 160px; }
+.ou-hdiagram { display: grid; gap: 8px; }
+.ou-hsor { display: grid; grid-template-columns: minmax(80px, 34%) 1fr; gap: 10px; align-items: center; }
+.ou-hcimke { font-size: 13px; overflow-wrap: anywhere; }
+.ou-hsavok { display: grid; gap: 3px; }
+.ou-hsav { display: flex; align-items: center; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ou-hsav i { display: block; height: 14px; border-radius: 3px; min-width: 2px; }
+.ou-urlap { display: grid; gap: 10px; }
+.ou-mezo-sor { display: grid; gap: 4px; }
+.ou-mezo-cimke { font-size: 13px; color: var(--ink-2); }
+.ou-mezo { width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--hair);
+  background: var(--bg-2); color: var(--ink); font: inherit; }
+.ou-mezo:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ou-mezo-sor small { color: var(--ink-3); font-size: 12px; }
+.ou-gombok { display: flex; flex-wrap: wrap; gap: 8px; }
+.ou-gombok.ou-oszlop { flex-direction: column; align-items: flex-start; }
+.ou-gomb.ou-primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.ou-eszkoz { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.ou-studio { opacity: 0.85; }
+.ou-studio-link { font-size: 12.5px; }
+.ou-vissza { margin-left: 8px; padding: 0 6px; border: 0; background: none; color: var(--link); font-size: 12px; cursor: pointer; }
+.ou-hiba summary { color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.ou-hiba pre { white-space: pre-wrap; font-size: 12px; }
+@media (max-width: 640px) {
+  .ou-kartya { padding: 12px; gap: 12px; }
+  .ou-stat-ertek { font-size: 22px; }
+  .ou-hsor { grid-template-columns: 1fr; gap: 2px; }
+}
