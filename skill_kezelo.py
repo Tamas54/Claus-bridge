@@ -822,6 +822,17 @@ class Konyvtar:
             ki += list((_backfilled(t.allapot(h, n)).get("regi_verziok") or []))
         return ki[:limit]
 
+    def verzio_szam(self, h: str, n: str, *, tx=None) -> int:
+        """A korábbi változatok száma (mint `regi_verziok`, de a tartalom olvasása nélkül — a kabin listájához)."""
+        def fut(t):
+            db = sum(1 for e in t.naplo_lista(hatokor=h, skill=n) if e.get("action") != "pre-rollback"
+                     and any(i.get("path") == "SKILL.md" for i in e.get("before") or []))
+            return min(E.VERZIO_MAX, db + len(_backfilled(t.allapot(h, n)).get("regi_verziok") or []))
+        if tx is not None:
+            return fut(tx)
+        with self.tar.tranzakcio() as t:
+            return fut(t)
+
     def visszavon(self, azon: str, *, k: IrasKor | None = None) -> tuple[bool, str]:
         """Hermes `rollback_entry`: a bejegyzés ELŐTTE-állapotának visszaállítása, egy tranzakcióban. Előbb minden
         szükséges blob megvan-e (különben semmi nem változik), aztán egy „pre-rollback” biztonsági bejegyzés a mostani

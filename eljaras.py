@@ -431,7 +431,7 @@ class Eljarastar:
                        "letrehozva": e.letrehozva, "modositva": e.modositva, "elavult": e.elavult,
                        "elavult_ido": e.elavult_ido, "kudarc_sor": e.kudarc_sor,
                        "kommandant_szerkesztette": e.kommandant_szerkesztette,
-                       "verziok": len(self.konyvtar.regi_verziok(b.hatokor, n)), "forras": e.forras,
+                       "verziok": self.konyvtar.verzio_szam(b.hatokor, n), "forras": e.forras,
                        "hatokor": b.hatokor, "kategoria": b.kategoria, "kituzott": b.kituzott,
                        "telepites": (b.rekord or {}).get("telepites")})
         return sorted(ki, key=lambda x: (-(x["hasznalva"] or x["letrehozva"]), x["nev"]))
