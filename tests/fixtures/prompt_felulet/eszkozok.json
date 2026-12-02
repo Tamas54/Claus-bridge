@@ -1441,7 +1441,7 @@
  },
  {
   "defer_loading": true,
-  "description": "Save durable facts to persistent memory that survive across sessions. Memory is injected into every future turn, so keep entries compact and high-signal.\n\nHOW: make ALL your changes to one target in ONE call via an 'operations' array (each item: {action, content?, old_text?}). The batch applies atomically and the char limit is checked only on the FINAL result — so a single call can remove/patch stale entries to free room AND add new ones, even when an add alone would overflow. The response reports current/limit chars and confirms completion; one batch call finishes the update, so don't repeat it.\n\nWHEN: only for facts that apply to EVERY session regardless of task: who the user is, stable environment facts, standing conventions with no task home. Anything learned while doing a task (procedures, pitfalls, and the user's preferences and corrections for that kind of work) belongs in the task's skill/procedure, where it loads only when relevant; memory is injected into every turn and must stay small.\n\nIF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that removes or shortens enough stale entries and adds the new one together.\n\nTARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your notes (environment, conventions, tool quirks, lessons).\n\nSKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, completed-work logs, temporary TODO state (use session_search for those). Reusable procedures belong in a skill, not memory.\n\nREAD: action='view' (no operations) returns the live entries — use it when asked to show the memory. Entries the Kommandant wrote or edited himself are locked: never change or remove them.",
+  "description": "Save durable facts to persistent memory that survive across sessions. Memory is injected into every future turn, so keep entries compact and high-signal.\n\nHOW: make ALL your changes to one target in ONE call via an 'operations' array (each item: {action, content?, old_text?}). The batch applies atomically and the char limit is checked only on the FINAL result — so a single call can remove/patch stale entries to free room AND add new ones, even when an add alone would overflow. The response reports current/limit chars and confirms completion; one batch call finishes the update, so don't repeat it.\n\nWHEN: only for facts that apply to EVERY session regardless of task: who the user is, stable environment facts, standing conventions with no task home. Anything learned while doing a task (procedures, pitfalls, and the user's preferences and corrections for that kind of work) belongs in the task's skill/procedure, where it loads only when relevant; memory is injected into every turn and must stay small.\n\nIF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that removes or shortens enough stale entries and adds the new one together.\n\nTARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your notes (environment, conventions, tool quirks, lessons).\n\nSKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, completed-work logs, temporary TODO state (use session_search for those). Reusable procedures belong in a skill, not memory.\n\nREAD: action='view' (no operations) returns the live entries — use it when asked to show the memory. Entries the Kommandant wrote or edited himself are locked: never change or remove them.\n\nBRIDGE NOTE FORMAT (our memory system — it is the base): every entry is the one-line index of ONE note (one fact = one note). With 'add', pass `note` = {name, type, description, body, links}: type is user (who the user is), feedback (how the user wants work done), project (a standing decision or state) or reference (where something is); for feedback/project the body MUST have a '**Why:**' line (the reason, grounded in this conversation) and a '**How to apply:**' line (when and how it applies); links are related note names, written as [[name]]. The entry gets ' [[name]]' appended. Without `note` a plain user/reference note is made from the entry. Removing an entry to free room keeps its note searchable. Read a note in full: action='view', read_note='<entry title or name>'.",
   "input_schema": {
    "properties": {
     "action": {
@@ -1468,6 +1468,44 @@
         "description": "Required for 'add' and 'patch'. For 'add', the new entry. For 'patch', the text that replaces old_text; the rest of the entry is kept.",
         "type": "string"
        },
+       "note": {
+        "description": "The note behind this entry, in the Bridge note format.",
+        "properties": {
+         "body": {
+          "description": "The fact; for feedback/project with '**Why:**' and '**How to apply:**' lines.",
+          "type": "string"
+         },
+         "description": {
+          "description": "One line (max 300 chars): the fact itself.",
+          "type": "string"
+         },
+         "links": {
+          "description": "Names of related notes ([[name]]).",
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "name": {
+          "description": "lowercase_with_underscores, prefixed by type, e.g. feedback_short_answers",
+          "type": "string"
+         },
+         "type": {
+          "enum": [
+           "user",
+           "feedback",
+           "project",
+           "reference"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "description"
+        ],
+        "type": "object"
+       },
        "old_text": {
         "description": "REQUIRED for 'patch' and 'remove': text from one entry. 'patch' replaces exactly this span (it must occur once in the entry); 'remove' deletes the whole entry. Omit for 'add'.",
         "type": "string"
@@ -1479,6 +1517,10 @@
       "type": "object"
      },
      "type": "array"
+    },
+    "read_note": {
+     "description": "With action='view': the title of an entry (or a [[name]]) whose full note to return.",
+     "type": "string"
     },
     "target": {
      "description": "Which memory store: 'memory' for personal notes, 'user' for user profile.",
@@ -1498,7 +1540,7 @@
  },
  {
   "defer_loading": true,
-  "description": "Search or read past conversations (Postgres full-text, Hungarian + English, suffixes folded), or scroll inside one. A conversation = one participant thread on one day; session_id looks like 'kommandant|bridge@2026-12-02'. Five shapes, picked by args: `query` = discovery (top-N matching conversations, top result fully hydrated); `session_id` + `around_message_id` = scroll (window of messages around an anchor); `query` + `session_id` = search inside that conversation (matching messages, with ids to scroll around); `session_id` alone = read a whole conversation day; no args = browse recent conversations. Results are actual stored messages, no LLM. Searches conversation history ONLY — when the user gave a direct source (URL, file, contact, live system), inspect that first; never conclude 'not found' from history alone. Use for questions about past conversations: 'what did we do about X', 'where did we leave Y', 'mit mondtam a múltkor a …-ról'.",
+  "description": "Search or read past conversations (Postgres full-text, Hungarian + English, suffixes folded), or scroll inside one. A conversation = one participant thread on one day; session_id looks like 'kommandant|bridge@2026-12-02'. Five shapes, picked by args: `query` = discovery (top-N matching conversations, top result fully hydrated); `session_id` + `around_message_id` = scroll (window of messages around an anchor); `query` + `session_id` = search inside that conversation (matching messages, with ids to scroll around); `session_id` alone = read a whole conversation day; no args = browse recent conversations. Discovery (`query`) first asks the Kommandant's knowledge base (all his past conversations: CLI, web-Claus, Bridge) through his machine, then the Bridge's own index for messages newer than last night's indexing — or the Bridge index alone when the machine is off; every part of the answer names its source (`forras`). Results are actual stored messages, no LLM. Searches conversation history ONLY — when the user gave a direct source (URL, file, contact, live system), inspect that first; never conclude 'not found' from history alone. Use for questions about past conversations: 'what did we do about X', 'where did we leave Y', 'mit mondtam a múltkor a …-ról'.",
   "input_schema": {
    "properties": {
     "after": {
@@ -2643,6 +2685,35 @@
    "type": "object"
   },
   "name": "munkasor"
+ },
+ {
+  "defer_loading": true,
+  "description": "Egy ```openui blokk (diagram, táblázat, kártya, idővonal) a Kommandant Studiójába: tiszta, nagy felbontású kép (PNG + SVG) és mellé az adatai. Diasorhoz, dokumentumhoz. Előtte gépi minőségkapu (kirajzolódott, nincs kilógó felirat, olvasható, a diagramnak címe és egysége van); ha bukik, egyszer javít, és ha így sem jó, a válasz megmondja, mi a baj — akkor javítsd a blokkot. A válasz `file_id`-je és `edit_url`-je a Studio-eszközöknek (insert_image, pptx_build) megy tovább.",
+  "input_schema": {
+   "properties": {
+    "lang": {
+     "description": "a blokk OpenUI Lang forrása (kerítéssel vagy anélkül)",
+     "type": "string"
+    },
+    "nev": {
+     "description": "fájlnév a Studióban (kiterjesztés nélkül)",
+     "type": "string"
+    },
+    "tema": {
+     "description": "alap: vilagos (diához, dokumentumhoz)",
+     "enum": [
+      "vilagos",
+      "sotet"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "lang"
+   ],
+   "type": "object"
+  },
+  "name": "felulet_studio"
  },
  {
   "defer_loading": true,
