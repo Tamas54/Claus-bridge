@@ -12829,6 +12829,10 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     if not _sz and _cim == "faber" and (cimzett.biztatas(text) or cimzett.allapot_kerdes(text)):
         _sz = {"szandek": "jovahagy" if cimzett.biztatas(text) else "allapot", "szoveg": text, "repo": None,
                "kerelem": None}
+    # 12-02 (#20, #21): a repó kódból (válasz-láncolat + kulcsszó, alap: bridge); a puszta megszólítás állapot, nem
+    # kívánság (kerelem_irany.py — sosem dob)
+    import kerelem_irany as _kerelem_irany
+    _sz = _kerelem_irany.igazit(_sz, text)
     if _sz:
         _kor_ut("faber/szandek", llm=False)
         _sz["csatorna"] = csatorna          # a Faber oda válaszol, ahonnan a kérdés jött (kabin vagy Telegram)

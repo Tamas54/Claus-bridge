@@ -1751,6 +1751,11 @@ def _faber_uzen(args: dict, ctx, kor: dict | None = None) -> str:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     adat = {"szandek": args.get("tipus") or "allapot", "szoveg": str(args.get("szoveg") or ""),
             "repo": args.get("repo"), "kerelem": args.get("kerelem")}
+    if not adat["repo"] and adat["szandek"] == "kivansag":
+        # 12-02 (#20): a repó nélküli kívánságnál a kód dönt (a Kommandant szava + válasz-láncolat + kulcsszó; alap: bridge, nem
+        # memoria-rag) — kerelem_irany.py
+        import kerelem_irany
+        adat["repo"] = kerelem_irany.repo_dontes(str((kor or {}).get("text") or ""), adat["szoveg"])
     if adat["szandek"] in ("jovahagy", "elvet"):
         # 11-30, BIZTONSÁG: a gépi kérelem [Mehet]-je (és Mégse-je) kizárólag a Kommandanté — a modell nem dönthet
         # helyette; a KÓD nézi, hogy a Kommandant MOSTANI üzenete kimondott igen (nem) erre a kérelemre
