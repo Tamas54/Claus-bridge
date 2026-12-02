@@ -167,12 +167,22 @@ def _redakt(szoveg: str) -> str:
 
 # ══ 2. SZÁL, NAP, BESZÉLGETÉS ════════════════════════════════════════════════════════════════════════════════════
 
+def _kulon_peldany(nev: str) -> bool:
+    """Bejegyzett, nem-core példány (pl. YoungeReka) — a vele folytatott beszélgetés SOHA nem kerül a Kommandant és a
+    Bridge szálába (különben a találat ablaka a másik fél sorait is mutatná)."""
+    try:
+        import permissions
+        return any(str(k).lower() == nev and not permissions.is_core_instance(k) for k in permissions.INSTANCE_PROFILES)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def szal(kuldo: str, cimzett: str) -> str:
     """A résztvevőpár: a Kommandant és a Bridge oldala (`kommandant|bridge`), a posta párja, az ügynöknapló."""
     k, c = str(kuldo or "").strip().lower(), str(cimzett or "").strip().lower()
     if KOMMANDANT_NEV in (k, c):
         masik = c if k == KOMMANDANT_NEV else k
-        if masik in KULON_SZAL:
+        if masik in KULON_SZAL or _kulon_peldany(masik):
             return "|".join(sorted((KOMMANDANT_NEV, masik)))
         return SAJAT_SZAL
     for x in (k, c):
@@ -674,6 +684,11 @@ def _hydrate(c: _Ctx, t: Talalat, sz: list[Szo], full: bool) -> Optional[dict]:
     except Exception as e:  # noqa: BLE001
         logger.warning("beszélgetés-kereső: az ablak nem tölthető (%s): %s", t.id, e)
         return None
+    if c.resztvevo:
+        # nem-core hívó: az ablakban is csak a saját sorai (a szál szabálya mellett második zár)
+        idk = [i for i in idk if c.resztvevo in ((c.ix.egy(i) or {}).get("kuldo"), (c.ix.egy(i) or {}).get("cimzett"))]
+        nap_idk = [i for i in nap_idk if c.resztvevo in ((c.ix.egy(i) or {}).get("kuldo"),
+                                                         (c.ix.egy(i) or {}).get("cimzett"))]
     kell = (set(idk) if full else {t.id}) | (set(nap_idk[:3] + nap_idk[-3:]) if full else set())
     szovegek = forras_szovegek(c.get_db, sorted(kell))
     if t.id not in szovegek:

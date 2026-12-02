@@ -129,10 +129,13 @@ def test_nem_core_hivo_csak_a_sajatjat_latja(get_db, monkeypatch):
     import permissions
     monkeypatch.setitem(permissions.INSTANCE_PROFILES, "YoungeReka",
                         permissions.PermissionProfile(instance_id="YoungeReka", display_name="Réka"))
-    _ir(get_db, ALAP + [("2026-11-21T10:00:00+00:00", "YoungeReka", "bridge", "Réka kérdése a szerződésről.")])
-    r = _keres(get_db, query="szerződés", hivo="YoungeReka", limit=10)
-    assert [e["source"] for e in r["results"]] == ["bridge|youngereka"]
-    assert "felmondás" not in json.dumps(r, ensure_ascii=False)
+    _ir(get_db, ALAP + [("2026-11-21T10:00:00+00:00", "YoungeReka", "bridge", "Réka kérdése a szerződésről."),
+                        ("2026-11-21T10:01:00+00:00", "kommandant", "YoungeReka", "Réka, a szerződést átnézem."),
+                        ("2026-11-21T10:02:00+00:00", "kommandant", "bridge", "A titkos szerződés felmondása.")])
+    assert B.szal("kommandant", "YoungeReka") == "kommandant|youngereka"
+    r = _keres(get_db, query="szerződés", hivo="YoungeReka", limit=10, detail="full")
+    assert sorted(e["source"] for e in r["results"]) == ["bridge|youngereka", "kommandant|youngereka"]
+    assert "felmondás" not in json.dumps(r, ensure_ascii=False) and "titkos" not in json.dumps(r, ensure_ascii=False)
     assert _keres(get_db, session_id="kommandant|bridge@2026-11-10", hivo="YoungeReka")["success"] is False
     assert _keres(get_db, query="szerződés", hivo="ismeretlen")["success"] is False
 
