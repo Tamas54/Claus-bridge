@@ -645,3 +645,37 @@ def test_a_hdd_kerdes_a_gep_kategoriat_tolti_be():
         assert "gep" in eszkoz_ut.szandek(szoveg), szoveg
     for szoveg in ("mi a helyzet a forinttal?", "írj Attilának", "új lemezt adott ki a Metallica"):
         assert "gep" not in eszkoz_ut.szandek(szoveg), szoveg
+
+
+# ── 6. A Bridge-jegyzet a tudásbázisban (12-02) ──────────────────────────
+# A Bridge saját jegyzetei (memoria_jegyzet: a tanulókör és az ügynökök tanulsága) az éjszakai pillanatképpel a
+# tudásbázisba kerülnek (`bridge_jegyzet` forrás, ~/memoria-rag). A szűrő a Bridge-en is választható; a találat
+# ugyanúgy személyes: csak Claude futtathatja, és a kör védett lesz — a szűrőtől függetlenül.
+
+def test_bridge_jegyzet_szuro_valaszthato_es_a_feldwebel_ismeri():
+    assert "bridge_jegyzet" in fk.FORRASOK
+    assert fk._param("tudasbazis", {"kerdes": "mit tanult a tanulókör?", "szurok": ["bridge_jegyzet", "jegyzet"]}) == (
+        {"kerdes": "mit tanult a tanulókör?", "szurok": ["bridge_jegyzet", "jegyzet"], "tol": None}, None)
+    assert fk._param("tudasbazis", {"kerdes": "x", "szurok": "bridge_jegyzet"})[0]["szurok"] == ["bridge_jegyzet"]
+    szurok = fk.TUDASBAZIS_DEF["function"]["parameters"]["properties"]["szurok"]
+    assert "bridge_jegyzet" in szurok["items"]["enum"] and "bridge_jegyzet" in szurok["description"]
+
+
+@pytest.mark.parametrize("modell", ["deepseek-ai/DeepSeek-V4-Pro", "moonshotai/Kimi-K3", "zai-org/GLM-5.3-Flash", None])
+def test_bridge_jegyzet_szurovel_is_csak_claude(tmp_path, modell):
+    get_db = _db(tmp_path)
+    ered = json.loads(_run(fk.hiv("tudasbazis", {"kerdes": "mit tanult a tanulókör?", "szurok": ["bridge_jegyzet"]},
+                                  get_db=get_db, token=TOKEN, modell=modell)))
+    assert ered["error"].startswith(fk.CSAK_CLAUDE)
+    assert _keresek(get_db) == []                                         # a kérés el sem indult
+
+
+def test_bridge_jegyzet_talalata_a_kort_vedette_teszi(tmp_path):
+    get_db = _db(tmp_path)
+    ered, (t, adat) = _run(_hiv_gep_ellen(get_db, "tudasbazis", {"kerdes": "mit tanult a tanulókör?",
+                                                                 "szurok": ["bridge_jegyzet"]},
+                                          {"valasz": {"ok": True, "szoveg": "Bridge-jegyzet: pgtar", "hiba": None,
+                                                      "mp": 1}}))
+    assert t["tipus"] == "tudasbazis" and adat["param"]["szurok"] == ["bridge_jegyzet"]
+    assert ered["valasz"] == "Bridge-jegyzet: pgtar"
+    assert fk.tudasbazis_tartalom("tudasbazis", json.dumps(ered))           # személyes: a kör védett, csak Claude
