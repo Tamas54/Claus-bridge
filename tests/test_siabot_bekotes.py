@@ -64,6 +64,16 @@ def test_a_bekotes_minden_horgot_bekot_es_nem_halmoz():
     assert csatornak._JELOLO is SB.csatorna_jelolo
 
 
+def test_a_faber_sav_csak_kapcsoloval_kerul_a_bonto_nevsoraba(monkeypatch):
+    import munkasor_bekotes as MB
+    monkeypatch.setitem(MB.SZEREPEK, "faber", dict(MB.SZEREPEK["faber"]))
+    SB.bekot()
+    assert "faber" not in [x["name"] for x in MB.nevsor()]
+    monkeypatch.setenv("MUNKASOR_FABER", "be")
+    SB.bekot()
+    assert "faber" in [x["name"] for x in MB.nevsor()] and MB.SZEREPEK["faber"]["futtato"] == "kulso"
+
+
 def test_egy_bekotes_hibaja_nem_viszi_el_a_tobbit(monkeypatch):
     import csatornak
     monkeypatch.setattr(csatornak, "bejovo_jelolo", lambda fn: (_ for _ in ()).throw(RuntimeError("x")))

@@ -413,3 +413,16 @@ def test_api_a_tar_szabalysertese_422(app):
 def test_api_kulcs_nelkul_401(app):
     from starlette.testclient import TestClient
     assert TestClient(app).post("/api/faber/sor/skill", json={}).status_code == 401
+
+
+def test_api_bizonyitek_a_kesz_csak_teljes_zold_teszttel(app):
+    """Egyesítés (12-02, H2-KAPU): a (b) kártya előtt a gép látta tesztkimenet a Bridge bizonyítéknaplóján dől el."""
+    assert _post(app, "bizonyitek", {})[0] == 400
+    kod, r = _post(app, "bizonyitek", {"kerelem": 41})
+    assert kod == 200 and not r["ok"] and r["munka"] == "faber:41"
+    kod, r = _post(app, "bizonyitek", {"kerelem": 41, "bizonyitek": {"teszt": {"ok": False, "osszes": 50, "bukott": 2}}})
+    assert not r["ok"]
+    kod, r = _post(app, "bizonyitek", {"kerelem": 41, "bizonyitek": {"teszt": {"ok": True, "osszes": 50, "bukott": 0}}})
+    assert r["ok"], r
+    kod, r = _post(app, "bizonyitek", {"kerelem": 42, "bizonyitek": {"teszt": {"ok": True, "osszes": 3, "celzott": True}}})
+    assert not r["ok"] and "TELJES" in r["indok"]                      # a részellenőrzés nem „minden zöld”

@@ -29,6 +29,9 @@ A BEKÖTÉSEK (mi → mivel)
    el”-je (a Faber egyszer használatos kódjával, a relayen); a „Nem kell” ugyanaz, mint a „Nem kell”. Ha a Kommandant a
    Telegram-gombot nyomta, a javaslat magától lezárul (a Faber eseménye alapján) — nincs két nyitott kártya ugyanarról.
    Telegram-kártya a javaslatból NEM megy (a Faber a sajátját már elküldte: nincs második papír).
+   H2-KAPU: a Faber a (b) kártya előtt a `POST /api/faber/sor/bizonyitek` úton kérdezi meg, igazolt-e a „kész” (a
+   bizonyítéknapló, `faber:<kérelem>` kulcson). H2-MUNKASOR: a munkasor Faber-útjai (`/api/faber/sor/munkasor/…`)
+   élnek; a Faber sávja a bontó névsorába csak `MUNKASOR_FABER=be`-vel kerül (alap KI, amíg a gépi Faber nem húz).
 4. KEZDEMÉNYEZÉS ↔ SKILL: a skill-tervrajzok forrása a skill-tár (mindkét útmutató-gyökér és a megtanult skillek), a
    használat a skill-tár számlálója (`use_count`).
 5. A NAPI SOR: a kurátor éjszakai sora („Kurátor: 1 skillt archivált …”) a napi kezdeményezés üzenetébe kerül (nem
@@ -419,6 +422,12 @@ def bekot(*, get_db: Callable | None = None, bot_token: Callable[[], str] | None
         import munkasor
         munkasor.kesz_kapu_bizonyitekkal("bizonyitek", munkasor_bizonyitek_kapu)
         munkasor.jelzes_horog_hozzaad("incidens", munkasor_incidens)
+        if (os.environ.get("MUNKASOR_FABER") or "ki").strip().lower() not in KI_ERTEKEK:
+            # a Faber sávja a bontó névsorába (alap KI: amíg a gépi Faber nem húz a munkasorból, a neki bontott
+            # kártyát senki nem vinné — a Faber-ág `fejleszt_indit`-ja a `/api/faber/sor/munkasor/felvesz` úton húz)
+            import munkasor_bekotes
+            f = munkasor_bekotes.SZEREPEK["faber"]
+            munkasor_bekotes.szerep_regisztral("faber", f["leiras"], futtato="kulso", bontasban=True)
 
     def _faber():
         import javaslat

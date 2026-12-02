@@ -24,6 +24,9 @@ UTAK (`/api/faber/sor/…`)
                                     (`faber_fejleszt.skill_beepit`, naplózva) — csak ha a (b) kártya ezzel a kóddal ki
                                     ment (`faber:kapu`, kapu=beepites, letrafok=skill); kártya nélkül 409
   POST skill/vissza          gep    egy lépéses visszavonás (`faber_fejleszt.skill_visszavon`)
+  POST bizonyitek            gep|felho  H2-KAPU (egyesítés 12-02): a (b) kártya előtt a gép látta tesztkimenet → igazolt-e
+                                    a „kész” (`bizonyiteknaplo.kesz_kapu`, munka = faber:<kérelem>, TELJES ellenőrzés)
+  (a munkasor útjai: `/api/faber/sor/munkasor/<művelet>` — munkasor_bekotes.py)
 
 A [Mehet] a FELHŐS kérelemre (`gomb_kezel`): a kabin és a Telegram-gomb ugyanazt hívja; a gépi kérelem gombja
 változatlanul a gépi Fabernek megy (a relayen). A beolvasztást a `faber_merge` végzi, a `claus-merge` identitással.
@@ -347,7 +350,7 @@ async def api_skill(request, sz):
     except (ValueError, KeyError) as e:          # eljaras.EljarasElutasit: a tár szabálya (név, hossz, tisztítás, zár)
         return JSONResponse({"hiba": str(e)[:300]}, status_code=422)
     _uzenet("faber:esemeny", {"id": kid, "allapot": "elesitve",
-                              "szoveg": f"a(z) „{nev}” skill beépítve az eljárás-tárba (napló #{r['naplo']})"})
+                              "szoveg": f"a(z) „{nev}” skill beépítve a skill-tárba (napló #{r['naplo']})"})
     return JSONResponse(r)
 
 
@@ -366,6 +369,29 @@ async def api_skill_vissza(request, sz):
     return JSONResponse(r, status_code=200 if r.get("ok") else 404)
 
 
+# ══ H2-KAPU: A „KÉSZ” BIZONYÍTÉKA (egyesítés, 12-02) ═════════════════════
+
+@_ut(("gep", "felho"))
+async def api_bizonyitek(request, sz):
+    """A Faber a (b) kártya ELŐTT beadja, amit a gép látott (a tesztparancs kilépési kódja és kimenete, vagy a teszt
+    összesítője), és megkapja, igazolt-e a „kész” — a Bridge bizonyítéknaplóján (`bizonyiteknaplo.kesz_kapu`, a munka
+    kulcsa `faber:<kérelem>`, a TELJES ellenőrzés kell: a részellenőrzés nem „minden zöld”). A modell szövege nem
+    bizonyíték. → {ok, indok, munka}."""
+    import bizonyiteknaplo
+    d = await _test(request)
+    try:
+        kid = int(d.get("kerelem"))
+    except (TypeError, ValueError):
+        return JSONResponse({"hiba": "hiányzik a kérelem száma"}, status_code=400)
+    elemek = d.get("bizonyitek")
+    elemek = elemek if isinstance(elemek, list) else ([elemek] if isinstance(elemek, dict) else [])
+    munka = f"faber:{kid}"
+    ok, indok = await asyncio.to_thread(bizonyiteknaplo.kesz_kapu, {"munka": munka, "elvart_hatokor": "teljes",
+                                                                    "ellenorzo_parancsok": d.get("ellenorzo_parancsok")
+                                                                    or None}, elemek)
+    return JSONResponse({"ok": bool(ok), "indok": indok, "munka": munka})
+
+
 # ══ BEKÖTÉS ══════════════════════════════════════════════════════════════
 
 UTAK = [
@@ -382,6 +408,7 @@ UTAK = [
     (ELOTAG + "osszevetes", ["GET"], api_osszevetes),
     (ELOTAG + "skill", ["POST"], api_skill),
     (ELOTAG + "skill/vissza", ["POST"], api_skill_vissza),
+    (ELOTAG + "bizonyitek", ["POST"], api_bizonyitek),
 ]
 
 
