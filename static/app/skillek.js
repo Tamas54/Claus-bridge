@@ -4,12 +4,12 @@
 // lap frissül (vissza oda, ahonnan indult). A Kommandant keze: amit zárol, ahhoz ügynök (a tanulókör sem) nem nyúl.
 
 const MUVELET = {
-  create: 'létrehozta', edit: 'átírta', patch: 'javította', write_file: 'mellékletet írt', remove_file: 'mellékletet törölt',
-  archive: 'archiválta', restore: 'visszahozta', delete: 'törölte', install: 'telepítette', rollback: 'visszavonta',
-  'pre-rollback': 'mentés a visszavonás előtt', migrate: 'átvette a régi tárból', 'curator-restore': 'mentésből visszaállította',
+  create: 'létrehozva', edit: 'átírva', patch: 'javítva', write_file: 'melléklet írva', remove_file: 'melléklet törölve',
+  archive: 'archiválva', restore: 'visszahozva', delete: 'törölve', install: 'telepítve', rollback: 'visszavonva',
+  'pre-rollback': 'mentés a visszavonás előtt', migrate: 'átvéve a régi tárból', 'curator-restore': 'mentésből visszaállítva',
 };
-const KI = { user: 'te', agent: 'Claus', curator: 'a kurátor / a tanulókör' };
-const FORRAS = { kommandant: 'te', tanulokor: 'a tanulókör', kurator: 'a kurátor', telepites: 'telepítés', faber: 'a Faber',
+const KI = { user: 'te', agent: 'Claus', curator: 'a kurátor vagy a tanulókör' };
+const FORRAS = { kommandant: 'te', tanulokor: 'a tanulókör', kurator: 'a kurátor', telepites: 'telepítés linkről', faber: 'a Faber',
   eljaras: 'Claus', feldwebel: 'Claus', leutnant: 'a Leutnant' };
 
 const STILUS = `.sk-doboz{margin:14px 0;padding:12px 14px;background:var(--card);border:1px solid var(--hair);border-radius:var(--radius-sm)}
@@ -29,7 +29,7 @@ function naploSor(e, h, frissit) {
   const ki = FORRAS[e.forras] || KI[e.actor] || e.forras || '?';
   const visszavonhato = !['pre-rollback'].includes(e.action);
   return el('div', { class: 'sk-sor' },
-    el('div', {}, el('b', {}, e.skill), ` — ${ki} ${MUVELET[e.action] || e.action}`,
+    el('div', {}, el('b', {}, e.skill), ` — ${MUVELET[e.action] || e.action} · ${ki}`,
       el('div', { class: 'halk' }, `${relativ(e.ts)}${(e.fajlok || []).length ? ` · ${e.fajlok.join(', ')}` : ''}`)),
     visszavonhato ? el('button', { class: 'gomb gomb-kicsi', type: 'button', title: 'Egy lépés vissza: a bejegyzés előtti állapot. A visszavonás maga is a naplóba kerül, és visszavonható.',
       onclick: async (ev) => {
