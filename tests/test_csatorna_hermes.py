@@ -738,3 +738,40 @@ def test_pg_naplo_ket_peldany_egyszer_fut_egyszer_kuld_es_ujrakuld(monkeypatch):
     assert sum(eredmeny) == 1 and sum(1 for k in kuldve if k[1].endswith("válasz: pg kérdés")) == 2   # 1 bukott + 1 újra
     assert n2.sor(kid)["allapot"] == "kezbesitve" and n2.sor(kid)["probak"] == 1
     assert n1.allapot()["tartos"] is True
+
+
+def test_ertesites_a_szerver_hurkarol_a_csatorna_szal_hurkan_megy_ki_ntfy_pushkent(monkeypatch):
+    """A Kommandant nyitott kérdése (kabin-jelzés): az ntfy az olcsó push. A közös értesítő a szerver hurkáról hív, az
+    illesztő HTTP-kliense a csatorna-szál hurkán él — a küldés oda megy át (különben a kliens két hurkon futna)."""
+    import threading
+    monkeypatch.setenv("NTFY_TOPIC", "titkos-tema-7f3a")
+    monkeypatch.setenv("CSATORNA_NTFY_ENGEDETT", "titkos-tema-7f3a")
+    monkeypatch.setenv("ERTESITES_CSATORNA", "ntfy")
+    monkeypatch.setenv("BIZALOM_MOD", "el")
+    monkeypatch.setenv("CSATORNA_NTFY_KULDES", "1")
+    naplo = _ntfy_szolgaltato(monkeypatch, [])
+    hurok = asyncio.new_event_loop()
+    kesz = threading.Event()
+    kp = CB.uj_kozpont(lambda *a: None)
+
+    def szal():
+        asyncio.set_event_loop(hurok)
+        hurok.run_until_complete(kp.indit_async(["ntfy"], osztalyok=CH.osztalyok(["ntfy"])))
+        kesz.set()
+        hurok.run_forever()
+    t = threading.Thread(target=szal, daemon=True)
+    t.start()
+    assert kesz.wait(5)
+    CB.beallit_kozpont(kp, hurok)
+    tg = []
+
+    async def telegram(s):
+        tg.append(s)
+    CB.beallit(telegram=telegram, telegram_szigoru=telegram)
+    try:
+        assert _run(CB.ertesit("<b>NACHTSCHICHT</b> kész")) == "csatorna:ntfy"
+        assert naplo["post"][-1][:2] == ("/titkos-tema-7f3a", "NACHTSCHICHT kész") and tg == []
+    finally:
+        asyncio.run_coroutine_threadsafe(kp.csatornak["ntfy"].adapter.disconnect(), hurok).result(5)
+        hurok.call_soon_threadsafe(hurok.stop)
+        t.join(5)

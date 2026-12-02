@@ -243,13 +243,29 @@ class HermesCsatorna(BaseChannel):
 
     # kimenő
     async def asend(self, cimzett: str, szoveg: str, *, conversation_id: str = ""):
-        return await self.adapter.send(cimzett, szoveg, reply_to=conversation_id or None)
+        """Az illesztő HTTP-kliense a csatorna-szál hurkán él: más hurokról (a szerver cron-értesítője: `ertesit`)
+        a küldés oda megy át, és itt várjuk meg."""
+        coro = self.adapter.send(cimzett, szoveg, reply_to=conversation_id or None)
+        h = self._hurok
+        try:
+            sajat = asyncio.get_running_loop() is h
+        except RuntimeError:
+            sajat = False
+        if h is not None and h.is_running() and not sajat:
+            return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coro, h))
+        return await coro
 
     def send(self, channel: str, content: str, *, conversation_id: str = "", metadata=None) -> bool:
-        """Szinkron út (a Kozpont az `asend`-et hívja): a csatorna hurkán fut."""
+        """Szinkron út (a Kozpont az `asend`-et hívja): a csatorna hurkán fut — a hurok saját szálából nem hívható."""
         h = self._hurok
         if h is None or not h.is_running():
             return False
+        try:
+            if asyncio.get_running_loop() is h:
+                raise RuntimeError("a HermesCsatorna.send a saját hurkáról holtpont lenne: asend kell")
+        except RuntimeError as e:
+            if "holtpont" in str(e):
+                raise
         r = asyncio.run_coroutine_threadsafe(self.asend(channel, content, conversation_id=conversation_id), h)
         return bool(getattr(r.result(timeout=90), "success", False))
 
