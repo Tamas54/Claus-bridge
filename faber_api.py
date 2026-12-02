@@ -20,6 +20,10 @@ UTAK (`/api/faber/sor/…`)
   POST eletjel               gep|felho
   GET  tudas?q=              felho  a tudásbázis a futáron át (a gépen marad; kikapcsolt gépnél kimondott hiány)
   GET  osszevetes            gep|felho  az árnyékfutás mérlege
+  POST skill                 gep    ÖNFEJLESZTŐ (12-02, #3384): a (b) kapun jóváhagyott SKILL az eljárás-tárba
+                                    (`faber_fejleszt.skill_beepit`, naplózva) — csak ha a (b) kártya ezzel a kóddal ki
+                                    ment (`faber:kapu`, kapu=beepites, letrafok=skill); kártya nélkül 409
+  POST skill/vissza          gep    egy lépéses visszavonás (`faber_fejleszt.skill_visszavon`)
 
 A [Mehet] a FELHŐS kérelemre (`gomb_kezel`): a kabin és a Telegram-gomb ugyanazt hívja; a gépi kérelem gombja
 változatlanul a gépi Fabernek megy (a relayen). A beolvasztást a `faber_merge` végzi, a `claus-merge` identitással.
@@ -321,6 +325,47 @@ async def gomb_kezel_async(adat: str) -> str | None:
     return await asyncio.to_thread(gomb_kezel, adat)
 
 
+# ══ ÖNFEJLESZTŐ: A SKILL BEÉPÍTÉSE (a (b) kapu után) ══════════════════════
+
+@_ut(("gep",))
+async def api_skill(request, sz):
+    """A gépi Faber a (b) kapun jóváhagyott skillt adja át. A gomb egyszer használatos kódját a gépi Faber ellenőrizte;
+    itt az a határ, hogy kiküldött (b) kártya NÉLKÜL nincs beépítés (a kártya kódja a kabin-üzenetben áll)."""
+    import faber_fejleszt
+    d = await _test(request)
+    try:
+        kid = int(d.get("kerelem"))
+    except (TypeError, ValueError):
+        return JSONResponse({"hiba": "hiányzik a kérelem száma"}, status_code=400)
+    kod, nev = str(d.get("kod") or ""), str(d.get("nev") or "")
+    if not faber_fejleszt.kartya_ellenoriz(_DEPS.get("get_db"), kid, kod):
+        return JSONResponse({"hiba": f"a #{kid} kérelemhez nincs ezzel a kóddal kiküldött skill-beépítési kártya — "
+                                     "kártya nélkül nincs beépítés"}, status_code=409)
+    try:
+        r = await asyncio.to_thread(faber_fejleszt.skill_beepit, kid, nev, str(d.get("leiras") or ""),
+                                    str(d.get("torzs") or ""), kod=kod, merce=str(d.get("merce") or ""))
+    except (ValueError, KeyError) as e:          # eljaras.EljarasElutasit: a tár szabálya (név, hossz, tisztítás, zár)
+        return JSONResponse({"hiba": str(e)[:300]}, status_code=422)
+    _uzenet("faber:esemeny", {"id": kid, "allapot": "elesitve",
+                              "szoveg": f"a(z) „{nev}” skill beépítve az eljárás-tárba (napló #{r['naplo']})"})
+    return JSONResponse(r)
+
+
+@_ut(("gep",))
+async def api_skill_vissza(request, sz):
+    import faber_fejleszt
+    d = await _test(request)
+    try:
+        kid = int(d.get("kerelem"))
+    except (TypeError, ValueError):
+        return JSONResponse({"hiba": "hiányzik a kérelem száma"}, status_code=400)
+    try:
+        r = await asyncio.to_thread(faber_fejleszt.skill_visszavon, kid)
+    except (ValueError, KeyError) as e:
+        return JSONResponse({"hiba": str(e)[:300]}, status_code=422)
+    return JSONResponse(r, status_code=200 if r.get("ok") else 404)
+
+
 # ══ BEKÖTÉS ══════════════════════════════════════════════════════════════
 
 UTAK = [
@@ -335,6 +380,8 @@ UTAK = [
     (ELOTAG + "eletjel", ["POST"], api_eletjel),
     (ELOTAG + "tudas", ["GET"], api_tudas),
     (ELOTAG + "osszevetes", ["GET"], api_osszevetes),
+    (ELOTAG + "skill", ["POST"], api_skill),
+    (ELOTAG + "skill/vissza", ["POST"], api_skill_vissza),
 ]
 
 

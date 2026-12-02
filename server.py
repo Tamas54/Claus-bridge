@@ -12803,7 +12803,9 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         # Kommandant nem a Fabert szólította meg.
         # A felismerő modellhívása nem a kör válasza: a nyomba nem kerül (`_nyom_szunet`).
         with _nyom_szunet():
-            _sz = None if (melleklet.van_melleklet(text) or _cim in cimzett.LLM_UGYNOKOK or _cim == "feldwebel"
+            # 12-02 (#3383–3384): a Feldwebelnek mondott „állítsd be magadnak az X eszközt” a Faber FEJLESZT-kérelme
+            _sz = None if (melleklet.van_melleklet(text) or _cim in cimzett.LLM_UGYNOKOK
+                           or (_cim == "feldwebel" and not faber_relay.onfejleszto_e(text))
                            or _cim in cimzett.CLAUDE_UGYNOKOK
                            or twitter_poszt.kifejezett(text) is not None
                            or (hog.szandek(text) and _cim != "faber")) \

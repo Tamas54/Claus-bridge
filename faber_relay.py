@@ -14,6 +14,11 @@ A `szandek(text)` a perjel NÉLKÜLI üzenetből ismeri fel, hogy a Fabernek sz�
 visszavonás, állapot) — az olcsó szinten (Haiku 5.5, sémára kötött kimenet), kulcs nélkül vagy hibánál magyar
 kulcsszavas heurisztikával. Kétes esetben `egyeb` → None: az üzenet a Bridge rendes beszélgetése marad.
 A perjeles parancs és a gomb változatlanul működik.
+
+ÖNFEJLESZTŐ (2026-12-02, #3383–3384, `faber_fejleszt.py`): a „csináld meg / állítsd be magadnak az X eszközt” kérés
+modell NÉLKÜL, determinisztikusan FEJLESZT-kívánság (`mod: fejleszt`) — a Faber két kapuval dolgozik rajta. A relay-adat
+a `mod` és a `fejleszt` (kártya-mezők) mezőt is viszi; a Feldwebel `faber` eszközének kívánsága is FEJLESZT lesz, ha a
+Kommandant saját szava ilyen kérés (`faber_fejleszt.relay_mod`).
 """
 import hashlib
 import hmac
@@ -179,6 +184,10 @@ async def szandek(text: str, *, llm=None, feldwebel_kerdezett: bool = False) -> 
     t = (text or "").strip()
     if not t or t.startswith(("/", "@")):
         return None
+    onf = onfejleszto(t)
+    if onf is not None:     # 12-02: „állítsd be magadnak az X eszközt” — determinisztikus, modell nélkül
+        return {"szandek": "kivansag", "szoveg": t, "repo": _repo_szo(t), "kerelem": None, "mod": "fejleszt",
+                "fejleszt": {"epit": onf["epit"], "hiany": onf["hiany"]}}
     sz, repo, kerelem = None, None, None
     if llm is None:
         import llm_kapu
@@ -210,6 +219,20 @@ async def szandek(text: str, *, llm=None, feldwebel_kerdezett: bool = False) -> 
     return {"szandek": sz, "szoveg": t, "repo": repo, "kerelem": kerelem}
 
 
+def onfejleszto(text: str) -> dict | None:
+    """A „csináld meg / állítsd be magadnak az X eszközt” kérés (`faber_fejleszt.magadnak`). Sosem dob."""
+    try:
+        import faber_fejleszt
+        return faber_fejleszt.magadnak(text)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("onfejleszto: a felismerés hibája (%s) — nem önfejlesztő kérés", type(e).__name__)
+        return None
+
+
+def onfejleszto_e(text: str) -> bool:
+    return onfejleszto(text) is not None
+
+
 NYUGTA = {
     "kivansag": "Rendben, szólok a Fabernek, hogy tanulja meg.",
     "jovahagy": "Rendben, szólok a Fabernek, hogy élesítse.",
@@ -237,4 +260,7 @@ def szandek_adat(d: dict) -> str:
     for k in ("forras", "eszkoz", "alairas", "kommandant_szava"):
         if d.get(k):
             adat[k] = d[k]
+    # 12-02 (#3383–3384): az önfejlesztő mód (`mod`: fejleszt | epit) és az (a) kártya mezői (`fejleszt`)
+    import faber_fejleszt
+    adat = faber_fejleszt.relay_mod(adat, d)
     return json.dumps(adat, ensure_ascii=False)

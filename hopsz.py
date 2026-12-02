@@ -538,13 +538,17 @@ def repo_eszkozhoz(eszkoz: str | None) -> str:
 
 
 def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None, forras: str = "hopsz",
-          szoveg: str | None = None) -> int | None:
+          szoveg: str | None = None, repo: str | None = None, extra: dict | None = None) -> int | None:
     """A kapu (kapcsoló, 7 napos duplikáció, napi plafon), aztán EGY aláírt kérelem a Fabernek (repo: a hibás
     eszköz szolgáltatásáé — `repo_eszkozhoz` —, különben bridge).
 
     11-29 (09, „egy kapu, ne öt”): a többi Faber-forrás (a tanuló: `tanulo_bekotes.ejszakai`) is ezen a kapun megy, a
     saját `forras`-ával és kész kívánság-szövegével (`szoveg`; ha nincs, a HOPSZ-szöveg: `kivansag`). A szöveg így is
-    a `kitakar`-on megy át; az ismétlés-tiltás és a napi plafon a forrásoktól függetlenül közös."""
+    a `kitakar`-on megy át; az ismétlés-tiltás és a napi plafon a forrásoktól függetlenül közös.
+
+    12-02 (#3383–3384, az önfejlesztő Faber): a FEJLESZT-forrás (`faber_fejleszt.jelez`) maga mondja a műhelyt
+    (`repo`), és a relay-adatba a módja és a kártyája is bekerül (`extra`: `mod`, `fejleszt` —
+    `faber_relay.szandek_adat` csak ezeket viszi át)."""
     if not aktiv() or lelet.tipus != "hiany":
         return None
     get_db, memoria_ir, token_f = _DEPS.get("get_db"), _DEPS.get("memoria_ir"), _DEPS.get("bot_token")
@@ -571,12 +575,14 @@ def jelez(lelet: Lelet, *, feladat: str, probalt: str, most: float | None = None
                            lelet.hibatipus)
             return None
         kiv = kitakar(szoveg) if szoveg else kivansag(lelet, feladat=feladat, probalt=probalt)
-        repo = repo_eszkozhoz(lelet.eszkoz)
-        if repo != "bridge":
+        kimondott = repo
+        repo = kimondott or repo_eszkozhoz(lelet.eszkoz)
+        if repo != "bridge" and not kimondott:
             kiv += (f" (A hiba a(z) {lelet.eszkoz} szolgáltatás válaszából jött, ezért a(z) {repo} repóban "
                     "keresd; ha mégis a Bridge oldalán van — kulso_mcp —, mondd ki a jelentésben.)")
-        adat = faber_relay.szandek_adat({"szandek": "kivansag", "szoveg": kiv, "repo": repo, "kerelem": None,
-                                         "forras": forras or "hopsz", "eszkoz": lelet.eszkoz, "alairas": sig})
+        adat = faber_relay.szandek_adat({**(extra or {}), "szandek": "kivansag", "szoveg": kiv, "repo": repo,
+                                         "kerelem": None, "forras": forras or "hopsz", "eszkoz": lelet.eszkoz,
+                                         "alairas": sig})
         conn = get_db()
         try:
             mid = faber_relay.tovabbit(conn, token, "szandek", adat, datetime.now(timezone.utc).isoformat())
