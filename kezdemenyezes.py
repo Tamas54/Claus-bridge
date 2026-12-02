@@ -126,28 +126,68 @@ def cron_lepes(most_helyi: datetime) -> None:
         logger.error("kezdemenyezes: a napi lépés hibás: %s", e)
 
 
+# ══ A NAPI SOR: mit tanult a rendszer (egyesítés, 12-02) ═════════════════════════════════════════════════════════
+# A Kommandant döntése (12-02): napi egy sor tájékoztatás arról, mit tanult a rendszer (kurátor, később a tanulókör).
+# NEM külön üzenet: a napi kezdeményezés első kártyája elé kerül; ha aznap nincs új javaslat, egyedül megy, egyszer.
+
+_NAPI_SOR: dict[str, Callable[[], str]] = {}
+
+
+def napi_sor_forras(nev: str, fv: Callable[[], str]) -> None:
+    """Egy forrás a napi sorhoz (`fv()` → egy magyar mondat vagy ""; a forrás maga jelöli, mit közölt már)."""
+    _NAPI_SOR[str(nev)] = fv
+
+
+def napi_sorok() -> list[str]:
+    ki = []
+    for nev, fv in list(_NAPI_SOR.items()):
+        try:
+            s = str(fv() or "").strip()
+        except Exception as e:  # noqa: BLE001 — egy forrás hibája nem viszi el a többit
+            logger.warning("kezdemenyezes: a(z) %s napi sora hibás: %s", nev, e)
+            continue
+        if s:
+            ki.append(s)
+    return ki
+
+
+def napi_fej(sorok: list[str]) -> str:
+    return ("🧠 <b>Ma a rendszer:</b> " + " ".join(html.escape(s) for s in sorok)) if sorok else ""
+
+
 async def kezdemenyez() -> list[dict]:
-    """A javaslatok felvétele; ha a Telegram-kártya be van kapcsolva, kártya gombokkal. → az új javaslatok."""
+    """A javaslatok felvétele; ha a Telegram-kártya be van kapcsolva, kártya gombokkal — a napi sor (mit tanult a
+    rendszer) az első kártya elején, EGY üzenetben; új javaslat nélkül a napi sor egyedül. → az új javaslatok."""
     import javaslat
     try:
         ujak = await asyncio.to_thread(javaslat.kezdemenyez)
     except Exception as e:  # noqa: BLE001
         logger.error("kezdemenyezes: a javaslatok felvétele hibás: %s", e)
-        return []
+        ujak = []
     if ujak:
         logger.info("kezdemenyezes: %d új javaslat (%s)", len(ujak), ", ".join(r["cim"] for r in ujak))
-    if ujak and telegram_kartya():
-        for r in ujak:
-            await kartya_kuld(r)
+    if telegram_kartya():
+        fej = napi_fej(await asyncio.to_thread(napi_sorok))
+        for i, r in enumerate(ujak):
+            await kartya_kuld(r, fej=fej if i == 0 else "")
+        if fej and not ujak:
+            try:
+                kuld = _DEPS.get("telegram")
+                if kuld is not None:
+                    await kuld(fej)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("kezdemenyezes: a napi sor nem ment ki: %s", e)
     return ujak
 
 
-async def kartya_kuld(r: dict) -> bool:
-    """Egy javaslat Telegram-kártyája gombokkal. Sosem dob."""
+async def kartya_kuld(r: dict, *, fej: str = "") -> bool:
+    """Egy javaslat Telegram-kártyája gombokkal (`fej`: a napi sor, az első kártya elején). Sosem dob."""
     import javaslat
     try:
         tok = (_DEPS.get("bot_token") or (lambda: ""))() or ""
         szoveg, gombok = javaslat.kartya(r, tok)
+        if fej:
+            szoveg = f"{fej}\n\n{szoveg}"
         kuld = _DEPS.get("telegram_gombos") or _telegram_gombos
         await kuld(szoveg, gombok)
         return True

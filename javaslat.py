@@ -189,6 +189,7 @@ def _alaphelyzet() -> None:
     _MEM = MemTar()
     ELFOGADOK.clear()
     ELFOGADOK.update(_ALAP_ELFOGADOK)
+    ELVETOK.clear()
 
 
 def beallit(**deps) -> None:
@@ -281,10 +282,29 @@ def keres(ref) -> dict | None:
     return None
 
 
-def elvet(ref) -> bool:
-    """Elvetés — a dedup-kulcs alatt soha nem jön újra."""
+def elvet(ref, *, ki: str = "kommandant") -> bool:
+    """Elvetés — a dedup-kulcs alatt soha nem jön újra. Ha a terv-típusnak van elvetéskori teendője (`ELVETOK`, pl. a
+    Faber „Nem kell”-je), az is lefut; a hibája az elvetést nem vonja vissza."""
     r = keres(ref)
-    return bool(r) and r["allapot"] == FUGGO and tar().allapot_ir(r["id"], ELVETVE, None, csak_fuggo=True)
+    ok = bool(r) and r["allapot"] == FUGGO and tar().allapot_ir(r["id"], ELVETVE, None, csak_fuggo=True)
+    if ok:
+        fv = ELVETOK.get(str((r.get("terv") or {}).get("tipus") or ""))
+        if fv is not None:
+            try:
+                fv(r, ki=ki)
+            except Exception as e:  # noqa: BLE001 — a horog sosem dob
+                logger.warning("javaslat: a(z) %s elvetéskori teendője hibás: %s", r.get("id"), e)
+    return ok
+
+
+def kulso_dontes(dedup_kulcs: str, *, elfogadva: bool, ok: str) -> bool:
+    """A javaslat MÁSHOL dőlt el (pl. a Faber saját Telegram-gombján): a függő javaslat lezárul, a terv NEM fut újra.
+    → igaz, ha volt ilyen függő javaslat. Egyesítés (12-02): így nincs két nyitott kártya ugyanarról a döntésről."""
+    for r in fuggok():
+        if r.get("dedup_kulcs") == str(dedup_kulcs):
+            return tar().allapot_ir(r["id"], ELFOGADVA if elfogadva else ELVETVE, {"kulso": str(ok)[:200]},
+                                    csak_fuggo=True)
+    return False
 
 
 def elfogad(ref, *, ki: str = "kommandant") -> dict:
@@ -380,6 +400,15 @@ def elfogado_beallit(tipus: str, fv: Callable) -> None:
     """Egy terv-típus végrehajtója (pl. a Faber-csomag: `elfogado_beallit("faber", fv)`, `fv(rekord, ki=…)` →
     {ok, uzenet} vagy {error})."""
     ELFOGADOK[str(tipus)] = fv
+
+
+#: egy terv-típus elvetéskori teendője (`fv(rekord, ki=…)`, a visszatérési értéke nem számít) — pl. a Faber első
+#: kapujának „Nem kell”-je a Fabernek is szól (egyesítés, 12-02)
+ELVETOK: dict[str, Callable] = {}
+
+
+def elveto_beallit(tipus: str, fv: Callable) -> None:
+    ELVETOK[str(tipus)] = fv
 
 
 # ══ 4. A KEZDEMÉNYEZÉS: katalógus, bekötött fiók, skill-tervrajz ═════════════════════════════════════════════════
@@ -692,7 +721,7 @@ def dont(ref, muvelet: str, *, ki: str = "kommandant") -> dict:
     if r is None:
         return {"hiba": "nincs ilyen javaslat", "uzenet": "Nincs ilyen javaslat."}
     if muvelet == "elvet":
-        if elvet(r["id"]):
+        if elvet(r["id"], ki=ki):
             return {"ok": True, "uzenet": f"Rendben, {JEL}{r['szam']} („{r['cim']}”) nem kell — nem ajánlom újra. "
                                           f"A többi javaslat: {kabin_link()}"}
         return {"hiba": "már eldőlt", "uzenet": f"{JEL}{r['szam']} már eldőlt."}

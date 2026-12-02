@@ -14764,6 +14764,9 @@ automatizmus.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csator
                      tarol=_automatizmus_tarol)
 kezdemenyezes.beallit(get_db=get_db, bot_token=lambda: TELEGRAM_BOT_TOKEN, chat_id=lambda: TELEGRAM_CHAT_ID,
                       telegram=_telegram_push)
+# SIABOT-BEKÖTÉS (2026-12-02, a Hermes-átvétel egyesítése): a csomagok egymás közti horgai EGY helyen (siabot_bekotes.py)
+import siabot_bekotes
+siabot_bekotes.bekot(get_db=get_db, bot_token=lambda: TELEGRAM_BOT_TOKEN)
 
 
 def _elokeszites_ctx():
@@ -14916,6 +14919,8 @@ async def _cron_loop():
             await unnep_cron_lepes(now_local)
             # KEZDEMÉNYEZÉS (2026-12-02, Hermes 3. hullám): naponta egyszer az automatizmus-javaslatok (kezdemenyezes.py)
             kezdemenyezes.cron_lepes(now_local)
+            # SIABOT (2026-12-02, siabot_bekotes.py): a Faber első-kapu kártyái a javaslatok közé; hétfőn a használat → Faber
+            await siabot_bekotes.cron_lepes(now_local, get_db=get_db)
 
             # KÖZLÉS-FIGYELŐ (2026-11-23): tervkör 07:00 / 12:00 (és induláskor), a közlési ablakok háttérfeladatként
             kozles_figyelo.cron_lepes(now_local)

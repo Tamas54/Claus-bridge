@@ -4,8 +4,8 @@ eljárás (skill) mennyit fut, mi lassú, mi drága, mi sosem használt. A Kassz
 
 MIÉRT
 -----
-A Faber önfejlesztő (#3383) egyik bemenete a HASZNÁLAT: „mi lassú, drága, sosem használt”. A kurátor (1. hullám) is
-ebből dönti el, mit archivál. A Kassza a szolgáltatók egyenlegét látja (mennyi fogy), azt nem, HOL fogy; a Pult a
+A Faber önfejlesztő (#3383) egyik bemenete a HASZNÁLAT: „mi lassú, drága, sosem használt”. A kurátor NEM innen
+dönt (a skillek életciklusát a skill-tár saját számlálójából viszi — egyesítés 12-02: nincs második jel). A Kassza a szolgáltatók egyenlegét látja (mennyi fogy), azt nem, HOL fogy; a Pult a
 termékeink felhasználóit látja, a Bridge saját forgalmát nem.
 
 HOGYAN
@@ -20,8 +20,9 @@ MIT AD
 ------
   * `jelentes(napok=1|7, …)` → dict (a Hermes `generate` alakja, magyar kulcsokkal); `napi()`, `heti()`;
   * `szoveg(jelentes)` → rövid magyar összefoglaló (kabin, Telegram, a Kommandant napi sora);
-  * `faber_hasznalat(napok=7, …)` → a Faber és a kurátor bemenete: `lassu`, `draga`, `sosem_hasznalt`, `hibas`, a
-    mércével (milyen küszöbbel) — a Faber ebből ír fejlesztési ötletet, a kurátor ebből archivál;
+  * `faber_hasznalat(napok=7, …)` → a Faber bemenete: `lassu`, `draga`, `sosem_hasznalt` (ESZKÖZ, nem skill), `hibas`,
+    a mércével (milyen küszöbbel) — a `siabot_bekotes` hetente ebből ír FEJLESZT-ötletet (a lassú, drága, hibás
+    tételből; a „sosem használt” nem megy a Fabernek);
   * `kassza_bontas(napok=30)` → a költés szereplőnként és modellenként (a Kassza „hol fogy” sora);
   * `pult_metrikak()` → a Bridge saját forgalma a Pult szerződésének alakjában (`forgalom`, `hibak`).
 """
@@ -241,7 +242,7 @@ def szoveg(j: dict) -> str:
 
 def faber_hasznalat(napok: float = 7, *, tar=None, most: float | None = None, ismert: list[str] | None = None,
                     merce: dict | None = None) -> dict:
-    """A Faber („FEJLESZT” mód, #3383) és a kurátor bemenete: mi lassú, mi drága, mi sosem használt, mi hibás — a
+    """A Faber („FEJLESZT” mód, #3383) bemenete: mi lassú, mi drága, mi sosem használt, mi hibás — a
     mércével együtt (mi a küszöb, és miből látszik majd, hogy a javítás segített). Modellt nem hív."""
     m = {**MERCE, **(merce or {})}
     j = jelentes(napok, tar=tar, most=most, ismert=ismert)
