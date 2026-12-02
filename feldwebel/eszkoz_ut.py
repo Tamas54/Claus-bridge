@@ -17,7 +17,8 @@ HOGYAN
   * ELŐTÖLTÉS, LLM nélkül: a `szandek()` kulcsszavakból (ékezet nélkül is) kitalálja, mely kategóriák kellenek, és a
     hurok már egy betöltött állapotból indul (egy `eszkoztar`-hívás és -eredmény a kör elején). Ha a modellnek más
     kell, maga tölti be — KÉPESSÉG NEM VÉSZ EL: minden korábbi eszköz egy kategóriában van (a teszt őrzi).
-  * A SiliconFlow-tartalék minden eszközt lát (`llm_kapu.sf_tisztit` leveszi a halasztást), a betöltő ott sima szöveg.
+  * A SiliconFlow-tartalék minden eszközt lát (`llm_kapu.sf_tisztit` leveszi a halasztást), a betöltő ott sima szöveg;
+    a Venice-tartalék (12-02) csak a MAG-ot és a betöltötteket (`venice_koltseg.eszkoz_lab`).
 """
 from __future__ import annotations
 

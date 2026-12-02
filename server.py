@@ -66,6 +66,7 @@ import faber_relay
 import futar_kliens
 import llm_kapu
 import szolgaltato
+import venice_koltseg  # 12-02: a Venice-ág költségkímélése és mérése
 # Bridge UI v2 (2026-11-22): csatornafüggetlen kimenet — a webes kör válasza a webre megy, nem a Telegramra.
 import kimenet
 import openui_bekotes  # 12-02: a ```openui blokk szöveges tartaléka a Telegramnak
@@ -8642,12 +8643,13 @@ def _sf_gondolkodas_nelkul(model_id: str) -> dict:
     return {"reasoning_effort": "low"}
 
 
-def _sf_szamlara(data: dict | None, model_id: str) -> None:
+def _sf_szamlara(data: dict | None, model_id: str, purpose: str = "") -> None:
     """Egy SiliconFlow-hívás a feladat hívás-számlájára (`llm_kapu.HIVAS_SZAMLA`): a 200-as válasz a `usage`-ével és
     becsült árával (`llm_kapu.SF_ARAK`), a hiba csak darabra (nem fizetett próbálkozás)."""
     if data is None:
         llm_kapu.szamla_ir(hiba=True)
         return
+    venice_koltseg.konyvel(data, model_id, purpose)     # 12-02: a Venice-válasz naplósora a céllal és a cache-olvasással
     u = data.get("usage") or {}
     usd = llm_kapu.sf_koltes_usd({"usage": u, "model": model_id, "cost": data.get("cost")})
     llm_kapu.szamla_ir(be=int(u.get("prompt_tokens") or 0), ki=int(u.get("completion_tokens") or 0), usd=usd)
@@ -8984,7 +8986,7 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
             _ki = next((i for i in range(len(_keys)) if i not in _kimerult), 0)   # melyik kulcsnál tartunk
             for attempt in range(1, attempts + 1):
                 data, err = await _sf_post_once(client, body, _keys[_ki])
-                _sf_szamlara(data, mid)
+                _sf_szamlara(data, mid, purpose)
 
                 # CSONKOLÁS: HTTP 200, de a modell nem fért bele. LEGFELJEBB EGY
                 # újrapróbálás (11-23, task #594: egy ügynökre 28k → 56k → 112k →

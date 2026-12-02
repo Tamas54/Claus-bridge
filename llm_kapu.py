@@ -621,7 +621,8 @@ def _eszkoz(t: dict) -> dict | None:
 #     `tool_result`-ban nem keveredhet (az API 400-at ad).
 #   * `cache_rendszer` ("5m" | "1h"): explicit cache-töréspont a vezető rendszerszöveg végén (eszközök + mag); az
 #     automatikus (felső szintű) töréspont a farkat viszi. A hosszabb TTL-nek kell elöl állnia — így is van.
-# A SiliconFlow ezeket nem ismeri: a `sf_tisztit` leveszi őket (ott minden eszköz látszik, mint eddig).
+# A SiliconFlow ezeket nem ismeri: a `sf_tisztit` leveszi őket (ott minden eszköz látszik, mint eddig). 12-02: a
+# Venice-en csak a MAG és a betöltött kategóriák (venice_koltseg.eszkoz_lab); a betöltő a következő körre ad hozzá.
 CACHE_TTL = {"5m": None, "1h": "1h"}
 
 
@@ -632,6 +633,8 @@ def _cache_jel(ttl: str | None) -> dict:
 def sf_tisztit(payload: dict) -> dict:
     """A payload SiliconFlow-alakja: az Anthropic-kiegészítések (`defer_loading`, `tool_reference`, `cache_rendszer`)
     nélkül. A SiliconFlow-modell így MINDEN eszközt lát (képesség nem vész el), a betöltő eredménye sima szöveg.
+    12-02: Venice-módban csak a MAG, a betöltő és a már betöltött/hívott eszközök mennek (`venice_koltseg.eszkoz_lab`):
+    a betöltő a kategóriát a következő körre adja hozzá — a képesség ugyanaz, mint az Anthropic-ágon.
 
     11-29 (Opus-prompt 07/C): KIVÉVE a `csak_claude` jelű eszközt (a Kommandant által felvett MCP-szerverek eszközei,
     mcp_bekotes.py) — kínai modell nem kapja meg őket; a jel az Anthropic-alakba sem megy (`_eszkoz` csak a nevet, a
@@ -650,6 +653,11 @@ def sf_tisztit(payload: dict) -> dict:
         return payload
     p = {k: v for k, v in payload.items() if k != "cache_rendszer"}
     if p.get("tools"):
+        try:    # 12-02: Venice-módban csak a MAG + a betöltött kategóriák mennek (venice_koltseg.eszkoz_lab)
+            import venice_koltseg
+            p["tools"] = venice_koltseg.eszkoz_lab(p["tools"], payload.get("messages") or [])
+        except Exception:  # noqa: BLE001 — a horog hibája nem állíthatja meg a hívást (akkor a teljes lista megy)
+            pass
         uj = []
         for t in p["tools"]:
             if isinstance(t, dict) and t.get("csak_claude"):

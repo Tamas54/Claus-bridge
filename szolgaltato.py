@@ -242,6 +242,11 @@ def keres(body: dict) -> dict:
     if "input" in b and "messages" not in b:
         return {k: v for k, v in b.items() if k != "venice_parameters"}   # beágyazás: a Venice-paraméter ott nem kell
     b["venice_parameters"] = vp
+    try:        # 12-02: `prompt_cache_key` — az azonos előtag ugyanahhoz a kiszolgálóhoz megy (venice_koltseg.py)
+        import venice_koltseg
+        b = venice_koltseg.keres_kiegeszit(b)
+    except Exception:  # noqa: BLE001 — a horog hibája nem állíthatja meg a hívást
+        pass
     return b
 
 
@@ -289,5 +294,12 @@ def hibakod(status: int, szoveg: str) -> str | None:
 
 def jelentes() -> dict:
     """A `/api/status` blokkja — kulcs nélkül, csak tény."""
-    return {"szolgaltato": nev(), "alap_url": alap_url(), "kulcs_megvan": bool(kulcs()),
-            "helyettesek": dict(VENICE_HELYETTES) if venice() else {}}
+    d = {"szolgaltato": nev(), "alap_url": alap_url(), "kulcs_megvan": bool(kulcs()),
+         "helyettesek": dict(VENICE_HELYETTES) if venice() else {}}
+    if venice():
+        try:    # 12-02: a mai Venice-költés célcsaládonként, cache-aránnyal (venice_koltseg.py)
+            import venice_koltseg
+            d["koltes_ma"] = venice_koltseg.osszesito()
+        except Exception:  # noqa: BLE001
+            pass
+    return d
