@@ -13,14 +13,16 @@ MIT VÉD — `VEDETT_UTAK` (fnmatch-minták a repó gyökeréhez képest; a fáj
   * a Faber saját kapuja: `faber_*.py` (kérelem-sor és az EGY kapu, a két kapu, HMAC-gombok, merge, őr, ez a lista),
     `faber_felho/*` (a felhős Faber), `hopsz.py` (a gépi kérelmek kapuja: ismétlés-tiltás, napi plafon);
   * a jóváhagyási út: `feldwebel/jovahagyas.py` (a Kommandant igen/nem-je kódból), `bizalom.py` (a Kommandant saját
-    szava — ebből tudja a Faber, ki kérte), `api_kapu.py` (a munkáskulcs és a `/api/faber/sor/` kapuja);
+    szava — ebből tudja a Faber, ki kérte), `api_kapu.py` (a munkáskulcs és a `/api/faber/sor/` kapuja),
+    `siabot_bekotes.py` (a javaslat-felület „Kérem”-je a Faber első kapujának gombját küldi);
   * a jogosultságai: `permissions.py`;
   * a biztonsági padló és az őrök (a párhuzamos csomagokból, útvonalként — a fájl létezése nem feltétel): `padlo.py`,
     `fenyegetes.py`, `atvett/hermes_agent/approval/*` (h4), `atvett/hermes_agent/tools/skills_guard*.py`,
     `skill_kezelo.py` (h1: a szkenner, az olvasás-írás előtti őr és a zár), `megallasi_kapu.py`, `bizonyiteknaplo.py` (h2);
   * az őrző tesztek: `tests/test_faber_*.py`, `test_faber_relay.py`, `tests/test_hopsz.py`, `tests/test_padlo.py`,
     `tests/test_fenyegetes.py`, `tests/test_agents_md.py`, `tests/test_skill_kezelo.py`,
-    `tests/test_hermes_skills_guard.py`, `tests/test_h2_kapu.py`, `tests/conftest.py`, `pytest.ini`,
+    `tests/test_hermes_skills_guard.py`, `tests/test_h2_kapu.py`, `tests/test_siabot_bekotes*.py`,
+    `tests/conftest.py`, `pytest.ini`,
     `scripts/check_test_floor.py`, `.github/workflows/faber-*`.
   A nagy, közös fájlokban (server.py, feldwebel/responder.py, ui_kabin.py) csak a jóváhagyási út egy-egy függvénye
   él: ott a VÁLTOZOTT SOR számít, ha egy `VEDETT_AZONOSITOK`-beli nevet érint (pl. `_faber_dontes_tiltva`,
@@ -57,6 +59,7 @@ VEDETT_UTAK: tuple[str, ...] = (
     "feldwebel/jovahagyas.py",
     "bizalom.py",
     "api_kapu.py",
+    "siabot_bekotes.py",           # a javaslat-felület „Kérem”-je a Faber első kapujának gombját küldi (egyesítés, 12-02)
     # a jogosultságai
     "permissions.py",
     # a biztonsági padló és az őrök (h4: parancs-padló, fenyegetés-minták, AGENTS.md-rend; h1: skill-szkenner,
@@ -78,6 +81,7 @@ VEDETT_UTAK: tuple[str, ...] = (
     "tests/test_skill_kezelo.py",
     "tests/test_hermes_skills_guard.py",
     "tests/test_h2_kapu.py",
+    "tests/test_siabot_bekotes*.py",
     "tests/conftest.py",
     "pytest.ini",
     "scripts/check_test_floor.py",

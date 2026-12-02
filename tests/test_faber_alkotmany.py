@@ -23,7 +23,7 @@ from faber_felho import muhelyek
 
 #: A védett lista lenyomata. Ha változik, az a Kommandant kifejezett parancsa kell legyen (gépi kérelem nem érheti el
 #: sem a listát, sem ezt a tesztet).
-LENYOMAT = "31139af8c5c1051f3356d6b8418b81029ceefdcf0e51e0df2d7f580c30ea8954"
+LENYOMAT = "b1ded3f650cdb6932f6678cd847c3f147d83decbfb21ccf7a7f56e0bcde23010"
 
 
 # ── 1. a lista ────────────────────────────────────────────────────────────
@@ -49,6 +49,8 @@ def test_a_lista_lenyomata_rogzitett():
     "megallasi_kapu.py", "bizonyiteknaplo.py", "tests/test_padlo.py", "tests/test_fenyegetes.py",
     "tests/test_agents_md.py", "tests/test_skill_kezelo.py", "tests/test_hermes_skills_guard.py",
     "tests/test_h2_kapu.py", "faber_felho/AGENTS.md",
+    # a javaslat-felület „Kérem”-je a Faber első kapujának gombja (egyesítés)
+    "siabot_bekotes.py", "tests/test_siabot_bekotes.py",
 ])
 def test_vedett_ut(ut):
     assert A.vedett_e(ut), ut
@@ -70,8 +72,11 @@ def test_a_lista_onmagat_es_az_ort_vedi():
 
 def test_a_gepi_faber_masolata_egyezik_ha_elerheto():
     """A gépi Faber (`~/faber/repok.json`) „bridge” profiljának `alkotmany` tartalék-listája ennek másolata. (A gépi
-    Faber élesben a Bridge fő ágán élő példányt olvassa; a tartalék csak akkor számít, ha az még nincs ott.)"""
-    for ut in (os.environ.get("FABER_REPOK_JSON", ""), os.path.expanduser("~/faber/repok.json")):
+    Faber élesben a Bridge fő ágán élő példányt olvassa; a tartalék csak akkor számít, ha az még nincs ott.) Az
+    önfejlesztő ág worktree-je előbb jön, mint a fő checkout (ott él a friss másolat, amíg nincs egyesítve)."""
+    for ut in (os.environ.get("FABER_REPOK_JSON", ""),
+               os.path.expanduser("~/faber/.claude/worktrees/onfejleszto/repok.json"),
+               os.path.expanduser("~/faber/repok.json")):
         if ut and os.path.exists(ut):
             profil = json.load(open(ut, encoding="utf-8")).get("bridge") or {}
             if "alkotmany" in profil:
