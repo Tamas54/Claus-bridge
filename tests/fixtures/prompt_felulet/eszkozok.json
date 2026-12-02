@@ -237,7 +237,7 @@
   "input_schema": {
    "properties": {
     "body": {
-     "description": "Email szövege. Aláírás: Üdvözlettel, Kende Tamás",
+     "description": "Email szövege. Aláírás a Kommandant nevében: Üdvözlettel, Csizmadia Tamás (az ügynök a saját nevében a saját nevével)",
      "type": "string"
     },
     "subject": {

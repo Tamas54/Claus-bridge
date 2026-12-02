@@ -12170,7 +12170,8 @@ async def create_calendar_event(
 
     Args:
         summary: Event title
-        start: Start time in ISO 8601 format (e.g. '2026-03-31T14:00:00+02:00' or '2026-03-31' for all-day)
+        start: Start time in ISO 8601 format (e.g. '2026-03-31T14:00:00' = Budapest local time, or with an explicit
+            offset '2026-03-31T14:00:00+02:00'; '2026-03-31' for all-day)
         end: End time in ISO 8601 (default: 1 hour after start, or next day for all-day)
         description: Optional event description
         location: Optional location
@@ -12187,23 +12188,10 @@ async def create_calendar_event(
         return json.dumps({"error": "Calendar not initialized. Set GOOGLE_TOKEN_JSON env var."})
 
     try:
-        is_all_day = "T" not in start
-
-        if is_all_day:
-            event_body = {
-                "summary": summary,
-                "start": {"date": start},
-                "end": {"date": end or (datetime.fromisoformat(start) + timedelta(days=1)).strftime("%Y-%m-%d")},
-            }
-        else:
-            start_dt = datetime.fromisoformat(start)
-            if not end:
-                end = (start_dt + timedelta(hours=1)).isoformat()
-            event_body = {
-                "summary": summary,
-                "start": {"dateTime": start},
-                "end": {"dateTime": end},
-            }
+        # IDŐZÓNA (12-02, Faber #20): az eltolás nélküli időpont budapesti zónával megy (feldwebel/jovahagyas.py)
+        from feldwebel.jovahagyas import google_esemeny_ido
+        _kezd, _veg = google_esemeny_ido(start, end)
+        event_body = {"summary": summary, "start": _kezd, "end": _veg}
 
         if description:
             event_body["description"] = description
@@ -12855,6 +12843,10 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     if not _sz and _cim == "faber" and (cimzett.biztatas(text) or cimzett.allapot_kerdes(text)):
         _sz = {"szandek": "jovahagy" if cimzett.biztatas(text) else "allapot", "szoveg": text, "repo": None,
                "kerelem": None}
+    # 12-02 (#20, #21): a repó kódból (válasz-láncolat + kulcsszó, alap: bridge); a puszta megszólítás állapot, nem
+    # kívánság (kerelem_irany.py — sosem dob)
+    import kerelem_irany as _kerelem_irany
+    _sz = _kerelem_irany.igazit(_sz, text)
     if _sz:
         _kor_ut("faber/szandek", llm=False)
         _sz["csatorna"] = csatorna          # a Faber oda válaszol, ahonnan a kérdés jött (kabin vagy Telegram)
@@ -14406,6 +14398,17 @@ def _feladat_fokonyv_bekot() -> None:
             add_message(hid, "assistant", szoveg, "feladat" + futar_kliens.CLAUDE_CSAK_JEL)
 
     async def _kifele(muvelet: str, args: dict) -> str:
+        if muvelet == "create_calendar_event":
+            # 12-02: a jóváhagyott kifelé ható naptár-lépés (feladat-főkönyv, előkészítés) a Bridge EGY naptár-írásán
+            # megy (create_calendar_event → google_esemeny_ido: időzóna) — eddig az eszköz-elosztó nem ismerte
+            from feldwebel.jovahagyas import beir as _naptar_beir
+            a = args or {}
+            adat = {"summary": str(a.get("summary") or ""), "start": str(a.get("start") or a.get("start_time") or ""),
+                    "end": str(a.get("end") or a.get("end_time") or ""), "description": str(a.get("description") or ""),
+                    "reminder_minutes": a.get("reminder_minutes")}
+            if not adat["summary"] or not adat["start"]:
+                return json.dumps({"error": "a naptár-lépéshez summary és start kell"}, ensure_ascii=False)
+            return json.dumps(await _naptar_beir(create_calendar_event, adat), ensure_ascii=False)
         from feldwebel import get_ctx
         from feldwebel.responder import _execute_tool_nyers
         return await _execute_tool_nyers(muvelet, args or {}, get_ctx(), kor={"chat_id": TELEGRAM_CHAT_ID or "web",
