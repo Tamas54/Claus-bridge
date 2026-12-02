@@ -165,7 +165,7 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "to": {"type": "string", "description": "Címzett email cím"},
             "subject": {"type": "string", "description": "Email tárgya"},
-            "body": {"type": "string", "description": "Email szövege. Aláírás: Üdvözlettel, Kende Tamás"},
+            "body": {"type": "string", "description": "Email szövege. Aláírás a Kommandant nevében: Üdvözlettel, Csizmadia Tamás (az ügynök a saját nevében a saját nevével)"},
         }, "required": ["to", "subject", "body"]}}},
     {"type": "function", "function": {
         "name": "read_gmail_attachment", "description": "Email csatolmány tartalmának kiolvasása (docx, pdf, txt). Először gmail_search-csel keresd meg az email message_id-ját.",

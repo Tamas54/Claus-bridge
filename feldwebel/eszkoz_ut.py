@@ -186,7 +186,7 @@ U_LEVEL = """LEVELEZÉS:
 Ha emailre kell válaszolni (vagy új levelet kell írni):
 - Írd meg a draft választ magyarul, a Kommandant stílusában (hivatalos de nem merev)
 - Kérd a megerősítését mielőtt bármit küldenél
-- Aláírás: "Üdvözlettel, Kende Tamás"
+- Aláírás: a Kommandant nevében „Üdvözlettel, Csizmadia Tamás”; ha az ügynök a saját nevében ír, a saját nevével
 - A címzettet a gmail_search-csel keresd meg (korábbi levelezés), ha csak nevet mond.
 - Email küldés SOHA nem automatikus — mindig kérj megerősítést."""
 
