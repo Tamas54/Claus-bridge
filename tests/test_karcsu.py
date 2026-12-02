@@ -49,7 +49,7 @@ STABIL_PLAFON = 7_000 + AJANLAS_TOKEN
 #: +100 (12-02, a Kommandant panasza: „közben a 17-es taskról beszél, ami Zolira nem tartozik” — a VÉGREHAJTÁS egy sora:
 #: a régi állítás helyesbítése egyszer, külön sorban, tervezetbe soha; a megnevezett csatorna nem cserélhető; +64 token).
 TIPIKUS_PLAFON = 8_100 + AJANLAS_TOKEN
-ELOTOLTOTT_PLAFON = 10_000 + AJANLAS_TOKEN
+ELOTOLTOTT_PLAFON = 10_100 + AJANLAS_TOKEN   # +100: ugyanaz a 12-02-i VÉGREHAJTÁS-sor, mint a TIPIKUS_PLAFON-nál
 
 
 def becsles(kw: dict) -> dict:
