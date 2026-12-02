@@ -233,8 +233,78 @@ def test_webes_jovahagyas_is_emlekeztetovel_ir(fake_app, get_db):
                                    "end": "2026-12-15T12:00:00", "description": "Kúria", "reminder_minutes": [1440]})
     out = json.loads(_run(fake_app.tools["action_draft_decide"](draft_id=did, decision="approve")))
     assert out["calendar_created"] is True
-    assert n.body["end"] == {"dateTime": "2026-12-15T12:00:00"} and n.body["description"] == "Kúria"
+    # 12-02 (Faber #20): eddig a hibás törzset várta (időzóna nélkül — a Google 400-zal elutasítja)
+    assert n.body["start"] == {"dateTime": "2026-12-15T10:00:00", "timeZone": "Europe/Budapest"}
+    assert n.body["end"] == {"dateTime": "2026-12-15T12:00:00", "timeZone": "Europe/Budapest"}
+    assert n.body["description"] == "Kúria"
     assert n.body["reminders"]["overrides"] == [{"method": "popup", "minutes": 1440}]
+
+
+# ── 4/B. Időzóna a Google-nek (12-02, Faber #20: „Missing time zone definition for start time”) ──
+
+def test_google_idopont_egesz_napos():
+    assert J.google_idopont("2026-12-08") == {"date": "2026-12-08"}
+    assert J.google_esemeny_ido("2026-12-08") == ({"date": "2026-12-08"}, {"date": "2026-12-09"})
+    # a Google-nél a befejezés kizáró: az azonos napú befejezés „üres időtartam” lenne
+    assert J.google_esemeny_ido("2026-12-08", "2026-12-08")[1] == {"date": "2026-12-09"}
+    assert J.google_esemeny_ido("2026-12-08", "2026-12-10")[1] == {"date": "2026-12-10"}
+
+
+def test_google_idopont_eltolas_nelkul_budapesti_zona():
+    """A mai eset: a Feldwebel „2026-12-08T15:00:00”-t adott — a Google csak `timeZone`-nal fogadja el."""
+    assert J.google_idopont("2026-12-08T15:00:00") == {"dateTime": "2026-12-08T15:00:00",
+                                                        "timeZone": "Europe/Budapest"}
+    kezd, veg = J.google_esemeny_ido("2026-12-08T15:00:00")
+    assert veg == {"dateTime": "2026-12-08T16:00:00", "timeZone": "Europe/Budapest"}   # alapból 1 óra
+    # a szóközös alak is időpont, nem egész nap
+    assert J.google_idopont("2026-12-08 15:00") == {"dateTime": "2026-12-08T15:00:00", "timeZone": "Europe/Budapest"}
+
+
+def test_google_idopont_eltolassal_valtozatlan():
+    assert J.google_idopont("2026-12-08T15:00:00+01:00") == {"dateTime": "2026-12-08T15:00:00+01:00"}
+    assert J.google_idopont("2026-12-08T14:00:00Z") == {"dateTime": "2026-12-08T14:00:00Z"}
+    assert J.google_esemeny_ido("2026-12-08T15:00:00+01:00")[1] == {"dateTime": "2026-12-08T16:00:00+01:00"}
+
+
+def test_google_idopont_nyaron_sem_csuszik():
+    """Júliusban a budapesti idő +02:00: a kézzel írt „+01:00” egy órát csúszna — a zóna nevét adjuk, nem eltolást."""
+    t = J.google_idopont("2027-07-15T15:00:00")
+    assert t == {"dateTime": "2027-07-15T15:00:00", "timeZone": "Europe/Budapest"}
+    assert "+01:00" not in t["dateTime"]
+
+
+def test_google_idopont_ertelmezhetetlen():
+    with pytest.raises(ValueError):
+        J.google_idopont("jövő kedden")
+
+
+def test_create_calendar_event_idozonaval(monkeypatch):
+    """A Bridge eszköze (a Feldwebel igen-útja, a bizalmi kapu és a web-Claus is ezt hívja) zónával küld."""
+    import server
+    n = _Naptar()
+    monkeypatch.setitem(server._capture_state, "calendar_service", n)
+    out = json.loads(_run(server.create_calendar_event(summary="Sipiviel", start="2026-12-08T15:00:00")))
+    assert out["status"] == "created"
+    assert n.body["start"] == {"dateTime": "2026-12-08T15:00:00", "timeZone": "Europe/Budapest"}
+    assert n.body["end"] == {"dateTime": "2026-12-08T16:00:00", "timeZone": "Europe/Budapest"}
+    _run(server.create_calendar_event(summary="Nyári", start="2027-07-15T15:00:00", end="2027-07-15T16:30:00"))
+    assert n.body["start"] == {"dateTime": "2027-07-15T15:00:00", "timeZone": "Europe/Budapest"}
+    assert n.body["end"] == {"dateTime": "2027-07-15T16:30:00", "timeZone": "Europe/Budapest"}
+    _run(server.create_calendar_event(summary="Eltolással", start="2026-12-08T15:00:00+01:00"))
+    assert n.body["start"] == {"dateTime": "2026-12-08T15:00:00+01:00"}
+    n.body = None
+    out = json.loads(_run(server.create_calendar_event(summary="Rossz", start="jövő kedden")))
+    assert "error" in out and n.body is None                    # a Google-t meg sem hívja
+
+
+def test_webes_jovahagyas_egesz_napos(fake_app, get_db):
+    import plugins.action_extract as ax
+    n = _Naptar()
+    ax.register_tools(fake_app, {"get_db": get_db, "capture_state": {"calendar_service": n}})
+    did = J.javasol(get_db, CHAT, {"summary": "⏰ Határidő", "start": "2026-12-15", "end": ""})
+    out = json.loads(_run(fake_app.tools["action_draft_decide"](draft_id=did, decision="approve")))
+    assert out["calendar_created"] is True
+    assert n.body["start"] == {"date": "2026-12-15"} and n.body["end"] == {"date": "2026-12-16"}
 
 
 # ── 5. Függő javaslatnál a „mehet” a Feldwebelé ─────────────────────────

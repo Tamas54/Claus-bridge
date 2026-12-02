@@ -12156,7 +12156,8 @@ async def create_calendar_event(
 
     Args:
         summary: Event title
-        start: Start time in ISO 8601 format (e.g. '2026-03-31T14:00:00+02:00' or '2026-03-31' for all-day)
+        start: Start time in ISO 8601 format (e.g. '2026-03-31T14:00:00' = Budapest local time, or with an explicit
+            offset '2026-03-31T14:00:00+02:00'; '2026-03-31' for all-day)
         end: End time in ISO 8601 (default: 1 hour after start, or next day for all-day)
         description: Optional event description
         location: Optional location
@@ -12173,23 +12174,10 @@ async def create_calendar_event(
         return json.dumps({"error": "Calendar not initialized. Set GOOGLE_TOKEN_JSON env var."})
 
     try:
-        is_all_day = "T" not in start
-
-        if is_all_day:
-            event_body = {
-                "summary": summary,
-                "start": {"date": start},
-                "end": {"date": end or (datetime.fromisoformat(start) + timedelta(days=1)).strftime("%Y-%m-%d")},
-            }
-        else:
-            start_dt = datetime.fromisoformat(start)
-            if not end:
-                end = (start_dt + timedelta(hours=1)).isoformat()
-            event_body = {
-                "summary": summary,
-                "start": {"dateTime": start},
-                "end": {"dateTime": end},
-            }
+        # IDŐZÓNA (12-02, Faber #20): az eltolás nélküli időpont budapesti zónával megy (feldwebel/jovahagyas.py)
+        from feldwebel.jovahagyas import google_esemeny_ido
+        _kezd, _veg = google_esemeny_ido(start, end)
+        event_body = {"summary": summary, "start": _kezd, "end": _veg}
 
         if description:
             event_body["description"] = description

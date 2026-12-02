@@ -511,23 +511,12 @@ def register_tools(app, deps):
                         ensure_ascii=False,
                     )
 
-                is_all_day = "T" not in due
-                if is_all_day:
-                    end_date = (datetime.fromisoformat(due) + timedelta(days=1)).strftime("%Y-%m-%d")
-                    event_body = {
-                        "summary": summary,
-                        "start": {"date": due},
-                        "end": {"date": end_date},
-                    }
-                else:
-                    start_dt = datetime.fromisoformat(due)
-                    # a Feldwebel naptárjavaslata (feldwebel/jovahagyas.py) a befejezést is hordozza
-                    end_dt = payload.get("end") or (start_dt + timedelta(hours=1)).isoformat()
-                    event_body = {
-                        "summary": summary,
-                        "start": {"dateTime": due},
-                        "end": {"dateTime": end_dt},
-                    }
+                # IDŐZÓNA (12-02, Faber #20): ugyanaz a függvény, mint a create_calendar_event-ben — az eltolás
+                # nélküli időpont budapesti zónával megy, különben a Google 400-zal elutasítja. A Feldwebel
+                # naptárjavaslata (feldwebel/jovahagyas.py) a befejezést is hordozza; egész naposnál a következő nap.
+                from feldwebel.jovahagyas import google_esemeny_ido
+                _kezd, _veg = google_esemeny_ido(due, str(payload.get("end") or ""))
+                event_body = {"summary": summary, "start": _kezd, "end": _veg}
                 if description:
                     event_body["description"] = description
                 # EMLÉKEZTETŐ (2026-11-22): a Feldwebel határidő-javaslata emlékeztetővel jön — a webes felület
