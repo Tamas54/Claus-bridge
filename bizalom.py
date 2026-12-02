@@ -225,6 +225,8 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "statdata_mnb_rates": "olvas", "statdata_policy_rates": "olvas", "statdata_recipe_book": "olvas",
     "statdata_search": "olvas", "statdata_yfinance": "olvas", "thread_summary": "olvas", "update_recipe": "beallit",
     "update_task": "ir", "upload_file": "ir", "write_memory": "ir",
+    # 12-02 (Hermes h1, beszelgetes_kereso.py): a régi beszélgetések keresője — csak olvas
+    "session_search": "olvas",
 }
 
 #: Az Echolot kifelé ható al-eszközei (a feladat-ügynök `ECHOLOT_KIFELE`-jével egyezik; a teszt őrzi)
@@ -341,6 +343,9 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     # 11-30 (Opus-prompt 15, erintettseg.py): a horgok és a jelzések olvasása; a figyelés felvétele vagy leállítása a
     # Bridge SAJÁT feljegyzése (a kabinban a Kommandant elé kerül), kifelé nem hat → tervezet
     "erintettseg": lambda a: "olvas" if str(a.get("muvelet") or "lista") == "lista" else "tervezet",
+    # 12-02 (Hermes h1, memoria_mag.py): a tartós memória a Bridge SAJÁT feljegyzése (a kabin Memória lapján a Kommandant
+    # elé kerül, ő szerkeszti, nullázza), kifelé nem hat → tervezet; a `view` olvas
+    "memory": lambda a: "olvas" if str(a.get("action") or "") == "view" and not a.get("operations") else "tervezet",
 }
 
 
