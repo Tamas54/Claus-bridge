@@ -48,7 +48,6 @@ MIT AD
 """
 from __future__ import annotations
 
-import heapq  # noqa: F401 — az átvett modul importja (a Hermes két ágat fésül össze; itt egy ág van)
 import json
 import logging
 import os
