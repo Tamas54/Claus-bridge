@@ -40,8 +40,10 @@ hitelesít — a gépi Faber munkáskulcsa vagy a felhős Faber kulcsa):
   raj        {tabla, cel, munkasok: [{profile, title, body}], ellenor_szerep, osszegzo_szerep} → a topológia
   felvesz    {munkas, szerepek: [..], tabla?}  → {kartya, futas_id, kontextus} vagy {kartya: null}
   eletjel    {kartya, futas, megjegyzes?}
-  kesz       {kartya, futas, osszegzes, eredmeny?, metaadat?, letrehozott?}  → 409 + ok, ha a kész-kapu elutasít
-  atnezes    {kartya, futas, osszegzes, metaadat?, ellenor?}
+  kesz       {kartya, futas, osszegzes, eredmeny?, metaadat?, letrehozott?, bizonyitek?}  → 409 + ok, ha a kész-kapu
+             elutasít. `bizonyitek`: a Faber FUTTATÓJÁNAK kimenetei a bizonyítéknapló alakjában ({parancs, exit_code,
+             kimenet} | {teszt: {ok, osszes, bukott}} | {eszkoz, eredmeny, args} | {termek, hivatkozas}) — nem a modellé
+  atnezes    {kartya, futas, osszegzes, metaadat?, ellenor?, bizonyitek?}
   valtoztatas {kartya, futas, ok}          (csak átnézésből foglalt futás)
   blokk      {kartya, futas, ok, fajta?}   (dependency | needs_input | capability | transient)
   megjegyzes {kartya, szoveg};  uj {tabla, cim, leiras?, szerep?, ellenor?, szulok?};  felold {kartya}
