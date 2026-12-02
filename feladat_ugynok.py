@@ -2100,6 +2100,10 @@ def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple
     rid = int(rid)
     if not _DEPS.get("get_db"):
         return {"indult": False, "hiba": "a feladat-ügynökök futtatója nincs bekötve"}
+    import alugynok                     # H2 (alugynok.py): mélységkorlát (a lánc), legfeljebb 10 gyerek, takarítás
+    tilt = alugynok.indithat("ugynok", szulo=lanc[-1] if lanc else None, melyseg_=len(lanc) - 1)
+    if tilt:
+        return {"indult": False, "hiba": tilt}
     with _FUTO_ZAR:
         lt = _FUTO.get(rid)
         if lt and not lt[1].done():
@@ -2111,7 +2115,8 @@ def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple
         task = loop.create_task(futas(rid, trigger=trigger, bemenet=bemenet, lanc=tuple(lanc),
                                       bemenet_vedett=bemenet_vedett, kuldo=kuldo, utasitas=utasitas,
                                       ujrafuttatas=ujrafuttatas, **_DEPS),
-                                context=contextvars.Context())
+                                context=alugynok.kontextus("ugynok", azonosito(rid), melyseg_=len(lanc)))
+        alugynok.csatol("ugynok", azonosito(rid), task, szulo=lanc[-1] if lanc else None, melyseg_=len(lanc))
         _FUTO[rid] = (loop, task)
 
     def _vege(t, rid=rid):
@@ -2395,6 +2400,8 @@ def jelentes(nev: str, e: dict, u: dict | None) -> str:
                      f"<i>(nem ment ki — a kabin munkapadján hagyhatod jóvá)</i>")
         else:
             s.append(f"📅 {html.escape(j['javaslat'])} <i>(javaslat — a kabin munkapadján hagyhatod jóvá)</i>")
+    if (sor := __import__("megallasi_kapu").jelentes_sor(e.get("bizonyitek"))):     # H2: be-módban: mi igazolt
+        s.append(sor)
     for v in e.get("vitak") or []:
         s.append(f"💬 megvitatta: {html.escape(v['nev'])}")
     for x in e.get("utasitasok") or []:
@@ -2559,8 +2566,9 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                 cache = None if sf_modell(mk) else CACHE_TTL
                 vh = vegrehajto(f, nyom, get_db=get_db, u=u, szamla=szamla, lanc=tuple(lanc), chat=chat, sf_kapu=sf_kapu,
                                 sf_modellek=sf_modellek, sf_extra=sf_extra, bot_token=bot_token)
-                hurok = {"purpose": cel(rid), "szamla": szamla, "vegrehajto": vh, "tar": tar, "cache_rendszer": cache,
-                         "zaro_eszkozzel": cache is not None}
+                import megallasi_kapu          # H2: a végrehajtó kimenetei a futás bizonyítékai (megallasi_kapu.py)
+                hurok = {"purpose": cel(rid), "szamla": szamla, "vegrehajto": megallasi_kapu.figyelo(vh, fokonyv_kulcs),
+                         "tar": tar, "cache_rendszer": cache, "zaro_eszkozzel": cache is not None}
                 uzenetek = [{"role": "system", "content": mag}, {"role": "user", "content": f"{lap}\n\n{INDITO}"}]
                 # TARTALÉK az utókörnek: az első kör a keret 80%-áig mehet, és eszközönként `UTOKOR_ESZKOZ` hívás marad
                 t.plafon = ns.MAX_HIVAS_ESZKOZONKENT - UTOKOR_ESZKOZ
@@ -2569,8 +2577,9 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                     szamla.ar = modell_ar(gyujto)
                 zarva = False
                 try:
-                    szoveg_ki, modell = await asyncio.wait_for(ns._hurok(uzenetek, tools, chat=gyujto_hivo, max_kor=MAX_KOR,
-                                                                         **hurok), timeout=idokeret_s)
+                    szoveg_ki, modell = await asyncio.wait_for(megallasi_kapu.hurok(  # H2: a „kész” igazolással megy át
+                        ns._hurok, uzenetek, tools, chat=gyujto_hivo, max_kor=MAX_KOR, munka=fokonyv_kulcs,
+                        forras_kell=True, hatarido=t0 + idokeret_s, **hurok), timeout=idokeret_s)
                 except ns.KeretElfogyott:
                     # az első kör elérte a tartalékot: a tartalékból EGY záró hívás írja meg a jelentést (eddig: semmi)
                     szamla.keret, szamla.ar, zarva = keret, alap_ar, True
@@ -2680,7 +2689,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
              "tervezetek": [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")} for x in t.tervezetek],
              "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok, "pyramid": nyom.pyramid,
              "notes": notes[:8],
-             "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek}
+             "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek,
+             "bizonyitek": __import__("megallasi_kapu").lezar(fokonyv_kulcs)}       # H2: mi igazolt, mi nem
         conn = get_db()
         try:
             naplo(conn, rid, TARGY_FUTAS, e)

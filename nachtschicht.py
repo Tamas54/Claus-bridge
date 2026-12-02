@@ -1137,11 +1137,14 @@ async def dolgozik(t: dict, a: Anyag, forras, *, szamla: Szamla, chat: Callable,
     prompt += "\n\n" + load_ajanlasi_szabaly()      # 12-01: egy forrás minden ügynöknek (prompts/ajanlasi_szabaly.md)
     with nyom.kor(MUNKA_CEL, f"{t['tipus']}: {t['cim']} — {t['mit']}", beszelgetes=f"nachtschicht:{t['jel_id']}",
                   csak_claude=True) as gy:
+        import megallasi_kapu          # H2: a kért eredmény a termék — a „kesz” addig visszamegy, amíg nincs
         try:
-            szoveg, modell = await _hurok([{"role": "system", "content": prompt},
-                                           {"role": "user", "content": "Készítsd el a tételt. A végén a JSON."}],
-                                          tools, purpose=MUNKA_CEL, szamla=szamla, chat=chat,
-                                          vegrehajto=vegrehajto(forras, termes, nyomba=True), max_kor=MUNKA_MAX_KOR)
+            szoveg, modell = await megallasi_kapu.hurok(
+                _hurok, [{"role": "system", "content": prompt},
+                         {"role": "user", "content": "Készítsd el a tételt. A végén a JSON."}],
+                tools, purpose=MUNKA_CEL, szamla=szamla, chat=chat, vegrehajto=vegrehajto(forras, termes, nyomba=True),
+                max_kor=MUNKA_MAX_KOR, munka=f"nachtschicht:{t['jel_id']}", termek_kell=True,
+                kesz_allitas=lambda sz: (json_kivesz(sz) or {}).get("allapot", "kesz") == "kesz")
         except BaseException as e:      # időtúllépés, keret, kapuhiba: a hívó mondja ki, a nyom is látja
             nyom.jel("megszakadt", type(e).__name__)
             raise
@@ -1153,6 +1156,7 @@ async def dolgozik(t: dict, a: Anyag, forras, *, szamla: Szamla, chat: Callable,
         if allapot != "kesz":
             nyom.jel("allapot", allapot)
     return {**t, "allapot": allapot, "osszegzes": osszegzes,
+            "bizonyitek": megallasi_kapu.lezar(f"nachtschicht:{t['jel_id']}"),      # H2: mi igazolt, mi nem
             "dokumentumok": termes.dokumentumok, "tervezetek": termes.tervezetek, "modell": modell,
             "eszkozok": termes.eszkozok, "elutasitva": termes.elutasitva}
 

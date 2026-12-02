@@ -57,6 +57,9 @@ import merleg as _merleg
 # ITTHON (2026-11-30, Opus-prompt 12/4): a magyar „itt és most” (HungaroMet-veszélyjelzés, üzemanyagár, BKK) — `itthon`,
 # halasztva, a rejtett `itthon` kategóriában (a szándékra a kód tölti elő); nyilvános adat, minden modellnek
 import itthon as _itthon
+# TEENDŐLISTA (2026-12-02, Hermes 2. hullám, teendolista.py): a hosszú munka verziózott listája (`teendo`), halasztva,
+# a rejtett `teendolista` kategóriában (a `feladat_ugynokok` betöltésekor jön); a kör (ügy / beszélgetés) állapotában él
+import teendolista as _teendo
 # EMBEREK (2026-11-30, Opus-prompt 12/6): a Kommandant emberei — utolsó kapcsolat, nyitott ígéretek mindkét irányban,
 # ki vár tőle választ, előzmény egy találkozó előtt (`emberek`); csak Claude-elsődlegességnél, halasztva, a rejtett
 # `emberek` kategóriában; „#U7 ugyanaz / külön”, „#I12 kész / nem” LLM nélkül
@@ -1836,7 +1839,7 @@ async def _eszkozkeszlet() -> list:
               + _gep.eszkoz_definiciok() + _kassza.eszkoz_definiciok() + _irattar.eszkoz_definiciok()
               + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + _emberek.eszkoz_definiciok()
               + _ful.eszkoz_definiciok() + _pult.eszkoz_definiciok() + _ugyvivo.eszkoz_definiciok()
-              + _erintettseg.eszkoz_definiciok()
+              + _erintettseg.eszkoz_definiciok() + _teendo.eszkoz_definiciok()
               + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
     return eszkoz_ut.keszlet(osszes, extra=[_kivonat.LAPOZ_DEF])
@@ -2050,6 +2053,9 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         # üzenete (`kor["text"]`, a mellékletével), ha a modell nem ad szöveget; személyes iratot csak Claude-kör kér
         return await _merleg.hiv(args or {}, modell=modell, kor=kor, get_db=getattr(ctx, "get_db", None),
                                  vedett=vedett)
+    if name == _teendo.ESZKOZ:
+        # TEENDŐLISTA (H2): a kör saját listája (ügy / beszélgetés kulcsán), verzió-őrrel; LLM és hálózat nélkül
+        return _teendo.eszkoz(args or {}, kor=kor)
     if name == _itthon.ESZKOZ:
         # ITTHON (12/4): nyilvános hazai adat olvasása (olvas). Téma nélkül a Kommandant mostani üzenete (`kor["text"]`)
         # dönt; a kimenő kérésbe a kerületnél pontosabb hely nem kerül (`itthon.kimeno_ellenor`)

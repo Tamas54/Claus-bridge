@@ -487,6 +487,26 @@ def test_futas_kesz_koltes_konyvelve_es_jelzes(db, kulcs):
     assert e2["jelzes"] is False and szolt2 == []                            # „ha_van”: nincs új, nem szól
 
 
+def test_h2_megallasi_kapu_a_bizonyitek_nelkuli_kesz_visszamegy(db, kulcs, monkeypatch):
+    """H2 (megallasi_kapu.py, be-mód): a futás „kész”-e eszköz-kimenet nélkül visszamegy; a második körben az eszközzel
+    igazol, és a jelentés egy sora kimondja: részben igazolt (egy forrás nem „minden zöld”)."""
+    import bizonyiteknaplo
+    monkeypatch.setenv("MEGALLASI_KAPU", "be")
+    bizonyiteknaplo.beallit(bizonyiteknaplo.MemNaplo())
+    try:
+        rid = _letrehoz(db)
+        kapu = Kapu([_zaro(jelzes=True, osszegzes="Kamatdöntés: 6,50%.", eredmeny="Az alapkamat 6,50% (emlékezetből)."),
+                     _valasz(hivasok=[("makronom", {"eszkoz": "mnb_releases", "parameterek": {}})]),
+                     _zaro(jelzes=True, osszegzes="Kamatdöntés: 6,50%.")])
+        e, szolt, _ = _futtat(db, rid, kapu)
+        assert e["allapot"] == "kesz" and len(kapu.hivasok) == 3
+        assert kapu.hivasok[1][1]["messages"][-1]["content"].startswith("[Rendszer: Késznek mondtad a munkát")
+        assert e["bizonyitek"]["nudge"] == 1 and e["bizonyitek"]["minosites"] == "részben igazolt"
+        assert "🔎 részben igazolt" in szolt[0]
+    finally:
+        bizonyiteknaplo.beallit(None)
+
+
 def test_futasonkenti_keret_elott_megall_es_kimondja(db, kulcs):
     # 12-01: 0,10 → 0,12 — a mag az AJÁNLÁSI SZABÁLLYAL ~1,1k tokennel hosszabb, az első hívás becslése (~0,081 $)
     # így a 0,10-es keret 80%-át (0,08) már túllépte volna; a próba lényege változatlan: az első hívás befér, a második nem
