@@ -24,6 +24,7 @@ import { diktalas } from './diktalas.js';
 import { utazasRajzol } from './utazas.js';   // 12-01: az Utazás nézet (ár-összevető)
 import { memoriaRajzol } from './memoria.js';   // 12-02: a Memória nézet (USER/MEMORY — Hermes h1)
 import { kezdemenyezesBlokk } from './javaslatok.js';   // 12-02: a Javaslatok és az Incidensek kártyája
+import { skillMuveletek, skillReszlet } from './skillek.js';   // 12-02: skill-napló, zár, kitűzés, archívum, telepítés
 
 const UGYNOK = {
   feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
@@ -2171,8 +2172,11 @@ function eljarasokRajzol(m) {
     elo.length ? el('div', { class: 'szef-lista' }, elo.map(utSor)) : el('div', { class: 'ures' }, 'Nincs élő útmutató.'));
   if (ki.length) lap.append(el('details', { class: 'ej-kimaradt' }, el('summary', { class: 'szef-cim' }, `Kimaradt útmutatók (${ki.length}) — a mérésen nem javítottak, a modell nem látja őket`),
     el('div', { class: 'szef-lista' }, ki.map(utSor))));
+  skillMuveletek(lap, SKILL_H());       // 12-02: napló + visszavonás, archívum + visszahozás, telepítés linkről
   S.ref.atirat.replaceChildren(lap);
 }
+
+const SKILL_H = () => ({ el, api, ertesit, relativ, hibaKezel, ujra: () => tortenetBetolt().catch(hibaKezel) });
 
 function eljarasReszletRajzol(d) {
   const lap = el('div', { class: 'mt-lap ej-lap' });
@@ -2182,6 +2186,7 @@ function eljarasReszletRajzol(d) {
     lap.append(el('div', { class: 'mt-bevezeto' }, el('b', {}, `${d.nev} — útmutató. `), d.leiras,
       d.kimaradt ? el('div', { class: 'ej-figyel' }, el('b', {}, 'Kimaradt: '), d.kimaradt) : el('div', { class: 'halk' }, 'Kézzel írt, a repóban él: itt csak olvasható.')),
     el('pre', { class: 'ej-torzs' }, d.torzs || ''));
+    skillReszlet(lap, d, SKILL_H());     // 12-02: zár, kitűzés (a kurátor elől), napló
     S.ref.atirat.replaceChildren(lap);
     return;
   }
@@ -2247,6 +2252,7 @@ function eljarasReszletRajzol(d) {
       ...d.regi.map((v, i) => el('details', { class: 'ej-verzio' }, el('summary', {}, `${i + 1}. · ${ejIdo(v.modositva)} · ${v.leiras || ''}`),
         el('pre', { class: 'ej-torzs' }, v.torzs || ''))));
   }
+  skillReszlet(lap, d, SKILL_H());       // 12-02: zár, kitűzés, a skill saját naplója (visszavonással)
   S.ref.atirat.replaceChildren(lap);
 }
 

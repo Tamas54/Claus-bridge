@@ -150,6 +150,7 @@ FAJLOK = {
     "utazas.js": "text/javascript; charset=utf-8",        # 12-01: az Utazás nézet
     "memoria.js": "text/javascript; charset=utf-8",       # 12-02: a Memória nézet (Hermes h1, memoria_kabin.py)
     "javaslatok.js": "text/javascript; charset=utf-8",    # 12-02: a Javaslatok és az Incidensek kártyája
+    "skillek.js": "text/javascript; charset=utf-8",       # 12-02: skill-napló, zár, kitűzés, archívum (skill_kabin.py)
     "belepes.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
@@ -2548,6 +2549,8 @@ API_UTAK = [
 ]
 # 12-02 (Hermes h1, memoria_kabin.py): a Memória nézet — USER/MEMORY megnéz, szerkeszt, nulláz, letölt, függő írás
 API_UTAK += __import__("memoria_kabin").utak(_vedett, _torzs)
+# 12-02 (egyesítés, skill_kabin.py): az Eljárások lap skill-műveletei — napló, visszavonás, zár, kitűzés, archívum, telepítés
+API_UTAK += __import__("skill_kabin").utak(_vedett, _torzs)
 
 
 def regisztral(app, deps: dict) -> None:
