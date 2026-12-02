@@ -297,6 +297,32 @@ def test_create_calendar_event_idozonaval(monkeypatch):
     assert "error" in out and n.body is None                    # a Google-t meg sem hívja
 
 
+def test_kifele_naptar_lepes_a_bridge_naptarirasan(monkeypatch):
+    """A harmadik írási pont: a jóváhagyott kifelé ható lépés (feladat-főkönyv, előkészítés teendője). Eddig az
+    eszköz-elosztó nem ismerte („Ismeretlen tool: create_calendar_event”); most a Bridge naptár-írásán megy, zónával."""
+    import elokeszites
+    import feladat_fokonyv
+    import server
+    regi, regi_indito = dict(feladat_fokonyv._DEPS), elokeszites.FELADAT_INDITO
+    n = _Naptar()
+    monkeypatch.setitem(server._capture_state, "calendar_service", n)
+    try:
+        server._feladat_fokonyv_bekot()
+        v = feladat_fokonyv._DEPS["kifele_vegrehajto"]
+        out = json.loads(_run(v("create_calendar_event", {"summary": "Sipiviel", "start": "2026-12-08T15:00:00",
+                                                         "end": "2026-12-08T16:00:00"})))
+        assert out["status"] == "created"
+        assert n.body["start"] == {"dateTime": "2026-12-08T15:00:00", "timeZone": "Europe/Budapest"}
+        assert n.body["end"] == {"dateTime": "2026-12-08T16:00:00", "timeZone": "Europe/Budapest"}
+        n.body = None
+        assert "error" in json.loads(_run(v("create_calendar_event", {"summary": "időpont nélkül"})))
+        assert n.body is None
+    finally:
+        feladat_fokonyv._DEPS.clear()
+        feladat_fokonyv._DEPS.update(regi)
+        elokeszites.FELADAT_INDITO = regi_indito
+
+
 def test_webes_jovahagyas_egesz_napos(fake_app, get_db):
     import plugins.action_extract as ax
     n = _Naptar()
