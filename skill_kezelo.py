@@ -425,6 +425,11 @@ class IrasKor:
     def lathato(self) -> list[str]:
         return list(dict.fromkeys([self.hatokor, KOZOS]))
 
+    @property
+    def vegrehajto(self) -> str:
+        """A Faber (forrás: `faber…`) a „faber” jelölésű útmutatókat is látja; mindenki más csak a Bridge-éit."""
+        return "faber" if self.forras.startswith("faber") else "bridge"
+
 
 _KOR: contextvars.ContextVar[IrasKor | None] = contextvars.ContextVar("skill_iras_kor", default=None)
 
@@ -479,6 +484,7 @@ class Bejegyzes:
     kulcsszavak: list = field(default_factory=list)
     kimaradt: str = ""
     rekord: dict | None = None
+    vegrehajto: str = "bridge"       # „faber”: Claude Code-eszközneveket használ — csak a Faber látja
 
     @property
     def pg(self) -> bool:
@@ -569,9 +575,14 @@ def hermes_utmutatok(mappa: Path) -> dict[str, Bejegyzes]:
         resz = d.relative_to(mappa).parts
         kat = resz[0] if len(resz) >= 2 else None
         b = Bejegyzes(nev=nev, leiras=leiras, fajta="utmutato", gyoker="utmutatok_hermes", kategoria=kat, mappa=d,
-                      meta=fm, kulcsszavak=_kulcsszavak(fm.get("kulcsszavak")))
+                      meta=fm, kulcsszavak=_kulcsszavak(fm.get("kulcsszavak")),
+                      vegrehajto=str(fm.get("vegrehajto") or "bridge").strip().lower())
         if str(fm.get("disable-model-invocation", "")).lower() == "true":
             b.kimaradt = str(fm.get("kimaradt") or "kikapcsolva")
+        elif str(fm.get("allapot") or "").strip().lower() == "alvo":
+            # a skill-átvétel (12-02) jelölése: a külső program vagy fiók, amit vár, nálunk nincs meg — a modell nem
+            # látja és nem tölti be; a kabin az okkal mutatja
+            b.kimaradt = "alvó: " + str(fm.get("alvo_ok") or "a szükséges külső program vagy fiók nincs meg")
         ki[nev] = b
     _FA_GYORSTAR[str(mappa)] = (alairas, {n: replace(b) for n, b in ki.items()})
     return ki
@@ -679,12 +690,15 @@ class Konyvtar:
         with self.tar.tranzakcio() as t:
             return fut(t)
 
-    def bejegyzesek(self, hatokor: str = KOMMANDANT, *, archivalt: bool = False, tx=None) -> dict[str, Bejegyzes]:
+    def bejegyzesek(self, hatokor: str = KOMMANDANT, *, archivalt: bool = False, tx=None,
+                    vegrehajto: str | None = "bridge") -> dict[str, Bejegyzes]:
         """Név → bejegyzés egy hatókör szemével: az útmutatók (a telemetria-rekordjukkal: zár, kitűzés), és rájuk a
         saját + közös Postgres-skillek (az útmutató átírt változata az eredetit takarja). A kimaradt útmutató és az
-        elavult eljárás is benne van (jelölve)."""
+        elavult eljárás is benne van (jelölve). `vegrehajto`: a „faber” jelölésű útmutató (Claude Code-eszköznevek) csak
+        a Faber olvasónak látszik; None = minden (a névütközés vizsgálata)."""
         def fut(t):
-            ki = self.utmutatok()
+            ki = {n: b for n, b in self.utmutatok().items()
+                  if vegrehajto is None or vegrehajto == "faber" or b.vegrehajto != "faber"}
             if ki:
                 tel = t.allapotok([UTMUTATO_TELEMETRIA])
                 for n, b in ki.items():
@@ -697,10 +711,11 @@ class Konyvtar:
         with self.tar.tranzakcio() as t:
             return fut(t)
 
-    def keres(self, nev: str, hatokor: str = KOMMANDANT, *, archivalt: bool = False, tx=None) -> Bejegyzes | None:
+    def keres(self, nev: str, hatokor: str = KOMMANDANT, *, archivalt: bool = False, tx=None,
+              vegrehajto: str | None = "bridge") -> Bejegyzes | None:
         """Név szerint (a puszta név, a `kategória/név` alak, végül a frontmatter `name` mezője, ha egyértelmű)."""
         nev = str(nev or "").strip()
-        b = self.bejegyzesek(hatokor, archivalt=archivalt, tx=tx)
+        b = self.bejegyzesek(hatokor, archivalt=archivalt, tx=tx, vegrehajto=vegrehajto)
         if nev in b:
             return b[nev]
         for e in b.values():
@@ -883,7 +898,7 @@ class Konyvtar:
         egy adatblokkban (`sajat_leirasok`), a listában csak a nevük."""
         k = k or aktiv()
         try:
-            b = self.bejegyzesek(k.hatokor)
+            b = self.bejegyzesek(k.hatokor, vegrehajto=k.vegrehajto)
             sorok, sajat = [], []
             for e in b.values():
                 if e.kimaradt or e.elavult:
@@ -921,12 +936,11 @@ class Konyvtar:
             if _has_traversal(nev):
                 return _json(_err("Skill name cannot contain '..' path traversal components.",
                                   hint="Use a skill name or relative path within the skills directory."))
-            b = self.keres(nev, k.hatokor)
+            b = self.keres(nev, k.hatokor, vegrehajto=k.vegrehajto)
             if b is None:
                 return _json(_err(f"Skill '{nev}' not found.", hint="Use skills_list to see available skills."))
             if b.kimaradt:
-                return _json(_err(f"Skill '{b.nev}' is disabled. Enable it in the Bridge cabin or inspect the files "
-                                  "directly."))
+                return _json(_err(f"Skill '{b.nev}' is disabled ({b.kimaradt}). Do the task without it."))
             fajlok = self.fajlok(b)
             if file_path:
                 if _has_traversal(file_path):
@@ -1082,7 +1096,7 @@ class Konyvtar:
         if err := (_validate_name(name) or _validate_category(category)
                    or _validate_frontmatter(content) or _validate_content_size(content)):
             return _err(err)
-        if (b := self.keres(name, k.hatokor, archivalt=True, tx=t)) is not None:
+        if (b := self.keres(name, k.hatokor, archivalt=True, tx=t, vegrehajto=None)) is not None:
             return _err(f"A skill named '{name}' already exists at {b.utvonal}.")
         try:
             content = self._tisztit(k, content)
@@ -1112,7 +1126,9 @@ class Konyvtar:
 
     def _irasra(self, t, name: str, k: IrasKor):
         """A módosítandó skill → (bejegyzés, hatókör, fájlok, másolat) | hibaszótár."""
-        b = self.keres(name, k.hatokor, tx=t)
+        b = self.keres(name, k.hatokor, tx=t, vegrehajto=k.vegrehajto)
+        if b is not None and b.kimaradt:
+            return _err(f"Skill '{b.nev}' is disabled ({b.kimaradt}); it cannot be changed by an agent.")
         if b is None:
             return _err(f"Skill '{name}' not found. Use skills_list() to see available skills.")
         h, fajlok, masolat = self._iras_hely(t, b, k)
@@ -1221,8 +1237,8 @@ class Konyvtar:
                         f"bytes / 1 MiB). Consider splitting into smaller files.")
         if err := _validate_content_size(str(file_content), label=file_path):
             return _err(err)
-        b = self.keres(name, k.hatokor, tx=t)
-        if b is None:
+        b = self.keres(name, k.hatokor, tx=t, vegrehajto=k.vegrehajto)
+        if b is None or b.kimaradt:
             return _err(f"Skill '{name}' not found. Use skills_list() to see available skills. "
                         "Create it first with action='create'.")
         h, fajlok, masolat = self._iras_hely(t, b, k)
@@ -1544,7 +1560,7 @@ class Konyvtar:
         tk = IrasKor(forras=FORRAS_TELEPITES, hatokor=h, irhat=True)
         try:
             with self.tar.tranzakcio(ir=True) as t:
-                if (b := self.keres(nev, h, archivalt=True, tx=t)) is not None:
+                if (b := self.keres(nev, h, archivalt=True, tx=t, vegrehajto=None)) is not None:
                     raise _Visszagorget(_err(f"A skill named '{nev}' already exists at {b.utvonal}."))
                 for ut, c in fajlok.items():
                     t.fajl_ir(h, nev, ut, c)

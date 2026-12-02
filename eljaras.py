@@ -335,14 +335,17 @@ class Eljarastar:
 
     # ── útmutatók ──
     def utmutatok(self, *, kimaradtak: bool = False) -> dict[str, dict]:
-        """A két gyökér útmutatói a régi alakban: név → {leiras, ut (a SKILL.md), kulcsszavak, kategoria, gyoker}; a
-        kimaradt (kikapcsolt) csak `kimaradtak=True`-val, a `kimaradt` mezőben az okkal."""
+        """A két gyökér útmutatói a régi alakban: név → {leiras, ut (a SKILL.md), kulcsszavak, kategoria, gyoker,
+        vegrehajto}; a kimaradt (kikapcsolt, alvó, és a Faber skillje) csak `kimaradtak=True`-val, a `kimaradt` mezőben
+        az okkal."""
         ki = {}
         for n, b in self.konyvtar.utmutatok().items():
-            if b.kimaradt and not kimaradtak:
+            if (b.kimaradt or b.vegrehajto == "faber") and not kimaradtak:
                 continue
             ki[n] = {"leiras": b.leiras, "ut": b.mappa / "SKILL.md", "kulcsszavak": list(b.kulcsszavak),
-                     "kategoria": b.kategoria, "gyoker": b.gyoker}
+                     "kategoria": b.kategoria, "gyoker": b.gyoker, "vegrehajto": b.vegrehajto}
+            if b.vegrehajto == "faber" and not b.kimaradt:
+                ki[n]["kimaradt"] = "a Faber skillje (Claude Code-eszközökkel) — a Feldwebel nem látja"
             if b.kimaradt:
                 ki[n]["kimaradt"] = b.kimaradt
         return ki
@@ -476,7 +479,7 @@ class Eljarastar:
     def _ellenoriz(self, nev: str, leiras: str, torzs: str, titkok, *, atirva: bool = True) -> tuple[str, str]:
         if not _NEV.match(nev or "") or len(nev) > 60:
             raise EljarasElutasit("a név kisbetűs, kötőjeles legyen (pl. mav-jegy-visszavaltas)")
-        if nev in self.utmutatok():
+        if nev in self.utmutatok(kimaradtak=True):
             raise EljarasElutasit("ez a név egy beépített útmutatóé")
         if atirva and self.atiro is not None:
             torzs = self.atiro(tisztit(torzs, titkok=titkok))

@@ -47,7 +47,15 @@ def gy(tmp_path):
     p.mkdir(parents=True)
     (p / "SKILL.md").write_text("---\nname: price-watch\ndescription: Termékár figyelése boltok oldalán, árváltozáskor "
                                 "jelzés.\n---\nNézd az árat.\n", encoding="utf-8")
-    (her / "LICENSE").write_text("MIT", encoding="utf-8")
+    for nev, kat, extra in (("claude-code", "autonomous-ai-agents", "vegrehajto: faber\n"),
+                            ("telephony", "productivity", "allapot: alvo\nalvo_ok: nincs telefonszolgáltató-fiók\n")):
+        d = her / kat / nev
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: {nev}\ndescription: Use when {nev} is needed.\n"
+                                    f'kulcsszavak: "!{nev}, telefon"\n{extra}---\n<!-- Forrás: hermes-agent -->\n'
+                                    "Use Bash and Read.\n", encoding="utf-8")
+    for nev in ("LICENSE", "UPSTREAM", "MEGFELELTETES.md", "FUGGOSEGEK.md"):
+        (her / nev).write_text("nem skill", encoding="utf-8")
     return tmp_path
 
 
@@ -102,6 +110,40 @@ def test_illesztes_kulcsszavak_nelkul_nev_es_leiras_toveibol(gy):
     assert [x["nev"] for x in et.illok("price watch: a termékár változásakor szólj")] == ["price-watch"]
     assert et.illok("Foglalj repülőjegyet Rómába")[0]["nev"] == "travel"                          # kulcsszó, mint eddig
     assert et.illok("mi a helyzet a forinttal?") == []
+
+
+def test_a_faber_skillje_es_az_alvo_skill_a_feldwebelnek_nem_latszik(kv, gy):
+    feldwebel = {s["name"] for s in _j(kv.skills_list())["skills"]}
+    faber = {s["name"] for s in _j(kv.skills_list(k=SK.IrasKor(forras="faber")))["skills"]}
+    assert "claude-code" not in feldwebel and "claude-code" in faber
+    assert "telephony" not in feldwebel and "telephony" not in faber                    # az alvó senkinek
+    assert not _j(kv.skill_view("claude-code"))["success"]
+    assert _j(kv.skill_view("claude-code", k=SK.IrasKor(forras="faber")))["success"]
+    assert "alvó" in _j(kv.skill_view("telephony", k=SK.IrasKor(forras="faber")))["error"]
+    et = E.Eljarastar(pgtar.MemKv(), utmutato_mappa=gy / "utmutatok", hermes_mappa=gy / "utmutatok_hermes")
+    assert "claude-code" not in et.katalogus() and "telephony" not in et.katalogus()
+    assert et.illok("hívd fel telefonon a telephony-vel") == [] and et.illok("claude-code telefon") == []
+    with pytest.raises(KeyError):
+        et.olvas("telephony")
+    kab = et.utmutatok(kimaradtak=True)
+    assert kab["telephony"]["kimaradt"].startswith("alvó: nincs telefonszolgáltató-fiók")
+    assert "Faber" in kab["claude-code"]["kimaradt"]
+    with pytest.raises(E.EljarasElutasit, match="beépített"):                         # a neve foglalt
+        et.ment("claude-code", "x", "y", irhat=True)
+
+
+def test_a_valodi_hermes_fa_ha_megvan():
+    """A párhuzamos skill-átvétel fája (`utmutatok_hermes/`): a hétköznapi üzenet nem tölt be útmutatót, a kimondott
+    feladat igen; az alvó és a Faber-skill a Feldwebel katalógusában nincs."""
+    if not any(SK.HERMES_MAPPA.rglob("SKILL.md")) if SK.HERMES_MAPPA.is_dir() else True:
+        pytest.skip("az utmutatok_hermes/ fa még nincs ebben az ágban")
+    from tests.test_karcsu import TIPIKUS
+    et = E.Eljarastar(pgtar.MemKv())
+    for sz in TIPIKUS.values():
+        assert et.illok(sz) == [], (sz, et.illok(sz))
+    b = et.konyvtar.bejegyzesek()
+    assert not any(x.vegrehajto == "faber" for x in b.values())
+    assert all(n in et.katalogus() for n, x in b.items() if x.gyoker == "utmutatok_hermes" and not x.kimaradt)
 
 
 # ══ 2. A SKILL-NAPLÓ ÉS AZ EGYLÉPÉSES VISSZAVONÁS ══════════════════════════════════════════════════════════════
@@ -422,3 +464,57 @@ def test_a_regi_kv_eljarasok_atkerulnek_a_skill_tarba(gy):
                         skilltar=et.konyvtar.tar).nevek() == ["regi-eljaras"]          # nem kétszer
     et.visszaallit("regi-eljaras")
     assert et.reszlet("regi-eljaras")["torzs"] == "0. legrégebbi"
+
+
+# ══ 9. POSTGRES (eldobható konténeren: SKILL_TESZT_DSN) ═════════════════════════════════════════════════════════
+
+import os  # noqa: E402
+
+DSN = os.environ.get("SKILL_TESZT_DSN", "")
+
+
+@pytest.fixture
+def pg_kv(gy):
+    if not DSN:
+        pytest.skip("SKILL_TESZT_DSN nincs (eldobható PG)")
+    with pgtar.kapcsolat(DSN) as k:
+        k.execute("DROP TABLE IF EXISTS skill_fajl, skill_allapot, skill_naplo, skill_blob, skill_mentes, bridge_kv")
+    pgtar._SEMA_KESZ.difference_update({x for x in pgtar._SEMA_KESZ if x[1] in ("skill", "bridge_kv")})
+    return SK.Konyvtar(ST.PgSkilltar(DSN), gyokerek=[("utmutatok", gy / "utmutatok"),
+                                                     ("utmutatok_hermes", gy / "utmutatok_hermes")])
+
+
+def test_postgresen_ugyanaz(pg_kv, gy):
+    import skill_kurator as KU
+    kv = pg_kv
+    with _ugynok():
+        assert _j(kv.skill_manage("create", "pg-skill", category="proba", content=_md("pg-skill")))["success"]
+        kv.skill_view("pg-skill")
+        assert _j(kv.skill_manage("patch", "pg-skill", old_string="first step", new_string="első lépés"))["success"]
+        r = _j(kv.skill_manage(operations=[
+            {"action": "write_file", "name": "pg-skill", "file_path": "references/a.md", "file_content": "a"},
+            {"action": "patch", "name": "pg-skill", "old_string": "NINCS", "new_string": "x"}]))
+        assert not r["success"] and "references/a.md" not in kv.fajlok(kv.keres("pg-skill"))     # visszagörgetve
+        r = _j(kv.skill_manage("write_file", "pg-skill", file_path="scripts/s.sh", file_content=ROSSZ_SZKRIPT))
+        assert r["error"].startswith("Security scan blocked")
+    assert [e["action"] for e in kv.naplo(skill="pg-skill")] == ["patch", "create"]
+    assert kv.utolso_visszavonasa("pg-skill")[0] and "first step" in kv.fajlok(kv.keres("pg-skill"))["SKILL.md"]
+    assert kv.keres("pg-skill").kategoria == "proba"
+    # a kurátor: archivál, ment, visszaállít
+    with kv.tar.tranzakcio(ir=True) as t:
+        rec = t.allapot(SK.KOMMANDANT, "pg-skill")
+        rec.update(use_count=1, last_used_at="2026-01-01T00:00:00+00:00", last_viewed_at=None, last_patched_at=None)
+        t.allapot_ir(SK.KOMMANDANT, "pg-skill", rec)
+    r = KU.futtat(kv, kv=pgtar.PgKv(DSN))
+    assert r["auto_transitions"]["archived"] == 1 and kv.keres("pg-skill") is None
+    assert KU.visszaallit(r["mentes"], kv)[0] and kv.keres("pg-skill") is not None
+    # az eljárástár Postgresen, a régi kv-dokumentum átvételével
+    kvt = pgtar.PgKv(DSN)
+    kvt.ir(E.Eljarastar.KULCS, {"regi-pg": {"nev": "regi-pg", "leiras": "Régi.", "torzs": "1. lépés"}})
+    et = E.Eljarastar(kvt, utmutato_mappa=gy / "utmutatok")
+    assert isinstance(et.konyvtar.tar, ST.PgSkilltar) and et.nevek() == ["pg-skill", "regi-pg"]
+    et.ment("uj-pg", "Új.", "1. új lépés", irhat=True)
+    et.javit("uj-pg", "új lépés", "újabb lépés", irhat=True)
+    assert "1. újabb lépés" in et.olvas("uj-pg")
+    et.visszaallit("uj-pg")
+    assert "1. új lépés" in et.olvas("uj-pg") and et.reszlet("uj-pg")["regi"][0]["torzs"] == "1. újabb lépés"
