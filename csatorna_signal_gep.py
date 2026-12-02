@@ -385,13 +385,17 @@ async def ut_be(request):
 
 async def ut_ki(request):
     """A gép hosszú lekérdezése: a kimenő sor esedékes sorai ({id, szoveg, valasz_erre}); a címzettet a gép rögzíti
-    (csak magának), ezért itt nem megy ki. `varj`: legfeljebb ennyi mp-et vár egy új sorra."""
+    (csak magának), ezért itt nem megy ki. `varj`: legfeljebb ennyi mp-et vár egy új sorra.
+
+    `masnak=1` (12-02, `signal_kuld.py`): az új gép ezzel kéri a MÁSNAK szóló sort is (`masnak`: a címzett
+    feloldása és a Kommandant jóváhagyásával ALÁÍRT küldés). A régi gép nem kéri, így nem is kapja."""
     if not gep_kulcs_e(request):
         return _nem_hiteles()
     try:
         varj = max(0, min(int(request.query_params.get("varj") or 0), VARJ_MAX))
     except ValueError:
         varj = 0
+    masnak_is = str(request.query_params.get("masnak") or "") == "1"
     ELETJEL["utolso"] = time.time()
     t = tar()
     hatar = time.monotonic() + varj
@@ -402,13 +406,24 @@ async def ut_ki(request):
         except Exception as e:  # noqa: BLE001 — a sor hibája: kimondva, a gép később újra kérdez
             logger.warning("csatorna_signal_gep: a kimenő sor nem olvasható (%s)", type(e).__name__)
             return _json({"uzenetek": [], "hiba": f"a sor nem olvasható: {type(e).__name__}"}, 503)
-        if sorok or time.monotonic() >= hatar:
+        masnak = await _masnak_kiad() if masnak_is else []
+        if sorok or masnak or time.monotonic() >= hatar:
             ELETJEL["utolso"] = time.time()
-            return _json({"uzenetek": sorok})
+            return _json({"uzenetek": sorok, "masnak": masnak} if masnak_is else {"uzenetek": sorok})
         lepes = min(hatar, time.monotonic() + PG_LEPES_MP)
         while time.monotonic() < lepes and verzio() == v0:
             await asyncio.sleep(0.2)
         ELETJEL["utolso"] = time.time()
+
+
+async def _masnak_kiad() -> list[dict]:
+    """A másnak szóló sor (`signal_kuld.gep_kiad`); a hibája a Megjegyzés magamnak útját nem állítja meg."""
+    try:
+        import signal_kuld
+        return await signal_kuld.gep_kiad()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("csatorna_signal_gep: a másnak szóló sor nem olvasható (%s)", type(e).__name__)
+        return []
 
 
 async def ut_nyugta(request):
@@ -436,6 +451,7 @@ UTAK = [
     (UT_BE, ["POST"], ut_be),
     (UT_KI, ["GET"], ut_ki),
     (UT_NYUGTA, ["POST"], ut_nyugta),
+    *__import__("signal_kuld").UTAK,     # 12-02: a gép nyugtája a másnak szóló sorra + a kabin döntése (signal_kuld.py)
 ]
 
 
