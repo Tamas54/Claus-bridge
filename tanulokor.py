@@ -839,48 +839,14 @@ def faber_kuld(jel: dict, f: Feladat, *, arnyek: bool, most: float) -> dict:
         return {**ki, "kihagyva": f"a Faber-kapu hibát adott ({type(e).__name__}: {str(e)[:120]})"}
 
 
-# ══ 7. A H3 JAVASLAT-FELÜLETÉHEZ: a használati jel horga ════════════════════════════════════════════════════════════
+# ══ 7. A H3 JAVASLAT-FELÜLETÉHEZ: a használati jel horga (a nyomot a `hasznalat_jel.py` olvassa, nem ez a modul) ════
 
-HASZNALAT_NAP = 14
-HASZNALAT_MIN = 3
-HASZNALAT_HASONLO = 0.5
-
-
-def _szavak(s: str) -> set:
-    return {w for w in re.findall(r"[a-z0-9]{4,}", _ekezet_nelkul(s))}
-
-
-def hasznalat_horog(kerdes: str, *, cel_elotag: str = "feldwebel", most: float | None = None, nyomtar=None,
-                    felvesz=None) -> dict | None:
-    """„Ezt háromszor kérte kézzel”: ugyanaz a fajta kérés (szóhalmaz-hasonlóság ≥ 0,5) 14 nap alatt legalább 3-szor,
-    legalább 2 külön napon → javaslat a h3 felületére (`javaslat.javaslat_felvesz`). LLM nélkül. Sosem dob."""
+def hasznalat_horog(kerdes: str, **kw) -> dict | None:
+    """„Ezt háromszor kérte kézzel” → javaslat a h3 felületére. A nyomtárt a `hasznalat_jel` olvassa (a kapu-nyom őre:
+    a promptot építő modul a nyomhoz nem nyúl). Sosem dob."""
     try:
-        import nyom
-        most = time.time() if most is None else most
-        nt = nyomtar or nyom.nyomtar()
-        sz = _szavak(kerdes)
-        if len(sz) < 3:
-            return None
-        hasonlo = [n for n in nt.listaz(tol=most - HASZNALAT_NAP * 86400, cel_elotag=cel_elotag)
-                   if (w := _szavak(n.kerdes)) and len(sz & w) / len(sz | w) >= HASZNALAT_HASONLO]
-        napok = {time.strftime("%Y-%m-%d", time.gmtime(n.kezdet)) for n in hasonlo}
-        if len(hasonlo) < HASZNALAT_MIN or len(napok) < 2:
-            return None
-        if felvesz is None:
-            try:
-                import javaslat
-                felvesz = javaslat.javaslat_felvesz
-            except ImportError:
-                return {"kihagyva": "a javaslat modul még nincs ezen az ágon (h3)", "db": len(hasonlo)}
-        atlag = sum(float(n.usd or 0) for n in hasonlo) / len(hasonlo)
-        terv = {"cim": f"Automatizmus erre a kérésre: {_kitakar(kerdes, 80)}",
-                "leiras": f"{len(hasonlo)}-szor kérted kézzel {len(napok)} napon (14 nap alatt).",
-                "meres": {"cel": "a kézi kérés kiváltása ütemezett futással",
-                          "adat": f"{len(hasonlo)} azonos fajta kérés {len(napok)} napon (nyom, {HASZNALAT_NAP} nap)",
-                          "netto": round(atlag * len(hasonlo) * 30 / HASZNALAT_NAP, 4),
-                          "etalon": f"kézi kérés: átlag ${atlag:.4f} / alkalom, plusz a te időd"},
-                "dedup": f"hasznalat|{_slug(' '.join(sorted(sz))[:120])}"}
-        return {"javaslat": felvesz(forras="hasznalat", terv=terv), "db": len(hasonlo)}
+        import hasznalat_jel
+        return hasznalat_jel.horog(kerdes, **kw)
     except Exception as e:  # noqa: BLE001
         logger.warning("tanulókör: a használati horog hibázott: %s", e)
         return None

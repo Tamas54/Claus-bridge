@@ -16,7 +16,9 @@ Forrás: `NousResearch/hermes-agent` @ `90f5ed2c426c6eb41f8975d243e4f697033ee760
 | (a fork + a szál + a ütem bekötése: `turn_context._tick_memory_nudge`, `turn_iteration_prep`, `tool_executor`, `turn_finalizer`) | `tanulokor.py` | A Hermes-logika: memória-due N felhasználói körönként, skill-due N eszközhívó iterációnként (10 / 10), a `memory` / `skill_manage` használata nullázza a sajátját, a due skill-számláló nullázódik; a fork helyett a Bridge eszközhurka a közvetlen Anthropic-kapun, a Hermes „routed” visszajátszásával (`_digest_history`: a régi fordulók tömör kivonata, a legutóbbiak szó szerint), a dispatch-oldali whitelisttel (skill, memória, keresés), egy beszélgetésre egyszerre egy kör (Hermes `prepare_background_review_run`), a hibája semmit nem állít meg. | A cache-meleg fork (a szülő bájtra azonos előtagja): nálunk a kör másik modellen (Sonnet) fut, mint a Feldwebel (Haiku) — a cache hideg, ezért a Hermes is kivonatot játszik vissza ilyenkor. |
 
 A Bridge-be illesztő modulok (saját, házi stílus): `tanulokor.py` (a kör, a döntés, a napló, a horgok, a napi sor, a
-kabin), `memoria_jegyzet.py` (a jegyzetháló a Bridge-ben, az export, a MEMORY.md-átemelő). Tesztek:
+kabin), `memoria_jegyzet.py` (a jegyzetháló a Bridge-ben, az export, a MEMORY.md-átemelő), `hasznalat_jel.py` (a H3
+használati jele a nyomokból — külön modul, mert a promptot építő `tanulokor.py` a nyomtárhoz nem nyúlhat: a
+`tests/test_kapu_nyom.py` engedélylistáján indokkal). Tesztek:
 `tests/test_tanulokor.py` (15), `tests/test_memoria_jegyzet.py` (10); igazítva: `tests/test_memoria_mag.py`,
 `tests/test_beszelgetes_kereso.py`.
 
@@ -155,6 +157,7 @@ konténerben fut, a `BRIDGE_PG_DSN`-nel; csak az aktív, NEM átemelt jegyzetek 
 - `kivonat.py`: a `KIVETEL` + `skill_view`, `skills_list`, `skill_manage`, `memory` — a skill szövegét SZÓ SZERINT kell
   látni (a patch pontos egyezést keres); ez a Feldwebel h1-skill útját is javítja (4000 karakter fölötti skillnél a
   kivonat miatt az írás előtti olvasás után a patch nem talált volna egyezést).
+- `tests/test_kapu_nyom.py`: a `NYOMTAR_ENGEDETT` és a `TOMEGES_ENGEDETT` + `hasznalat_jel.py` (indokkal).
 - `skill_kezelo.py`: `IrasKor.lat_faber` és `tanulokor(..., faber=)` (a Faber-futás tanulóköre a „faber” útmutatókat
   is látja).
 - `memoria_mag.py`, `beszelgetes_kereso.py`, `memoria_kabin.py`, `static/app/memoria.js`: a csomag saját területe (lásd
