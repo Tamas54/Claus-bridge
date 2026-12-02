@@ -24,6 +24,7 @@ import logging
 import os
 from dataclasses import dataclass
 
+import faber_alkotmany
 import faber_or
 from faber_github import GithubHiba
 
@@ -104,7 +105,8 @@ def _beolvaszt(sor, gh, k: dict, jovahagyott: str, *, profil: dict, repo_teljes:
         return _vissza(sor, kid, "elutasitva",
                        f"Faber #{kid}: a PR a jóváhagyásod óta módosult (jóváhagyott: {_rovid(jovahagyott)}, most: "
                        f"{_rovid(most)}) — nem olvasztom be. Új kártyát kérek a mostani változatról.")
-    it = faber_or.itelet(gh.pr_fajlok(repo_teljes, k["pr_szam"]), profil)
+    it = faber_or.itelet(gh.pr_fajlok(repo_teljes, k["pr_szam"]), profil,
+                         gepi=faber_alkotmany.gepi_forras(k.get("forras")))
     if it["vedett"] or it["titok"]:
         mi = "; ".join([*(f"védett fájl: {f}" for f in it["vedett"]), *it["titok"]])
         return _vissza(sor, kid, "elutasitva", f"Faber #{kid}: nem olvasztom be — {mi}.")
