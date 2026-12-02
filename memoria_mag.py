@@ -109,8 +109,13 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from atvett.hermes_agent.tools import memory_tool as _mt
-from atvett.hermes_agent.tools.memory_tool_store import (ENTRY_DELIMITER, MEMORY_CHAR_LIMIT, USER_CHAR_LIMIT,
-                                                         MemoryStore)
+from atvett.hermes_agent.tools.memory_tool_store import (ENTRY_DELIMITER, MEMORY_CHAR_LIMIT, MemoryStore)
+from atvett.hermes_agent.tools.memory_tool_store import USER_CHAR_LIMIT as HERMES_USER_CHAR_LIMIT  # 1375
+
+#: A USER-tár (ki a Kommandant, mit vár + az alapelvek) plafonja. A Kommandant (12-02): „emeljük” — 2750 karakter a
+#: Hermes 1375-je helyett: a Hermes-szám angolra szabott, magyarul ugyanannyi szöveg kb. kétszer annyi token, és így a
+#: MEMORY.md mind az 51 indexsora (Ki kicsoda + ⛔ ALAPELVEK) befér (~1285 token). Felülírható: `MEMORIA_USER_PLAFON`.
+USER_CHAR_LIMIT = int(os.environ.get("MEMORIA_USER_PLAFON") or 2750)
 
 logger = logging.getLogger("memoria_mag")
 
