@@ -60,7 +60,7 @@ def test_a_bekotes_minden_horgot_bekot_es_nem_halmoz():
     assert munkasor.kesz_kapuk().count("bizonyitek") == 1
     assert [n for n, _ in munkasor._JELZES_HORGOK].count("incidens") == 1
     assert javaslat.ELFOGADOK["faber"] is SB.faber_elfogad and javaslat.ELVETOK["faber"] is SB.faber_elvet
-    assert kezdemenyezes._NAPI_SOR["kurator"] is SB.kurator_napi_sor
+    assert kezdemenyezes._NAPI_SOR["napi_sor"] is SB.napi_sor
     assert csatornak._JELOLO is SB.csatorna_jelolo
 
 
@@ -217,14 +217,49 @@ def test_kod_nelkul_a_faber_elfogadas_kimondott_hiba(get_db):
 
 # ── 5. a napi sor ──────────────────────────────────────────────────────────────
 
-def test_a_kurator_sora_egyszer_jon():
-    import skill_kurator
+def test_a_napi_sor_naponta_egyszer_a_tanulokor_es_a_kurator_sorabol(monkeypatch):
+    import tanulokor
     kv = pgtar.MemKv()
-    assert SB.kurator_napi_sor(kv=kv) == ""
-    skill_kurator.save_state({**skill_kurator.load_state(kv), "utolso_sor": "Kurátor: 1 skillt archivált.",
-                              "last_run_at": "2026-12-02T02:30:00+00:00"}, kv)
-    assert SB.kurator_napi_sor(kv=kv) == "Kurátor: 1 skillt archivált."
-    assert SB.kurator_napi_sor(kv=kv) == ""
+    monkeypatch.setattr(tanulokor, "napi_sor", lambda most=None: "")
+    assert SB.napi_sor(kv=kv, nap="2026-12-03") == ""
+    monkeypatch.setattr(tanulokor, "napi_sor", lambda most=None: "A tanulókör 1 skillt javított. Kurátor: 1 skillt archivált.")
+    assert SB.napi_sor(kv=kv, nap="2026-12-03").endswith("Kurátor: 1 skillt archivált.")
+    assert SB.napi_sor(kv=kv, nap="2026-12-03") == ""                      # ugyanaznap másodszor nem
+    assert SB.napi_sor(kv=kv, nap="2026-12-04")                            # másnap újra
+
+
+def test_a_reggeli_blokk_egy_uzenet_es_a_10_oras_ut_mar_nem_vet(monkeypatch):
+    """Egyesítés (12-02): a tanulókör + kurátor sora és a napi javaslat-magvetés EGY reggeli blokk (a Nachtschicht
+    jelentésében); a 10 órás út ugyanazon a napon már nem vet és nem küld kártyát."""
+    import asyncio
+    import javaslat
+    import kezdemenyezes as K
+    import nachtschicht
+    import tanulokor
+    monkeypatch.delenv("JAVASLAT_TELEGRAM", raising=False)
+    kv = pgtar.MemKv()
+    monkeypatch.setattr(pgtar, "kv", lambda *a, **k: kv)
+    monkeypatch.setattr(tanulokor, "napi_sor", lambda most=None: "A tanulókör 2 skillt javított.")
+    r = javaslat.javaslat_felvesz(forras="katalogus", cim="Reggeli összefoglaló", leiras="a", dedup_kulcs="t:r", terv={
+        "tipus": "ugynok", "meres": {"cel": "c", "adat": "d", "netto": "n", "etalon": "e"}})
+    vetes = []
+    monkeypatch.setattr(javaslat, "kezdemenyez", lambda: vetes.append(1) or [r])
+    reggel = datetime(2026, 12, 3, 6, 10)
+    blokk = SB.reggeli_blokk(reggel)
+    assert blokk.splitlines()[0] == "A tanulókör 2 skillt javított." and f"#J{r['szam']} Reggeli összefoglaló" in blokk
+    assert "kérem" in blokk and len(vetes) == 1
+    szoveg = nachtschicht.jelentes(datum=reggel.replace(tzinfo=nachtschicht.BP), eredmenyek=[], panaszok=[],
+                                   szamla=nachtschicht.Szamla(keret=1.0), proba=False, tanult=blokk)
+    assert "A tanulókör 2 skillt javított." in szoveg and "Reggeli összefoglaló" in szoveg
+    kuldott = []
+
+    async def gombos(sz, g):
+        kuldott.append(sz)
+    K.beallit(get_db=lambda: None, bot_token=lambda: "tok", chat_id=lambda: "1", telegram_gombos=gombos)
+    K.napi_sor_forras("napi_sor", SB.napi_sor)
+    K.cron_lepes(datetime(2026, 12, 3, 10, 5))                             # a nap már vetve: nem indul
+    assert kv.olvas(K.KV_KULCS) == "2026-12-03" and len(vetes) == 1 and kuldott == []
+    assert SB.napi_sor(kv=kv, nap="2026-12-03") == ""                      # a napi sor sem jön újra
 
 
 def test_a_napi_sor_az_elso_javaslat_kartyajan_megy(monkeypatch):

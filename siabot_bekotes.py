@@ -34,8 +34,9 @@ A BEKÖTÉSEK (mi → mivel)
    élnek; a Faber sávja a bontó névsorába csak `MUNKASOR_FABER=be`-vel kerül (alap KI, amíg a gépi Faber nem húz).
 4. KEZDEMÉNYEZÉS ↔ SKILL: a skill-tervrajzok forrása a skill-tár (mindkét útmutató-gyökér és a megtanult skillek), a
    használat a skill-tár számlálója (`use_count`).
-5. A NAPI SOR: a kurátor éjszakai sora („Kurátor: 1 skillt archivált …”) a napi kezdeményezés üzenetébe kerül (nem
-   külön üzenetbe), egyszer: amit egyszer közölt, nem ismétli.
+5. A REGGELI BLOKK: a Nachtschicht reggeli jelentésében EGY blokk — mit tanult a rendszer (a tanulókör és a kurátor
+   sora, `tanulokor.napi_sor`) és a napi javaslat-magvetés (`kezdemenyezes.reggeli_magvetes`). Ha a jelentés
+   elmaradt (Nachtschicht ki), a 10 órás út viszi: a napi sor az első javaslat-kártyán. Naponta egyszer.
 6. HASZNÁLAT → FABER (hetente, hétfőn 07:30 után): a `hasznalat.faber_hasznalat(napok=7)` mérten lassú, drága, hibás
    tételei FEJLESZT-ötletként a Fabernek (`faber_fejleszt.jelez(forras="hasznalat")`, a mércével és a mért számmal);
    a Faber első kapuja megkérdezi a Kommandantot. A „sosem használt” NEM megy: a skillek életciklusát a kurátor viszi a
@@ -57,8 +58,10 @@ import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger("siabot_bekotes")
+_BP = ZoneInfo("Europe/Budapest")
 
 _DEPS: dict[str, Any] = {}
 _ALLAPOT: dict[str, str] = {}
@@ -288,26 +291,54 @@ def skill_hasznalat(nev: str) -> int:
     return int(((b.rekord if b else None) or {}).get("use_count") or 0)
 
 
-# ══ 5. A NAPI SOR: a kurátor ══════════════════════════════════════════════════════════════════════════════════
+# ══ 5. A REGGELI BLOKK: mit tanult a rendszer + a napi javaslatok, EGY üzenetben ══════════════════════════════
 
-KURATOR_KOZOLVE = "siabot_kurator_kozolve"
+NAPI_SOR_KULCS = "siabot_napi_sor_kozolve"
 
 
-def kurator_napi_sor(*, kv=None) -> str:
-    """A kurátor legutóbbi éjszakai sora, ha még nem közöltük (a futás ideje a jelölő). Sosem dob."""
+def napi_sor(*, kv=None, nap: str | None = None) -> str:
+    """A napi „mit tanult” sor (a tanulókör és a kurátor sora, `tanulokor.napi_sor`), naponta EGYSZER — bármelyik út
+    viszi ki (a reggeli jelentés vagy a 10 órás javaslat-kártya), a másik már nem ismétli. Sosem dob."""
     try:
         import pgtar
-        import skill_kurator
         kv = kv or pgtar.kv()
-        st = skill_kurator.load_state(kv)
-        sor, futas = str(st.get("utolso_sor") or ""), str(st.get("last_run_at") or "")
-        if not sor or not futas or kv.olvas(KURATOR_KOZOLVE) == futas:
+        nap = nap or datetime.now(timezone.utc).astimezone(_BP).date().isoformat()
+        if kv.olvas(NAPI_SOR_KULCS) == nap:
             return ""
-        kv.ir(KURATOR_KOZOLVE, futas)
+        try:
+            import tanulokor
+            sor = tanulokor.napi_sor()
+        except ImportError:                                    # tanulókör nélkül a kurátor sora
+            import skill_kurator
+            sor = skill_kurator.utolso_sor()
+        sor = str(sor or "").strip()
+        if sor:
+            kv.ir(NAPI_SOR_KULCS, nap)
         return sor
     except Exception as e:  # noqa: BLE001
-        logger.warning("siabot: a kurátor napi sora nem olvasható: %s", e)
+        logger.warning("siabot: a napi sor nem készült el: %s", e)
         return ""
+
+
+def reggeli_blokk(most_bp: datetime | None = None, *, kv=None) -> str:
+    """A Nachtschicht reggeli jelentésének EGY blokkja: a napi sor (tanulókör + kurátor) és a napi javaslat-magvetés
+    (a javaslatok szóban vagy a kabinban dönthetők; külön Telegram-kártya nem megy róluk — a 10 órás út már nem vet,
+    mert a nap le van zárva). `JAVASLAT_TELEGRAM=ki` mellett a javaslat csak a kabinba kerül. Sosem dob."""
+    sorok = []
+    try:
+        most_bp = most_bp or datetime.now(timezone.utc).astimezone(_BP)
+        s = napi_sor(kv=kv, nap=most_bp.date().isoformat())
+        if s:
+            sorok.append(s)
+        import javaslat
+        import kezdemenyezes
+        ujak = kezdemenyezes.reggeli_magvetes(most_bp, kv=kv)
+        if ujak and kezdemenyezes.telegram_kartya():
+            sorok.append("Új javaslat: " + "; ".join(f"{javaslat.JEL}{r['szam']} {r['cim']}" for r in ujak)
+                         + f". Szóban: „{javaslat.JEL}<szám> kérem” / „… nem kell”; a kabinban: {javaslat.kabin_link()}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("siabot: a reggeli blokk hibás: %s", e)
+    return "\n".join(sorok)
 
 
 # ══ 6. HASZNÁLAT → FABER (hetente) ════════════════════════════════════════════════════════════════════════════
@@ -442,7 +473,7 @@ def bekot(*, get_db: Callable | None = None, bot_token: Callable[[], str] | None
 
     def _napi_sor():
         import kezdemenyezes
-        kezdemenyezes.napi_sor_forras("kurator", kurator_napi_sor)
+        kezdemenyezes.napi_sor_forras("napi_sor", napi_sor)
 
     def _csatorna():
         import csatornak

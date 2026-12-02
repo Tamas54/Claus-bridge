@@ -9,6 +9,10 @@ Jelek: **BE** = élőben hat · **ÁRNYÉK** = mér és naplóz, nem változtat 
 
 ## Skill és memória (h1)
 
+A tanulókör (2. kör): `TANULOKOR` = **ÁRNYÉK** (alap; a kör lefut, másolaton ír, élesben semmi nem változik, Faber-jel
+és H3-javaslat nem megy) | `be` | `ki`; `TANULOKOR_MEMORIA_N` / `_SKILL_N` (10 / 10, a Hermes ütemszámai),
+`TANULOKOR_KERET_USD` (0,40 $ / kör), `TANULOKOR_NAPI_KERET_USD` (3 $ / nap). Miért árnyék: egy hét mérés után `be`.
+
 | Kapcsoló | Alap | Mit tesz | Miért ez az alap |
 |---|---|---|---|
 | `SKILL_KURATOR` | **BE** (`el`) | az éjszakai kurátor: aktív → elavult (14 nap) → archivált (30 nap); soha nem töröl, előtte mentés; `arnyek`: csak számol; `ki` | a Kommandant 12-02: a kurátor archivál; az első éjszaka csak magot vet |
@@ -48,7 +52,7 @@ Jelek: **BE** = élőben hat · **ÁRNYÉK** = mér és naplóz, nem változtat 
 | `CRON_TETLENSEG` / `_S` / `CRON_PLAFON_S` | **BE** / 600 mp / 2 óra | a feladat-ügynököt a tétlenség állítja meg a falióra helyett; a plafon a végső háló | a Kommandant 12-02 |
 | `INCIDENS` / `INCIDENS_ISMETLES_ORA` | **BE** / 0 | a hibák incidensbe, a nyugtázott nem csörög; 0 = minden alkalommal szól (mint ma) | a hallgatás a legrosszabb hibajelzés |
 | `KEZDEMENYEZES` / `KEZDEMENYEZES_ORA` | **BE** / 10 | a napi javaslat-magvetés (adat nélkül nincs javaslat) és a szóbeli felismerés | a Kommandant 12-02 |
-| `JAVASLAT_TELEGRAM` | **BE** | a javaslat Telegram-kártyája gombokkal; az első kártyán a napi sor (mit tanult a rendszer); `ki`: csak a kabin | a Kommandant 12-02: „Javaslat jöhet.” |
+| `JAVASLAT_TELEGRAM` | **BE** | a napi javaslatok a Nachtschicht REGGELI BLOKKJÁBAN (a „mit tanult” sorral együtt, egy üzenetben; döntés szóban „#J3 kérem” vagy a kabinban); ha a reggeli jelentés elmaradt, 10 órakor Telegram-kártya gombokkal, az első kártyán a napi sorral; `ki`: csak a kabin | a Kommandant 12-02: „Javaslat jöhet.”; a simítás: egy reggeli blokk, nem három üzenet |
 
 ## Biztonság és használat (h4)
 

@@ -34,6 +34,7 @@ import logging
 import os
 from datetime import datetime
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger("kezdemenyezes")
 
@@ -153,6 +154,27 @@ def napi_sorok() -> list[str]:
 
 def napi_fej(sorok: list[str]) -> str:
     return ("🧠 <b>Ma a rendszer:</b> " + " ".join(html.escape(s) for s in sorok)) if sorok else ""
+
+
+def reggeli_magvetes(most_helyi: datetime | None = None, *, kv=None) -> list[dict]:
+    """A napi magvetés a REGGELI BLOKKHOZ (egyesítés 12-02): a Nachtschicht reggeli jelentése hívja (a
+    `siabot_bekotes.reggeli_blokk`-on át), és a napot ugyanazzal a jelölővel zárja, mint a 10 órás út — így a
+    javaslatok a reggeli jelentésben jönnek, nem külön üzenetben; ha a jelentés elmaradt, a 10 órás út viszi őket
+    (kártyákkal). → az új javaslatok. Sosem dob."""
+    try:
+        if not bekapcsolva():
+            return []
+        import javaslat
+        import pgtar
+        kv = kv or pgtar.kv()
+        nap = (most_helyi or datetime.now(ZoneInfo("Europe/Budapest"))).date().isoformat()
+        if kv.olvas(KV_KULCS) == nap:
+            return []
+        kv.ir(KV_KULCS, nap)
+        return javaslat.kezdemenyez()
+    except Exception as e:  # noqa: BLE001
+        logger.error("kezdemenyezes: a reggeli magvetés hibás: %s", e)
+        return []
 
 
 async def kezdemenyez() -> list[dict]:

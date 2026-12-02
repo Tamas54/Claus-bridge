@@ -1282,10 +1282,11 @@ def batch_tartalek_szoveg(batch: dict) -> str:
 
 
 def _tanulokor_sor() -> str:
-    """12-02 (tanulokor.py, Hermes h1): mit tanult aznap a rendszer — egy sor a reggeli jelentésbe. Hibánál üres."""
+    """12-02 (tanulokor.py, Hermes h1): mit tanult aznap a rendszer — a reggeli jelentés EGY blokkja (egyesítés: a
+    tanulókör és a kurátor sora, és a napi javaslat-magvetés: `siabot_bekotes.reggeli_blokk`). Hibánál üres."""
     try:
-        import tanulokor
-        return tanulokor.napi_sor()
+        import siabot_bekotes
+        return siabot_bekotes.reggeli_blokk()
     except Exception as e:  # noqa: BLE001 — a sor hiánya a jelentést nem állítja meg
         logger.warning("nachtschicht: a tanulókör sora nem készült el: %s", e)
         return ""
@@ -1338,7 +1339,7 @@ def jelentes(*, datum: datetime, eredmenyek: list, panaszok: list, szamla: Szaml
     for f in figyelmeztetesek or []:
         sorok.append(f"\n<i>↻ {html.escape(f)}</i>")
     if tanult.strip():
-        sorok.append(f"\n🧠 <i>{html.escape(tanult.strip()[:600])}</i>")
+        sorok.append(f"\n🧠 <i>{html.escape(tanult.strip()[:1500])}</i>")
     if batch and batch.get("sima_hivasok"):
         sorok.append(f"\n⚠ <i>{batch['sima_hivasok']} hívás nem a batch-ben, hanem sima úton (teljes áron) futott le — "
                      f"{html.escape(batch_tartalek_szoveg(batch))}.</i>")
