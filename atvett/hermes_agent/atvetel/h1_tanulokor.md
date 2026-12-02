@@ -17,7 +17,7 @@ Forrás: `NousResearch/hermes-agent` @ `90f5ed2c426c6eb41f8975d243e4f697033ee760
 
 A Bridge-be illesztő modulok (saját, házi stílus): `tanulokor.py` (a kör, a döntés, a napló, a horgok, a napi sor, a
 kabin), `memoria_jegyzet.py` (a jegyzetháló a Bridge-ben, az export, a MEMORY.md-átemelő). Tesztek:
-`tests/test_tanulokor.py` (14), `tests/test_memoria_jegyzet.py` (10); igazítva: `tests/test_memoria_mag.py`,
+`tests/test_tanulokor.py` (15), `tests/test_memoria_jegyzet.py` (10); igazítva: `tests/test_memoria_mag.py`,
 `tests/test_beszelgetes_kereso.py`.
 
 ## Az átvételi próbák (hamis Claude-kapuval)

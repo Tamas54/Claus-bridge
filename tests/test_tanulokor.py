@@ -382,3 +382,20 @@ def test_hasznalat_horog_harom_kezi_keresbol_javaslat(k):
     m = kapott[0]["terv"]["meres"]
     assert set(m) == {"cel", "adat", "netto", "etalon"} and m["netto"] > 0
     assert T.hasznalat_horog("teljesen más kérdés a kertről és a fákról", most=most, nyomtar=nt) is None
+
+
+# ── a huzalozás (az egyesítésnél a horog el ne vesszen) ─────────────────────────────────────────────────────────────
+
+def test_a_horgok_be_vannak_kotve():
+    import inspect
+
+    import faber_api
+    import feladat_ugynok
+    import nachtschicht
+    from feldwebel import responder
+    assert "_tanulokor.kor_utan(" in inspect.getsource(responder._eljaras_kor)
+    assert "tanulokor.ugynok_utan(" in inspect.getsource(feladat_ugynok.futas)
+    assert ".faber_utan(f, sor=_sor())" in inspect.getsource(faber_api)
+    assert "tanult=" in inspect.getsource(nachtschicht.ejszaka)
+    assert "tanulokor/" in llm_kapu.SZEMELYES_CELOK and llm_kapu.szint_valaszt({}, "tanulokor/feldwebel")[1] == \
+        "tanulokor"
