@@ -67,6 +67,8 @@ import futar_kliens
 import llm_kapu
 import szolgaltato
 import venice_koltseg  # 12-02: a Venice-ág költségkímélése és mérése
+import rizs_koltseg  # 12-02 (2. kör): az ai_task eszközei betöltő mögött + feladatonkénti keret
+import megallasi_kapu  # 12-02 (2. kör): a szándék-mondat nem kész eredmény (egy felismerő a kapuval)
 # Bridge UI v2 (2026-11-22): csatornafüggetlen kimenet — a webes kör válasza a webre megy, nem a Telegramra.
 import kimenet
 import openui_bekotes  # 12-02: a ```openui blokk szöveges tartaléka a Telegramnak
@@ -5264,7 +5266,8 @@ _SF_TILTOTT_CIM = _re_module.compile(
     r"(?:^|//|\.)(?:mail|calendar|inbox)\.google\.com|(?:^|//)(?:www\.)?gmail\.com", _re_module.I)
 
 # Single source of truth for sub-agent tool whitelist (used by 7 dispatch sites).
-SUBAGENT_TOOL_NAMES = tuple(td["function"]["name"] for td in SUBAGENT_TOOL_DEFS) + SUBAGENT_KULSO
+SUBAGENT_TOOL_NAMES = (tuple(td["function"]["name"] for td in SUBAGENT_TOOL_DEFS) + SUBAGENT_KULSO
+                       + (rizs_koltseg.BETOLTO_NEV,))     # 12-02: az ai_task eszköz-betöltője (rizs_koltseg.betolt)
 assert not set(SUBAGENT_TOOL_NAMES) & SUBAGENT_TILTOTT, "tiltott eszköz az SF-ügynökök engedélylistáján"
 
 
@@ -5515,6 +5518,7 @@ SUBAGENT_TOOLS_DIRECTIVE = (
     + _SUBAGENT_KULSO_DIRECTIVE
     + _SUBAGENT_TOOLS_DIRECTIVE_TAIL
 )
+rizs_koltseg.direktiva_bejegyez(SUBAGENT_TOOLS_DIRECTIVE)   # 12-02: az ai_task karcsú direktívája + útmutatói
 
 
 def _clean_result_fragment(fragment: str) -> str:
@@ -5656,6 +5660,9 @@ async def _dispatch_subagent_tool(name: str, args: dict) -> str:
     if tilt:
         logger.warning("SF-ügynök: elutasított eszközhívás: %s", name)
         return tilt
+
+    if name == rizs_koltseg.BETOLTO_NEV:      # 12-02: az ai_task eszköz-betöltője (a kategória a következő körtől él)
+        return rizs_koltseg.betolt(args)
 
     if name in SUBAGENT_KULSO:
         # a Kommandant saját szolgáltatásai (kulso_mcp.py) — a válasz 8000 karakterig (a hurok kivonatol, ha kell)
@@ -7981,13 +7988,10 @@ SYNTHESIS_NO_TOOLS_DIRECTIVE = (
 )
 
 #: 12-01 (#622): a Kimi szintézise a körök végén ennyi volt: „… Most Barinak a belvárosi koordinátáit lekérve indítom a
-#: radius-szálláskeresést …” — szándék, nem eredmény. Ilyenkor még egy záró kör jár, eszköz nélkül.
-_SZANDEK_IGE = _re_module.compile(
-    r"(?:indítom|elindítom|lekérem|lekérdezem|lekérdezek|megnézem|megnézek|futtatom|keresem|keresek|kérem le|nézem meg|"
-    r"ellenőrzöm|ellenőrzök|leellenőrzöm|leellenőrzök|megvizsgálom|utánanézek|folytatom|folytathatom|"
-    r"engedd meg|engedélyt|jelezd,? hogy|jó így,? ha|most\s+(?:lekér|keres|megnéz|indít|futtat|ellenőr))",
-    _re_module.IGNORECASE)
-SZANDEK_MAX_KAR = 3000
+#: radius-szálláskeresést …” — szándék, nem eredmény. Ilyenkor még egy záró kör jár, eszköz nélkül. 12-02: a felismerő
+#: a megállási kapué (`megallasi_kapu.csak_szandek`) — egy forrás a szintézisnek, az al-agentnek és a kapunak.
+#: ennél rövidebb szándék-szöveget az osztályozó kiszűr (a hosszabb, végén ajánlattal záruló válasz eredmény marad)
+SZANDEK_OSZTALY_KAR = 1600
 #: ennél rövidebb szintézis három al-agent anyagából nem szintézis (#623: „Nincs arbitrazs lehetőség…”, 150 jel)
 SZINTEZIS_MIN_KAR = 600
 #: a záró kör kerete: a Kimi a 8000-es keretet gondolkodásra költötte el (#624), a válasz üres maradt
@@ -8018,13 +8022,8 @@ def gondolkodas_szivargas(szoveg: str) -> bool:
             and len(_EKEZET.findall(t)) / max(1, len(t)) < 0.025)
 
 
-def csak_szandek(szoveg: str) -> bool:
-    """A szintézis-jelölt csak bejelentés („most lekérem…”), nem eredmény: rövid, és a vége felé jövő idejű cselekvés."""
-    t = (szoveg or "").strip()
-    if not t or len(t) > SZANDEK_MAX_KAR:
-        return False
-    t = _re_module.sub(r"\n---\n_\[A FELADAT ÖSSZESEN.*$", "", t, flags=_re_module.S)
-    return bool(_SZANDEK_IGE.search(t[-400:]))
+#: a szintézis-jelölt csak bejelentés („most lekérem…”), nem eredmény (12-02: a megállási kapu felismerője)
+csak_szandek = megallasi_kapu.csak_szandek
 
 
 async def _szintezis_futtat(model_id: str, messages: list) -> str:
@@ -8044,6 +8043,9 @@ async def _szintezis_futtat(model_id: str, messages: list) -> str:
         jelolt = await _run_agent_with_tools(model_id, uzenetek, max_rounds=1, max_tokens=SZINTEZIS_ZARO_TOKEN)
         if gondolkodas_szivargas(jelolt):
             logger.warning("szintézis %s: a záró kör is gondolkodás maradt — a lánc következő modellje jön", model_id)
+            return ""
+        if csak_szandek(jelolt):          # 12-02: a bejelentés nem kész eredmény (megallasi_kapu) — a lánc megy tovább
+            logger.warning("szintézis %s: a záró kör is szándék maradt — a lánc következő modellje jön", model_id)
             return ""
     return jelolt
 
@@ -8134,6 +8136,8 @@ def _classify_agent_result(content: str) -> tuple[str, str]:
                 return ("placeholder", f"narratív bevezető: '{cleaned_for_eval[:60]}'")
     if gondolkodas_szivargas(cleaned_for_eval):
         return ("placeholder", "angol gondolkodás-szivárgás, nem magyar válasz")
+    if len(cleaned_for_eval) < SZANDEK_OSZTALY_KAR and csak_szandek(cleaned_for_eval):
+        return ("placeholder", "szándék-mondat, nem eredmény")     # 12-02 (#622, #623): megallasi_kapu.csak_szandek
     # Too short overall to be substantive even without a placeholder pattern
     if len(cleaned_for_eval) < 50:
         return ("placeholder", f"túl rövid ({len(cleaned_for_eval)} char) érdemi szintézishez")
@@ -8874,6 +8878,9 @@ async def sf_chat(payload: dict, *, purpose: str = "", attempts: int = 3,
     `csak_sf`: ezen a hívásan CSAK a SiliconFlow válaszolhat — kiesésnél (vagy kulcs nélkül) hibát ad, és a hívó dönt
     (a vita ügynökei helyett EGY kimondott helyettesítő szól, nem nyolc egyforma Claude).
     """
+    payload, _keret_hiba = rizs_koltseg.kapu(payload, purpose)   # 12-02: ai_task — eszköz-betöltő + feladat-keret
+    if _keret_hiba is not None:
+        return None, _keret_hiba, [_keret_hiba["message"]]
     nyom.kontextus(payload)     # 12-01: a bemenet bontása a kör nyomába (rendszer / eszközök / előzmény / eredmény)
     import asyncio as _a, httpx
     notes: list[str] = []
@@ -9266,6 +9273,9 @@ async def _run_agent_with_tools(model_id: str, messages: list, max_rounds: int =
         }
         if use_tools:
             payload["tools"] = await subagent_tool_defs()
+        elif round_num and model_can_use_tools:
+            # 12-02 (#622, #623): a körplafon a munka közepén zár — az utolsó kör kimondott záró kérést kap
+            payload["messages"] = rizs_koltseg.zaro_kor(messages)
 
         # ÖNJAVÍTÁS (2026-08-30): `sf_chat` — státusz-ellenőrzés, újrapróbálás
         # és modellváltás egy helyen. Ami itt korábban állt, az
@@ -9560,6 +9570,7 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
     # végösszeg a szintézis végére kerül. A korutin saját kontextusa (a `gather` gyerekei öröklik), nem szivárog ki.
     _feladat_szamla = llm_kapu.Szamla(llm_kapu.HIVAS_SZAMLA.get())
     llm_kapu.HIVAS_SZAMLA.set(_feladat_szamla)
+    rizs_koltseg.feladat_nyit(task_id, _feladat_szamla, assigned_by)   # 12-02: eszköz-betöltő + feladat-keret
     conn = get_db()
     conn.execute("UPDATE ai_tasks SET status = 'running' WHERE id = ?", (task_id,))
     conn.commit()
@@ -9954,7 +9965,7 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
         # diagnostic row so the dashboard / Telegram users see WHY synthesis
         # is empty instead of getting a blank cell.
         if not usable_blocks:
-            diagnostic = (
+            diagnostic = rizs_koltseg.keret_jegyzet(   # 12-02: ha a keret állította meg, kimondva
                 "(Egyik al-agent sem adott értékelhető választ — koordinátori "
                 "szintézis kihagyva.)\n\n## Elutasított eredmények\n"
                 + "\n".join(rejected)
@@ -10018,6 +10029,7 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
             # in #172). Each model is re-validated through the classifier;
             # if the result is "ok" we keep it, otherwise we fall through.
             SYNTHESIS_CHAIN = tuple((AI_TASK_MODELLEK[a], a) for a in AI_TASK_SZINTEZIS_SORREND)
+            rizs_koltseg.szintezis()             # 12-02: a szintézis kerete és az ügynökök betöltött kategóriái
             synthesis = ""
             synthesizer_used = None
             for model_id, label in SYNTHESIS_CHAIN:
@@ -10054,7 +10066,7 @@ async def _execute_ai_task(task_id: int, title: str, description: str, context: 
             role_label = "Koordinátori összefoglaló"
             if synthesizer_used and synthesizer_used != "kimi":
                 role_label = f"Koordinátori összefoglaló ({synthesizer_used} fallback)"
-            synthesis = _koltseg_jegyzet(synthesis, _feladat_szamla, "A FELADAT ÖSSZESEN")
+            synthesis = rizs_koltseg.keret_jegyzet(_koltseg_jegyzet(synthesis, _feladat_szamla, "A FELADAT ÖSSZESEN"))
             conn.execute(
                 "INSERT INTO ai_task_results (task_id, agent, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
                 (task_id, "szintézis", role_label, synthesis, ts)
@@ -10431,6 +10443,7 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
             # a végösszeg a szintézis végére kerül. A szál saját kontextusa — máshová nem szivárog.
             _feladat_szamla = llm_kapu.Szamla()
             llm_kapu.HIVAS_SZAMLA.set(_feladat_szamla)
+            rizs_koltseg.feladat_nyit(task_id, _feladat_szamla, assigned_by)   # 12-02: betöltő + feladat-keret
             try:
                 results = loop.run_until_complete(dispatch_parallel_tasks(
                     agent_tasks=parsed_agent_tasks,
@@ -10604,6 +10617,7 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                     synthesis = ""
                     synthesizer_used = None
                     _szint_szamla = llm_kapu.Szamla(_feladat_szamla)
+                    rizs_koltseg.szintezis()     # 12-02: a szintézis kerete és az ügynökök betöltött kategóriái
                     for syn_model_id, syn_label in DISPATCH_SYNTHESIS_CHAIN:
                         try:
                             with llm_kapu.keret_plafon(SZINTEZIS_PLAFON):   # a futtatott feladat örökli
@@ -10631,8 +10645,8 @@ async def ai_task(title: str, description: str, context: str = "", file_id: int 
                             if synthesizer_used == "kimi"
                             else f"Koordinátori összefoglaló (fallback: {synthesizer_used})"
                         )
-                        synthesis = _koltseg_jegyzet(_koltseg_jegyzet(synthesis, _szint_szamla, "SZINTÉZIS"),
-                                                     _feladat_szamla, "A FELADAT ÖSSZESEN")
+                        synthesis = rizs_koltseg.keret_jegyzet(_koltseg_jegyzet(
+                            _koltseg_jegyzet(synthesis, _szint_szamla, "SZINTÉZIS"), _feladat_szamla, "A FELADAT ÖSSZESEN"))
                         conn2.execute(
                             "INSERT INTO ai_task_results (task_id, agent, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
                             (task_id, "szintézis", role_tag, synthesis, now())
@@ -12156,7 +12170,8 @@ async def create_calendar_event(
 
     Args:
         summary: Event title
-        start: Start time in ISO 8601 format (e.g. '2026-03-31T14:00:00+02:00' or '2026-03-31' for all-day)
+        start: Start time in ISO 8601 format (e.g. '2026-03-31T14:00:00' = Budapest local time, or with an explicit
+            offset '2026-03-31T14:00:00+02:00'; '2026-03-31' for all-day)
         end: End time in ISO 8601 (default: 1 hour after start, or next day for all-day)
         description: Optional event description
         location: Optional location
@@ -12173,23 +12188,10 @@ async def create_calendar_event(
         return json.dumps({"error": "Calendar not initialized. Set GOOGLE_TOKEN_JSON env var."})
 
     try:
-        is_all_day = "T" not in start
-
-        if is_all_day:
-            event_body = {
-                "summary": summary,
-                "start": {"date": start},
-                "end": {"date": end or (datetime.fromisoformat(start) + timedelta(days=1)).strftime("%Y-%m-%d")},
-            }
-        else:
-            start_dt = datetime.fromisoformat(start)
-            if not end:
-                end = (start_dt + timedelta(hours=1)).isoformat()
-            event_body = {
-                "summary": summary,
-                "start": {"dateTime": start},
-                "end": {"dateTime": end},
-            }
+        # IDŐZÓNA (12-02, Faber #20): az eltolás nélküli időpont budapesti zónával megy (feldwebel/jovahagyas.py)
+        from feldwebel.jovahagyas import google_esemeny_ido
+        _kezd, _veg = google_esemeny_ido(start, end)
+        event_body = {"summary": summary, "start": _kezd, "end": _veg}
 
         if description:
             event_body["description"] = description
@@ -12842,6 +12844,10 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
     if not _sz and _cim == "faber" and (cimzett.biztatas(text) or cimzett.allapot_kerdes(text)):
         _sz = {"szandek": "jovahagy" if cimzett.biztatas(text) else "allapot", "szoveg": text, "repo": None,
                "kerelem": None}
+    # 12-02 (#20, #21): a repó kódból (válasz-láncolat + kulcsszó, alap: bridge); a puszta megszólítás állapot, nem
+    # kívánság (kerelem_irany.py — sosem dob)
+    import kerelem_irany as _kerelem_irany
+    _sz = _kerelem_irany.igazit(_sz, text)
     if _sz:
         _kor_ut("faber/szandek", llm=False)
         _sz["csatorna"] = csatorna          # a Faber oda válaszol, ahonnan a kérdés jött (kabin vagy Telegram)
@@ -14398,6 +14404,17 @@ def _feladat_fokonyv_bekot() -> None:
             add_message(hid, "assistant", szoveg, "feladat" + futar_kliens.CLAUDE_CSAK_JEL)
 
     async def _kifele(muvelet: str, args: dict) -> str:
+        if muvelet == "create_calendar_event":
+            # 12-02: a jóváhagyott kifelé ható naptár-lépés (feladat-főkönyv, előkészítés) a Bridge EGY naptár-írásán
+            # megy (create_calendar_event → google_esemeny_ido: időzóna) — eddig az eszköz-elosztó nem ismerte
+            from feldwebel.jovahagyas import beir as _naptar_beir
+            a = args or {}
+            adat = {"summary": str(a.get("summary") or ""), "start": str(a.get("start") or a.get("start_time") or ""),
+                    "end": str(a.get("end") or a.get("end_time") or ""), "description": str(a.get("description") or ""),
+                    "reminder_minutes": a.get("reminder_minutes")}
+            if not adat["summary"] or not adat["start"]:
+                return json.dumps({"error": "a naptár-lépéshez summary és start kell"}, ensure_ascii=False)
+            return json.dumps(await _naptar_beir(create_calendar_event, adat), ensure_ascii=False)
         from feldwebel import get_ctx
         from feldwebel.responder import _execute_tool_nyers
         return await _execute_tool_nyers(muvelet, args or {}, get_ctx(), kor={"chat_id": TELEGRAM_CHAT_ID or "web",

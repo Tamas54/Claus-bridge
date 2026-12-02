@@ -462,6 +462,7 @@ VEGREHAJTAS = """VÉGREHAJTÁS (a Kommandant szabálya: amit kér, legyen végre
 - Elakadva bárkit megkérdezhetsz (Kimi, DeepSeek, GLM, Faber, cli-Claus); a Kommandantot csak döntő hiányzó tényről: \
 legfeljebb 3 számozott kérdés, előtte amit már tudsz.
 - Korábbi lépésed ne tagadd le (a rendszer-jegyzet mutatja); a hiányzó eszközt töltsd be (`eszkoztar`).
+- Régi állításod helyesbítése: egyszer, röviden, külön sorban, tervezetbe soha. A megnevezett csatornát ne cseréld le.
 - Ha nincs eszközöd, add át annak, akinek van (`faber` kívánság, `ai_task`, másik ügynök), és mondd meg, ki csinálja.
 - SOHA ne küldd a Kommandantot máshoz, és ne kérd, hogy ő csinálja meg vagy ő másoljon be, amit a rendszer megtalál."""
 
@@ -1762,6 +1763,11 @@ def _faber_uzen(args: dict, ctx, kor: dict | None = None) -> str:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     adat = {"szandek": args.get("tipus") or "allapot", "szoveg": str(args.get("szoveg") or ""),
             "repo": args.get("repo"), "kerelem": args.get("kerelem")}
+    if not adat["repo"] and adat["szandek"] == "kivansag":
+        # 12-02 (#20): a repó nélküli kívánságnál a kód dönt (a Kommandant szava + válasz-láncolat + kulcsszó; alap: bridge, nem
+        # memoria-rag) — kerelem_irany.py
+        import kerelem_irany
+        adat["repo"] = kerelem_irany.repo_dontes(str((kor or {}).get("text") or ""), adat["szoveg"])
     if adat["szandek"] in ("jovahagy", "elvet"):
         # 11-30, BIZTONSÁG: a gépi kérelem [Mehet]-je (és Mégse-je) kizárólag a Kommandanté — a modell nem dönthet
         # helyette; a KÓD nézi, hogy a Kommandant MOSTANI üzenete kimondott igen (nem) erre a kérelemre

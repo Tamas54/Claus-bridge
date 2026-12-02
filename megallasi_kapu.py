@@ -21,6 +21,12 @@ HOGYAN (egy-egy hívási pont, ahol a „kész” állításnak tétje van; a be
     a saját végrehajtó kör eszközei a bizonyítékok (`ugy_zaras`, `nyombol`); ha nincs igazolás, a visszatoló üzenet a
     végrehajtó kör utasítása lesz (a próbák plafonján belül), különben a zárójelentés kimondja, mi igazolt.
 
+SZÁNDÉK-MONDAT (12-02, Venice-költség 2. kör): a „kész” nem lehet bejelentés. A Bari-út két első körének (ai_task #622,
+#623) végeredménye ez volt: „… indítom a radius-szálláskeresést”, „Még egy fontos dolgot leellenőrzök …” — szándék, nem
+eredmény. A `csak_szandek()` ezt ismeri fel (rövid szöveg, a vége felé most-idejű cselekvés vagy engedélykérés, nem
+ütemezett), és az `itel()` minden bizonyíték-állapotnál visszatolja (`U_SZANDEK`): hajtsd végre most, és a kész
+eredményt írd meg. Ugyanez a felismerő dönti el az ai_task szintézisében és al-agentjeinél (`server.csak_szandek`).
+
 KAPCSOLÓ: `MEGALLASI_KAPU` = `ki` | `arnyek` (ALAP) | `be`.
   * árnyék: a bizonyíték gyűlik (Postgres), az ítélet a naplóba és a futás adatába kerül („visszatolná”), de a modell
     NEM kap visszatoló üzenetet, és a Kommandant üzenete változatlan. Miért ez az alap: a visszatolás plusz modellkör
@@ -110,6 +116,10 @@ U_UGY = ("Ellenőrizd eszközzel, hogy a Kommandant kért lépése TÉNYLEG megt
 U_AZONOSITO = ("Az eszközökkel dolgoztál, de a válaszodban nincs a forrás pontos azonosítója (a MUNKA-MÉRCE szerint). "
                "Minden szám és állítás mellé írd oda a forrást (link, szám, dátum) és a minősítését; ami nem igazolt, "
                "azt igazolt hiányként írd (hol kerestél). Új kutatás csak ott kell, ahol a forrás hiányzik.")
+U_SZANDEK = ("[Rendszer: A válaszod szándék („…indítom / lekérem / megnézem…”) vagy engedélykérés, nem eredmény — a "
+             "munka nincs kész. Hajtsd végre MOST az eszközeiddel, amit bejelentettél, és a végleges, kész eredményt "
+             "írd meg. Ha egy lépés nem lehetséges, mondd ki a konkrét akadályt igazolt hiányként (mit néztél meg). "
+             "Engedélyt ne kérj, és ne kérd meg a Kommandantot, hogy ő csinálja.]")
 #: a forrás-azonosító jele a válaszban (a feladat_ugynok.FORRAS_JEL mintája: link, domain, „forrás:”)
 FORRAS_JEL = re.compile(r"https?://|\b[\w-]+\.(?:hu|com|org|net|eu|gov|int|ro|sk|at|de|io|info)\b|forr[áa]s\s*:",
                         re.I)
@@ -292,6 +302,43 @@ def _termek_megvan(a: dict, munka: str) -> bool:
     return any(b.fajta == bn.TERMEK and b.allapot == bn.ATMENT for b in ev)
 
 
+# ══ 2/B. A SZÁNDÉK-MONDAT (12-02) ═══════════════════════════════════════════════════════════════════════════════════
+
+#: ennél hosszabb szöveg már eredmény (a végén egy ígéret nem teszi bejelentéssé)
+SZANDEK_MAX_KAR = 3000
+#: a szöveg végének ennyi karaktere számít (a bejelentés a válasz végén áll)
+SZANDEK_ABLAK = 400
+#: most-idejű, egyes szám első személyű cselekvés vagy engedélykérés (a 12-01-es szintézis-őr listája, bővítve:
+#: #623 „leellenőrzök”, „megkeresem”, „folytassam”)
+SZANDEK_IGE = re.compile(
+    r"(?:indítom|elindítom|lekérem|lekérek|lekérdezem|lekérdezek|megnézem|megnézek|lefuttatom|futtatom|keresem|"
+    r"keresek|kérem le|nézem meg|ellenőrzöm|ellenőrzök|leellenőrzöm|leellenőrzök|megvizsgálom|utánanézek|"
+    r"letöltöm|megnyitom|átnézem|kigyűjtöm|összegyűjtöm|megpróbálom|folytatom|folytathatom|folytassam|"
+    r"engedd meg|engedélyt|jelezd,? hogy|jó így,? ha|most\s+(?:lekér|keres|megnéz|indít|futtat|"
+    r"ellenőr|letölt|megnyit))", re.I)
+#: ütemezett ígéret (egy ügynök jelentése: „holnap 7-kor újra megnézem”) — az nem félbehagyott munka
+_UTEMEZETT = re.compile(r"holnap|legközelebb|következő futás|jövő hé|\b\d{1,2}[:.]\d{2}\b|\d{1,2}\s*(?:-kor|órakor)|"
+                        r"hétfő|kedden|szerdán|csütörtök|pénteken|szombaton|vasárnap", re.I)
+#: a Bridge kimondott lábjegyzetei (költség-sor, szolgáltató-jegyzet) a szöveg végén — a döntéshez nem számítanak
+_LABJEGYZET = re.compile(r"(?:\n\s*---\s*)?(?:\n\s*_\[[^\n]*\]_\s*)+$")
+
+
+def csak_szandek(szoveg: str) -> bool:
+    """A szöveg csak bejelentés („most lekérem…”, „folytathatom?”), nem eredmény: rövid (`SZANDEK_MAX_KAR` alatt), és
+    a vége (`SZANDEK_ABLAK`) olyan mondatot tartalmaz, amelyben most-idejű cselekvés vagy engedélykérés áll, ütemezés
+    nélkül. Determinisztikus, sosem dob."""
+    try:
+        t = _LABJEGYZET.sub("", str(szoveg or "").strip()).strip()
+        if not t or len(t) > SZANDEK_MAX_KAR:
+            return False
+        for mondat in re.split(r"(?<=[.!?…])\s+|\n+", t[-SZANDEK_ABLAK:]):
+            if SZANDEK_IGE.search(mondat) and not _UTEMEZETT.search(mondat):
+                return True
+        return False
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # ══ 3. AZ ÍTÉLET (a Hermes apply_stop_gates-e) ═════════════════════════════════════════════════════════════════════
 
 @dataclass
@@ -318,6 +365,16 @@ def itel(munka: str, szoveg: str, *, kiserlet: int, kesz_allitas: Callable[[str]
     try:
         if mod() == "ki" or not bn.bekapcsolva() or not (kesz_allitas or alap_kesz_allitas)(szoveg):
             return Itelet(False, None, szoveg)
+        if csak_szandek(szoveg):
+            # 12-02: a bejelentés nem eredmény — a bizonyíték-állapottól függetlenül visszatol (legfeljebb MAX_NUDGE-szor)
+            if kiserlet >= MAX_NUDGE:
+                return Itelet(False, None, szoveg)
+            a = {"status": "unverified", "minosites": "szándék, nem eredmény"}
+            if mod() != "be":
+                logger.info("megallasi_kapu (árnyék): %s — szándék-mondat, visszatolná", munka)
+                return Itelet(False, U_SZANDEK, szoveg, a, arnyek=True)
+            logger.info("megallasi_kapu: %s — szándék-mondat, nem eredmény: visszatolva", munka)
+            return Itelet(True, U_SZANDEK, szoveg, a)
         a = _allapot(munka)
         if termek_kell and not _termek_megvan(a, munka):
             a = {**a, "status": "unverified" if a.get("status") == "passed" else a.get("status"),

@@ -98,6 +98,61 @@ def _egesz_napos(start: str) -> bool:
     return "T" not in (start or "")
 
 
+# ── Időpont a Google-nek (12-02, Faber #20) ──────────────────────────────────
+
+#: A Kommandant naptárának időzónája: a modell eltolás nélkül adja az időpontot („2026-12-08T15:00:00” = budapesti idő).
+NAPTAR_IDOZONA = "Europe/Budapest"
+_CSAK_DATUM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def google_idopont(ido: str) -> dict:
+    """ISO-időpont → a Google-esemény `start` / `end` mezője. MINDEN naptárírás ezen megy át
+    (`server.create_calendar_event` és a webes jóváhagyó gomb, `plugins/action_extract.py`).
+
+    MIÉRT: a Feldwebel eltolás nélkül adja az időpontot („2026-12-08T15:00:00”, a `calendar_create` sémája is így
+    mutatja). A Google ezt `timeZone` nélkül 400-zal elutasítja („Missing time zone definition for start time”,
+    11-23 és 12-02). A kézzel írt „+01:00” átmegy, de nyáron (CEST, +02:00) egy órát csúszik.
+    HOGYAN: egész napos („2026-12-08”) → {"date"}; eltolás nélküli → {"dateTime", "timeZone": "Europe/Budapest"}
+    (a Google maga számolja a téli/nyári időt); eltolással („+01:00”, „Z”) → ahogy jött, mert az már egyértelmű.
+    A szóközös alak („2026-12-08 15:00”) is időpont, nem egész nap: „T”-s ISO-alakra hozzuk.
+    MIT AD: a Google `EventDateTime` szótára. Értelmezhetetlen időpontra `ValueError` (a hívó hibaüzenetként adja
+    vissza, a Google-t így meg sem hívjuk)."""
+    ido = (ido or "").strip()
+    if _CSAK_DATUM.match(ido):
+        return {"date": ido}
+    try:
+        dt = datetime.fromisoformat(ido.replace("Z", "+00:00") if ido.endswith("Z") else ido)
+    except ValueError:
+        raise ValueError(f"érvénytelen időpont: {ido!r} (ISO-alak kell, pl. 2026-12-08T15:00:00)") from None
+    if dt.tzinfo is not None:
+        return {"dateTime": ido}
+    return {"dateTime": ido if "T" in ido else dt.isoformat(), "timeZone": NAPTAR_IDOZONA}
+
+
+def google_esemeny_ido(start: str, end: str = "") -> tuple[dict, dict]:
+    """(start, end) → a Google-esemény `start` és `end` mezője, a hiányzó befejezéssel együtt.
+
+    Egész naposnál a befejezés a KÖVETKEZŐ nap (a Google-nél kizáró): üres vagy nem későbbi befejezés → kezdés + 1 nap
+    (a „2026-12-08 – 2026-12-08” különben „üres időtartam” 400). Időpontnál üres befejezés → kezdés + 1 óra, ugyanabban
+    a zónaalakban, mint a kezdés (eltolás nélküli kezdésnél eltolás nélkül, a budapesti zónával)."""
+    s = google_idopont(start)
+    if "date" in s:
+        kezd = datetime.fromisoformat(s["date"]).date()
+        v = (end or "").strip()[:10]
+        try:
+            veg = datetime.fromisoformat(v).date() if _CSAK_DATUM.match(v) else None
+        except ValueError:
+            veg = None
+        if veg is None or veg <= kezd:
+            veg = kezd + timedelta(days=1)
+        return s, {"date": veg.isoformat()}
+    if (end or "").strip():
+        return s, google_idopont(end)
+    kezd_dt = datetime.fromisoformat(s["dateTime"].replace("Z", "+00:00") if s["dateTime"].endswith("Z")
+                                     else s["dateTime"])
+    return s, google_idopont((kezd_dt + timedelta(hours=1)).isoformat())
+
+
 def emlekezteto_szoveg(percek: list[int], egesz_napos: bool) -> str:
     """[3780, 900] egész napos eseménynél → „3 nappal előtte 9:00-kor, 1 nappal előtte 9:00-kor”."""
     reszek = []

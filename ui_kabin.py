@@ -785,7 +785,10 @@ async def _faber_kor(szoveg: str, k) -> None:
     else:
         sz = await faber_relay.szandek("Faber, " + szoveg)
         if sz is None:
-            sz = {"szandek": "kivansag", "szoveg": szoveg, "repo": faber_relay._repo_szo(szoveg), "kerelem": None}
+            sz = {"szandek": "kivansag", "szoveg": szoveg, "repo": None, "kerelem": None}
+        # 12-02 (#21): a puszta megszólítás („Te vagy faber”) állapot, nem kérelem; a repó kódból (alap: bridge)
+        import kerelem_irany
+        sz = kerelem_irany.igazit(sz, "Faber, " + szoveg)
         sz["szoveg"] = szoveg
         # 11-30: a kabin Faber-ablakába írt szöveg a Kommandant szava (a Faber ebből tudja, hogy ő kérte)
         sz["forras"], sz["kommandant_szava"] = "kabin", szoveg
