@@ -2112,12 +2112,14 @@ def hatterben(rid: int, *, trigger: str = "kezi", bemenet: str = "", lanc: tuple
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return {"indult": False, "hiba": "nincs futó eseményhurok"}
+        import tetlenseg      # 12-02: a tétlenségi őr a falióra helyett (CRON_TETLENSEG, alap be); ki: a régi
         task = loop.create_task(futas(rid, trigger=trigger, bemenet=bemenet, lanc=tuple(lanc),
                                       bemenet_vedett=bemenet_vedett, kuldo=kuldo, utasitas=utasitas,
-                                      ujrafuttatas=ujrafuttatas, **_DEPS),
+                                      ujrafuttatas=ujrafuttatas, **{**tetlenseg.idokeret(IDOKERET_S), **_DEPS}),
                                 context=alugynok.kontextus("ugynok", azonosito(rid), melyseg_=len(lanc)))
         alugynok.csatol("ugynok", azonosito(rid), task, szulo=lanc[-1] if lanc else None, melyseg_=len(lanc))
         _FUTO[rid] = (loop, task)
+        tetlenseg.orzo(rid, task)
 
     def _vege(t, rid=rid):
         with _FUTO_ZAR:
@@ -2367,8 +2369,10 @@ def dokumentum_hatterben(rid: int) -> dict:
 
 
 def cron_indit(rid: int) -> dict:
-    """A cron-szál hívása (`server._cron_loop`): az esedékes ügynök háttérben indul, a szál megy tovább."""
-    r = hatterben(rid, trigger="cron")
+    """A cron-szál hívása (`server._cron_loop`): az esedékes ügynök háttérben indul, a szál megy tovább. 12-02
+    (cron_rend.ugynok_bemenet_rid): a figyelő változása, a láncolt kimenet és a jegyzettömb a bemenetben."""
+    import cron_rend
+    r = hatterben(rid, trigger="cron", **cron_rend.ugynok_bemenet_rid(rid, get_db=_DEPS.get("get_db")))
     if not r.get("indult"):
         logger.warning("feladat-ügynök #%d: a cron-futás nem indult: %s", rid, r.get("hiba"))
     return r

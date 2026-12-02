@@ -127,6 +127,7 @@ import bizalom
 import cimzett
 import faber_relay
 import feladat_ugynok
+import kezdemenyezes      # 12-02 (Hermes 3. hullám): a Javaslatok és az Incidensek kártyája
 import kimenet as kimenet_mod
 import hog
 import kozles_figyelo
@@ -148,6 +149,7 @@ FAJLOK = {
     "diktalas.js": "text/javascript; charset=utf-8",
     "utazas.js": "text/javascript; charset=utf-8",        # 12-01: az Utazás nézet
     "memoria.js": "text/javascript; charset=utf-8",       # 12-02: a Memória nézet (Hermes h1, memoria_kabin.py)
+    "javaslatok.js": "text/javascript; charset=utf-8",    # 12-02: a Javaslatok és az Incidensek kártyája
     "belepes.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
@@ -1581,6 +1583,8 @@ async def api_allapot(request: Request):
         # 11-30 (Opus-prompt 10): a Kassza — a munkapad kártyája az LLM-költés alatt (feltöltés / kézi egyenleg: bíbor)
         "kassza": await _gyorstar("kassza", _kassza_fv, None),
         "feladat_ugynok_modellek": feladat_ugynok.MODELL_VALASZTEK,
+        # 12-02 (Hermes 3. hullám, kezdemenyezes.py): a függő automatizmus-javaslatok és a nyitott incidensek
+        "kezdemenyezes": await _gyorstar("kezdemenyezes", kezdemenyezes.kabin_allapot, None),
         "utolso_id": utolso_id,
     })
 
@@ -2537,6 +2541,10 @@ API_UTAK = [
     ("/api/ui/ugynok/utasitas", ["POST"], api_ugynok_utasitas),
     ("/api/ui/utazas", ["POST"], api_utazas),
     ("/api/ui/kep", ["GET"], api_kep),
+    # 12-02 (Hermes 3. hullám): a javaslat elfogadása / elvetése és az incidens nyugtázása (kezdemenyezes.py)
+    ("/api/ui/javaslatok", ["GET"], _vedett(kezdemenyezes.api_javaslatok)),
+    ("/api/ui/javaslat/dont", ["POST"], _vedett(kezdemenyezes.api_javaslat_dont)),
+    ("/api/ui/incidens/nyugtaz", ["POST"], _vedett(kezdemenyezes.api_incidens_nyugtaz)),
 ]
 # 12-02 (Hermes h1, memoria_kabin.py): a Memória nézet — USER/MEMORY megnéz, szerkeszt, nulláz, letölt, függő írás
 API_UTAK += __import__("memoria_kabin").utak(_vedett, _torzs)

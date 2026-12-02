@@ -894,6 +894,15 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _store_bridge_reply(ctx, text, _er, agent_id, eszkozok=["erintettseg"], szerep=sz)
             return _er
 
+        # KEZDEMÉNYEZÉS (2026-12-02, Hermes 3. hullám): „minden hétköznap 7-kor futtasd a reggeli összefoglalót”,
+        # „#J3 kérem / nem kell” — LLM nélkül (kezdemenyezes.szobeli_kezel); ami nem ilyen, None: tovább
+        import kezdemenyezes as _kezdemenyezes
+        _kz = await _kezdemenyezes.szobeli_kezel(ctx, text, chat_id)
+        if _kz is not None:
+            _nyom_eszkoz("automatizmus", _kz)
+            _store_bridge_reply(ctx, text, _kz, agent_id, eszkozok=["automatizmus"], szerep=sz)
+            return _kz
+
         # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
         # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
         _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))

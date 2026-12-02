@@ -273,6 +273,15 @@ def mulo_uzenet(komp: str, esetek: list[dict]) -> str:
             f"időpontokra (TLS, proxy, újratöltés), és ha gyakori, a hálózati utat előre venni.")
 
 
+def _incidens_riaszt(komp: str, tipus: str, lelet: dict) -> bool:
+    """12-02 (incidens.py): szóljon-e a Telegramon — a nyugtázott incidens nem. Sosem dob (hibánál: igen)."""
+    try:
+        import incidens
+        return incidens.riasszon(f"onjavitas/{komp}", f"{tipus}: {lelet.get('summary') or ''}", forras="onjavitas")
+    except Exception:  # noqa: BLE001
+        return True
+
+
 async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: Callable, telegram: Callable,
               most: float | None = None, ujramer: Callable[[str], Awaitable[dict]] | None = None,
               szunetek: tuple[float, ...] = UJRAMERES_S,
@@ -315,16 +324,21 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
         if _mar_jelezve(get_db, kulcs, most):   # az újramérés más fajta hibát (más kulcsot) mutathat
             out["kihagyva"].append(komp)
             continue
+        # INCIDENS (12-02, incidens.py): a lelet incidensbe csoportosítva; a nyugtázott nem csörög újra. A Faber-kérelem
+        # útja változatlan (az incidens nem duplikálja).
+        riaszt = _incidens_riaszt(komp, tipus, lelet)
         if tipus == "ember":
-            await telegram(f"🩺 <b>Bridge-önvizsgálat</b>\n\n{szoveg}")
+            if riaszt:
+                await telegram(f"🩺 <b>Bridge-önvizsgálat</b>\n\n{szoveg}")
             out["ember"].append(komp)
         else:
             mid = faber_kerelem(szoveg)
             if not mid:
                 logger.warning("onjavitas: a Faber-kérelem nem ment ki (%s)", komp)
                 continue
-            await telegram(f"🩺 <b>Bridge-önvizsgálat</b>\n\nA(z) <code>{komp}</code> hibás; átadtam a Fabernek, "
-                           f"kijavítja és jóváhagyást kér.")
+            if riaszt:
+                await telegram(f"🩺 <b>Bridge-önvizsgálat</b>\n\nA(z) <code>{komp}</code> hibás; átadtam a Fabernek, "
+                               f"kijavítja és jóváhagyást kér.")
             out["faber"].append(komp)
         _megjegyez(get_db, memoria_ir, kulcs, most, lelet.get("summary", ""))
     if out["faber"] or out["ember"]:
