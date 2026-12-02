@@ -93,9 +93,12 @@ SF_KIZARAS_SQL = ("(sender NOT IN ('futar', 'nachtschicht', 'faber', 'cli-claus'
                   # 12-02 (incidens.postaladaba): a kész cron-futás a postaládában (levelet, naptárt hordozhat)
                   "AND sender NOT LIKE 'cron:%')")
 #: A tudas.py -f választéka (a gépen a kozos.FORRASOK; a futár az ottani lista szerint ellenőriz).
+#: 12-02: `bridge_jegyzet` — a Bridge saját jegyzetei (memoria_jegyzet: a tanulókör és az ügynökök tanulsága), az
+#: éjszakai pillanatkép viszi a tudásbázisba. Személyes tartalom, mint minden `tudasbazis`-találat: csak Claude-nak,
+#: a kör védett (`CLAUDE_CSAK_MUVELETEK`, `tudasbazis_tartalom`) — a szűrőtől függetlenül.
 FORRASOK = ("jegyzet", "atirat", "doksi", "commit", "cm_kerdes", "cm_osszegzes", "cm_megfigyeles", "bridge_memoria",
             "bridge_uzenet", "bridge_vita", "bridge_feladat", "kod", "web_atirat", "web_projekt", "web_memoria",
-            "google_sajat", "google_profil", "google_havi")
+            "google_sajat", "google_profil", "google_havi", "bridge_jegyzet")
 ATVETEL_S = 25                  # a futár 3 mp-enként kérdez (régi Bridge-en 10); ennyi alatt a nyugtának meg kell jönnie
 VARAKOZAS_S = {"tudasbazis": 120, "chatgpt": 270, "gemini": 210,     # a futár időkorlátja (90/240/180/60) + ráhagyás
                "helyi_fajl": 90, "gep_allapot": 40}
@@ -284,7 +287,8 @@ TUDASBAZIS_DEF = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {
         "kerdes": {"type": "string", "description": "A kérdés természetes nyelven, pl. „mikor döntöttünk a Postgres mellett?”"},
         "szurok": {"type": "array", "items": {"type": "string", "enum": list(FORRASOK)},
-                   "description": "Csak ezekből a forrásokból (elhagyható). Döntés: jegyzet, atirat; kód: kod, commit."},
+                   "description": ("Csak ezekből a forrásokból (elhagyható). Döntés: jegyzet, atirat; a Bridge "
+                                   "tanulókörének és ügynökeinek tanulsága: bridge_jegyzet; kód: kod, commit.")},
         "tol": {"type": "string", "description": "Csak ettől a naptól (ÉÉÉÉ-HH-NN, elhagyható)."},
     }, "required": ["kerdes"]}}}
 
