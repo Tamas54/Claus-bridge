@@ -2537,6 +2537,8 @@ API_UTAK = [
     ("/api/ui/utazas", ["POST"], api_utazas),
     ("/api/ui/kep", ["GET"], api_kep),
 ]
+# 12-02 (Hermes h1, memoria_kabin.py): a Memória nézet — USER/MEMORY megnéz, szerkeszt, nulláz, letölt, függő írás
+API_UTAK += __import__("memoria_kabin").utak(_vedett, _torzs)
 
 
 def regisztral(app, deps: dict) -> None:

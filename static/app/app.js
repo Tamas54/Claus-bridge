@@ -22,6 +22,7 @@
 
 import { diktalas } from './diktalas.js';
 import { utazasRajzol } from './utazas.js';   // 12-01: az Utazás nézet (ár-összevető)
+import { memoriaRajzol } from './memoria.js';   // 12-02: a Memória nézet (USER/MEMORY — Hermes h1)
 
 const UGYNOK = {
   feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
@@ -104,7 +105,7 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp'
       : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : n.tipus === 'lejaratok' ? 'lj'
         : n.tipus === 'emberek' ? 'em' : n.tipus === 'ful' ? `fu:${n.id || ''}` : n.tipus === 'ugyek' ? 'uv'
-          : n.tipus === 'utazas' ? 'ut' : 'p');
+          : n.tipus === 'utazas' ? 'ut' : n.tipus === 'memoria' ? 'mm' : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
 // GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek;
@@ -112,7 +113,7 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
 // EMBEREK (12/6): a személyréteg; FÜL (12/7): a felvett megbeszélések; ÜGYEK (14): az ügyvivő
 // UTAZÁS (12-01): repülő, szállás, csomag ára nemzetközi forrásból, földrajzi arbitrázzsal (static/app/utazas.js)
 const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek', 'ful',
-  'ugyek', 'utazas'];
+  'ugyek', 'utazas', 'memoria'];
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -498,7 +499,13 @@ function balRajzol() {
     title: 'Repülőjegy, szállás és csomag ára nemzetközi forrásból, forintban — földrajzi arbitrázzsal',
     onclick: () => nezetValt({ tipus: 'utazas' }),
   }, el('span', { class: 'jel' }, '✈'), el('span', {}, 'Utazás'));
-  const elemek = [ekSor, uvSor, ljSor, emSor, fuSor, utSor, mtSor, bgSor, ejSor, adSor, szolgSor, gpSor, el('button', {
+  // MEMÓRIA (12-02, Hermes h1): a tartós memória — Rólad (USER) és az ügynökök jegyzetei (MEMORY); static/app/memoria.js
+  const mmSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'memoria' ? ' aktiv' : ''}`,
+    title: 'Amit a rendszer rólad és a munkádról tartósan megjegyzett: megnézed, átírod, nullázod, letöltöd',
+    onclick: () => nezetValt({ tipus: 'memoria' }),
+  }, el('span', { class: 'jel' }, '◉'), el('span', {}, 'Memória'));
+  const elemek = [ekSor, uvSor, ljSor, emSor, fuSor, utSor, mtSor, bgSor, ejSor, mmSor, adSor, szolgSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -750,6 +757,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'adat') {
     ki = 'postalada'; cim = 'Adatforrások';
     al = 'a saját külső szolgáltatásaid a Bridge keresőjében · a belépés titkosítva, a szinkron 30 percenként';
+  } else if (n.tipus === 'memoria') {
+    ki = 'postalada'; cim = 'Memória';
+    al = 'rólad és a munkádról · minden beszélgetés elején a promptba kerül, csak Claude kapja · amit átírsz, az a tiéd';
   } else if (n.tipus === 'utazas') {
     ki = 'postalada'; cim = 'Utazás';
     al = 'repülő · szállás · csomag · földrajzi arbitrázs · minden ár forintban, forrással és lekérési idővel';
@@ -785,6 +795,7 @@ function fejlecRajzol() {
           : n.tipus === 'ugyek' ? el('span', { class: 'avatar semleges' }, '📂')
           : n.tipus === 'ful' ? el('span', { class: 'avatar semleges' }, '🎧')
           : n.tipus === 'utazas' ? el('span', { class: 'avatar semleges' }, '✈')
+          : n.tipus === 'memoria' ? el('span', { class: 'avatar semleges' }, '◉')
           : n.tipus === 'szolgaltatasok' ? el('span', { class: 'avatar semleges' }, '⊕')
           : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
@@ -1191,6 +1202,11 @@ async function tortenetBetolt({ csendes = false } = {}) {
     utazasRajzol(S.ref.atirat, { el, api, olvas, ir, relativ, ertesit });
     return;
   }
+  if (n.tipus === 'memoria') {
+    S.tetelek = []; S.tovabb = false;
+    memoriaRajzol(S.ref.atirat, { el, api, ertesit, relativ, hibaKezel, ujra: () => tortenetBetolt().catch(hibaKezel) });
+    return;
+  }
   if (n.tipus === 'lejaratok') {
     const m = await api('/api/ui/lejaratok');
     if (nezetKulcs() !== kulcs) return;
@@ -1314,6 +1330,12 @@ function szerkesztoEpit() {
   if (n.tipus === 'emberek') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
       'Clausnak szóban is mondhatod: „#U3 ugyanaz”, „#U3 külön”, „#I12 kész”, „#I12 nem ígéret” — vagy kérdezd: „mit ígértem Lacinak?”'));
+    S.ref.input = null;
+    return;
+  }
+  if (n.tipus === 'memoria') {
+    S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' },
+      'Clausnak szóban is mondhatod: „jegyezd meg, hogy…”, „felejtsd el, hogy…”, „mutasd a memóriádat”.'));
     S.ref.input = null;
     return;
   }
@@ -2292,6 +2314,7 @@ function nezetParam() {
   if (!v) return;
   if (v === 'adat') ir('kabin.nezet', { tipus: 'adat' });
   if (v === 'utazas') ir('kabin.nezet', { tipus: 'utazas' });   // 12-01: `?nezet=utazas`
+  if (v === 'memoria') ir('kabin.nezet', { tipus: 'memoria' });   // 12-02: `?nezet=memoria`
   if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
   // 11-29 (08/A): az előkészítés értesítésének linkje (`?nezet=elokeszites&ugy=12`) — az ügy nyitva, a lap tetején
   if (v === 'elokeszites') {
