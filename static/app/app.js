@@ -89,6 +89,7 @@ const S = {
   feladatAblak: null,               // a nyitott közös feladat ablaka: {id, d, test, fejCim, jel, rajzolva, dolgozik}
   zartKorok: {},                    // nézetkulcs → a munkamenetben lezárt kabin-körök: [{kor_id, ki, tol, ig}] (👍 / 👎)
   jelek: {},                        // kor_id → {jel: 1|-1|null, hiba, folyik}
+  olvasatlan: {},                   // nézetkulcs → kész, még nem nyugtázott kabin-körök (12-02, kabin_jelzes.py)
 };
 
 // ── apróságok ─────────────────────────────────────────────────
@@ -1257,6 +1258,7 @@ async function tortenetBetolt({ csendes = false } = {}) {
   if (max > (S.latott[ablak] || 0)) { S.latott[ablak] = max; ir('kabin.latott', S.latott); }
   atiratRajzol({ gorget: !csendes ? true : null });
   balRajzol();
+  olvasKuld();
 }
 
 async function regebbiBetolt() {
@@ -1493,9 +1495,20 @@ async function korKovet(korId, kulcs) {
   }
 }
 
+// 12-02 (kabin_jelzes.py): OLVASÁS-NYUGTA. A kész kör akkor olvasott, ha a lap LÁTHATÓ és épp annak a beszélgetésnek a
+// nézete van nyitva; addig a nézetkulcsnál vár. Nyugta nélkül 45 mp után tartalom nélküli jelzés megy a telefonra (ntfy).
+function olvasKuld() {
+  if (document.visibilityState !== 'visible') return;
+  const k = nezetKulcs(), lista = S.olvasatlan[k];
+  if (!lista?.length) return;
+  delete S.olvasatlan[k];
+  for (const id of lista) api(`/api/ui/chat/${id}/olvasva`, { method: 'POST', body: {} }).catch(() => {});
+}
+
 async function korVege(kulcs, j) {
   const kor = S.futok[kulcs] || {};
   delete S.futok[kulcs];
+  if (j.kor_id && j.allapot !== 'fut') { (S.olvasatlan[kulcs] ||= []).push(j.kor_id); olvasKuld(); }
   // a lezárt kör (van nyoma) a 👍 / 👎-hoz: a válasza az átiratban ebben az időablakban van
   if (j.allapot === 'kesz' && j.kor_id && j.jelezheto) {
     const zart = (S.zartKorok[kulcs] ||= []);
@@ -2332,6 +2345,11 @@ function nezetParam() {
   if (v === 'utazas') ir('kabin.nezet', { tipus: 'utazas' });   // 12-01: `?nezet=utazas`
   if (v === 'memoria') ir('kabin.nezet', { tipus: 'memoria' });   // 12-02: `?nezet=memoria`
   if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
+  // 12-02 (kabin_jelzes.py): a telefonos jelzés linkje (`?nezet=ugynok&ugynok=feldwebel`) — annak az ügynöknek az ablaka
+  if (v === 'ugynok') {
+    const uid = (new URLSearchParams(location.search).get('ugynok') || '').replace(/[^a-z0-9]/g, '').slice(0, 24);
+    if (uid && UGYNOK[uid]) ir('kabin.nezet', { tipus: 'ugynok', id: uid });
+  }
   // 11-29 (08/A): az előkészítés értesítésének linkje (`?nezet=elokeszites&ugy=12`) — az ügy nyitva, a lap tetején
   if (v === 'elokeszites') {
     const ugy = (new URLSearchParams(location.search).get('ugy') || '').replace(/\D/g, '').slice(0, 8);
@@ -3950,6 +3968,7 @@ async function indit() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.idozito) frissit({}).catch(hibaKezel);
+  olvasKuld();                       // 12-02: a háttérben kész kör most lett olvasott
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') fiokZar(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
