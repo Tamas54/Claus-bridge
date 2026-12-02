@@ -128,13 +128,15 @@ SZEREPEK: dict[str, dict] = {
                            "bontás gyökere.", "futtato": "bridge"},
     "tervezo": {"leiras": "Tervező — egy nagy célt gyerek-kártyákra bont szerepenként, a döntéseket előre meghozza; "
                           "maga nem dolgozik.", "futtato": "bridge"},
+    # a Faber sávja: a Faber húzza ki az API-n. A bontó névsorában NINCS (`bontasban: False`), amíg a Faber nem húz a
+    # munkasorból — különben a bontó olyan kártyát adna neki, amit senki nem visz (a Faber-csomag kapcsolja be)
     "faber": {"leiras": "Faber — kódmunka a Bridge-en vagy egy saját repón, tesztekkel; a gépi vagy a felhős Faber "
-                        "húzza ki az API-n, a két kapuja szerint.", "futtato": "kulso"},
+                        "húzza ki az API-n, a két kapuja szerint.", "futtato": "kulso", "bontasban": False},
 }
 
 
 def szerep_regisztral(nev: str, leiras: str, *, futtato: str = "kulso", modell: str = MODELL,
-                      utasitas: str = "") -> None:
+                      utasitas: str = "", bontasban: bool = True) -> None:
     """Új szerep a névsorba (pl. a Faber saját sávjai). `futtato`: `bridge` (itt fut, LLM) vagy `kulso` (API-n
     húzzák ki). A modell CSAK Claude lehet (személyes adat)."""
     import feladat_ugynok
@@ -142,7 +144,8 @@ def szerep_regisztral(nev: str, leiras: str, *, futtato: str = "kulso", modell: 
         raise ValueError("futtato: bridge | kulso")
     if feladat_ugynok.sf_modell(modell):
         raise ValueError("a munkasor munkása csak Claude-modell lehet (személyes adat)")
-    SZEREPEK[str(nev).strip()] = {"leiras": leiras, "futtato": futtato, "modell": modell, "utasitas": utasitas}
+    SZEREPEK[str(nev).strip()] = {"leiras": leiras, "futtato": futtato, "modell": modell, "utasitas": utasitas,
+                                  "bontasban": bool(bontasban)}
 
 
 def bridge_szerepek() -> list[str]:
@@ -159,8 +162,9 @@ def _szerep(nev: Optional[str], *, alap: bool = True) -> Optional[str]:
 
 
 def nevsor() -> list[dict]:
+    """A bontó névsora: a `bontasban` szerepek (a Hermes profil-névsora)."""
     return [{"name": n, "description": s["leiras"], "has_description": bool(s.get("leiras"))}
-            for n, s in SZEREPEK.items()]
+            for n, s in SZEREPEK.items() if s.get("bontasban", True)]
 
 
 # ══ 2. BEKÖTÉS, MUNKÁS-NYILVÁNTARTÁS ═══════════════════════════════════════════════════════════════════════════
@@ -322,12 +326,15 @@ KERET_KODOK = ("havi_keret", "anthropic_keret")
 
 async def _munkas(k: dict) -> None:
     """EGY kártya EGY futása. Sosem dob kifelé: minden kimenet a kártyán könyvelődik (a kernelben)."""
+    import feladat_ugynok
     kid, fid = int(k["id"]), int(k["current_run_id"])
     fogl = _FOGLALAS.pop(kid, None)
     t0 = time.monotonic()
-    usd = 0.0
+    modell = (SZEREPEK.get(k.get("szerep") or "", {}).get("modell")) or MODELL
+    # a számla itt él: összeomlásnál is a VALÓS költés számolódik el (az éjszaka keretén és a táblán)
+    szamla = feladat_ugynok.UgynokSzamla(keret=futas_usd(), ar=feladat_ugynok.modell_ar(modell))
     try:
-        usd = await _munkas_kor(k)
+        await _munkas_kor(k, szamla)
     except asyncio.CancelledError:
         await _szalon(ms.munkas_bukott, kid, fid, "a munkás megszakítva (visszavétel vagy leállítás)",
                       kimenet="reclaimed", szamol=False)
@@ -339,6 +346,7 @@ async def _munkas(k: dict) -> None:
             logger.error("munkasor %s: a bukás sem könyvelhető: %s", ms.jel(kid), e2)
     finally:
         eltelt = time.monotonic() - t0
+        usd = float(szamla.usd)
         try:
             if fogl:
                 await _szalon(ms.keret_elszamol, fogl[0], foglalt_usd=fogl[1], foglalt_s=fogl[2], usd=usd, s=eltelt)
@@ -350,8 +358,8 @@ async def _munkas(k: dict) -> None:
         _rugas()
 
 
-async def _munkas_kor(k: dict) -> float:
-    """A munkás köre a feladat-ügynök gépezetén. → az elköltött összeg."""
+async def _munkas_kor(k: dict, szamla) -> None:
+    """A munkás köre a feladat-ügynök gépezetén (a számla a hívóé)."""
     import feladat_ugynok
     import kivonat
     import nachtschicht as ns
@@ -367,7 +375,6 @@ async def _munkas_kor(k: dict) -> float:
     sajat_hatar = k.get("max_futas_s")
     if sajat_hatar and float(sajat_hatar) < keret_s:
         ido_hatar = float(sajat_hatar)          # a kártya saját futásideje (Hermes max_runtime): túllépés = kudarc
-    szamla = feladat_ugynok.UgynokSzamla(keret=keret_usd, ar=feladat_ugynok.modell_ar(modell))
     u = {"rid": 0, "nev": ms._rovid(f"{ms.jel(kid)} {k['cim']}", 80), "modell": modell, "tudasbazis_erintett": True,
          "vitapartnerek": [{"id": "opus", "nev": feladat_ugynok.VITA_FIX["opus"]}], "utasithat": [], "vita_max": 2,
          "azon": f"munkasor:{kid}", "cel_alap": cel(k, "eszkoz")}
@@ -386,6 +393,10 @@ async def _munkas_kor(k: dict) -> float:
 
         async def vh(nev: str, args: dict, modell_: str = "") -> str:
             _eletjel_ritkan(kid, fid, eletjel_ido)
+            if allapot["vege"] is not None and nev != ESZKOZ:
+                # a kártya már lezárult: további eszköz csak pénz — a hurok egy mondattal zárjon
+                return json.dumps({"error": f"a kártyád lezárult ({allapot['vege']}): ne hívj több eszközt, zárd "
+                                            f"egy rövid mondattal"}, ensure_ascii=False)
             if nev == ESZKOZ:
                 return json.dumps(await _szalon(vegrehajt, str((args or {}).get("muvelet") or ""), args or {},
                                                 hatokor), ensure_ascii=False, default=str)
@@ -433,7 +444,6 @@ async def _munkas_kor(k: dict) -> float:
         gy.valasz = str(allapot.get("vege") or kimenet or "")
     if allapot["vege"] is None:
         await _szalon(_zar_kimenettel, kid, fid, kimenet or "protocol_violation", hiba, szamla, ido_hatar)
-    return float(szamla.usd)
 
 
 def _zar_kimenettel(kid: int, fid: int, kimenet: str, hiba: str, szamla, ido_hatar: float) -> None:
@@ -622,8 +632,9 @@ async def bont_llm(kid, *, gyoker_szerep: str = "osszegzo", ellenor: Optional[st
     ok = await _szalon(_bontas_keret, k)
     if ok:
         return dc.DecomposeOutcome(int(kid), False, ok)
+    roster = nevsor()
     routing = dc._Routing(orchestrator=gyoker_szerep, default_assignee=alap_szerep(), auto_promote=True,
-                          roster=nevsor(), valid_names=set(SZEREPEK))
+                          roster=roster, valid_names={r["name"] for r in roster})
     raw, ok, usd = await _llm(dc._SYSTEM_PROMPT, dc._USER_TEMPLATE.format(
         **sp._task_prompt_fields(k), roster=dc._format_roster(routing.roster),
         default_assignee=routing.default_assignee), purpose=cel(k, "bont"), max_tokens=4000)
@@ -664,8 +675,15 @@ async def _triage_kor(limit: int = 3) -> None:
         if (k.get("adat") or {}).get("bontas_hiba"):
             continue
         out = await (bont_llm(k["id"]) if (k.get("adat") or {}).get("bontas") else pontosit_llm(k["id"]))
-        if not out.ok:
+        if not out.ok and not _atmeneti(out.reason):
             await _szalon(_triage_hiba, k["id"], out.reason)
+
+
+def _atmeneti(ok: str) -> bool:
+    """A keret elfogyása és a kapu átmeneti hibája később újrapróbálható (megállás, nem hiba); a többi bukást nem
+    kérdezzük újra."""
+    ok = str(ok or "")
+    return ok.startswith("az éjszakai") or any(f"LLM error: {k}" in ok for k in ATMENETI_KODOK + KERET_KODOK)
 
 
 def _triage_hiba(kid: int, ok: str) -> None:

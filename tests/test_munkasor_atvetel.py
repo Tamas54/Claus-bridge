@@ -426,3 +426,38 @@ def test_faber_http_utak(mb, monkeypatch):
     assert k.status_code == 200 and k.json()["status"] == "done"
     lista = kliens.get(MB.ELOTAG + "lista?tabla=%d" % r["tabla"], headers=fej).json()
     assert lista["allapotok"] == {"done": 1, "ready": 1, "todo": 1}
+
+
+def test_a_bontas_keret_miatt_kesobb_ujraprobal_es_a_faber_nincs_a_nevsorban(mb, monkeypatch):
+    assert "faber" not in {r["name"] for r in MB.nevsor()}
+    monkeypatch.setenv("MUNKASOR_EJ_USD", "0.1")             # a bontás 0,25 $-os foglalása sem fér el
+    tb = ms.tabla_letrehoz("T")["id"]
+    tr = ms.letrehoz(tb, "nagy ötlet", triage=True, adat={"bontas": True})
+    run(kor_es_var())
+    x = ms.kartya(tr)
+    assert x["status"] == "triage" and not (x.get("adat") or {}).get("bontas_hiba")     # megállás, nem hiba
+    monkeypatch.setenv("MUNKASOR_EJ_USD", "50")
+    run(kor_es_var())
+    assert ms.kartya(tr)["status"] != "triage" and len(ms.szulok(tr)) == 5
+
+
+def test_lezaras_utan_nem_kolt_tovabb(mb):
+    """A lezáró hívás után a további eszközhívás nem fut (csak pénz lenne)."""
+    tb = ms.tabla_letrehoz("T")["id"]
+    a = ms.letrehoz(tb, "rész", szerep="kutato")
+    hivott = []
+
+    class Kapu2(Kapu):
+        def _dont(self, payload, purpose):
+            uz = payload["messages"]
+            n_tool = sum(1 for m_ in uz if m_.get("role") == "tool")
+            if n_tool == 0:
+                return valasz(eszkoz=("munkasor", {"muvelet": "kesz", "osszegzes": "kész, forrással"}))
+            if n_tool == 1:
+                return valasz(eszkoz=("web_search", {"query": "még valami"}))
+            hivott.append(uz[-1]["content"])
+            return valasz("vége")
+    MB._DEPS["chat"] = Kapu2()
+    run(kor_es_var())
+    assert ms.kartya(a)["status"] == "done"
+    assert hivott and "lezárult" in hivott[0]
