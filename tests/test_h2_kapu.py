@@ -405,6 +405,20 @@ def test_arnyekban_a_korlat_csak_naplo(caplog):
     assert any("árnyék" in r.getMessage() for r in caplog.records)
 
 
+def test_a_fo_ugynok_szuloje_a_beszelgetes_es_a_kapacitas_beszelgetesenkent_szamit(monkeypatch):
+    import nyom
+    monkeypatch.setenv("ALUGYNOK_FEGYELEM", "be")
+    monkeypatch.setattr(nyom, "nyomtar", lambda: nyom.MemNyomtar())
+    for i in range(10):
+        al.regisztral("ai_task", f"ai_task:{100 + i}", szulo="kor:telegram:1")
+    with nyom.kor("feldwebel/telegram", "x", beszelgetes="telegram:2"):
+        assert al.szulo_azon() == "kor:telegram:2"
+        assert al.indithat("ai_task") is None                   # a másik beszélgetés gyerekei nem számítanak
+    with nyom.kor("feldwebel/telegram", "x", beszelgetes="telegram:1"):
+        assert "kapacitás betelt" in al.indithat("ai_task")
+    assert al.szulo_azon() == "fo"                              # kör nélkül (cron): a fő
+
+
 def test_szunet_uj_inditast_nem_enged(monkeypatch):
     monkeypatch.setenv("ALUGYNOK_FEGYELEM", "be")
     al.szunet(True)

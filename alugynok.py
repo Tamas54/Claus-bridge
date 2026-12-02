@@ -105,8 +105,18 @@ def melyseg() -> int:
 
 
 def szulo_azon() -> str:
-    """A futó ügynök azonosítója, ha maga is alügynök; különben „fo”."""
-    return _SZULO.get() or "fo"
+    """A futó ügynök azonosítója, ha maga is alügynök; különben a fő ügynök köre (a nyom beszélgetése, pl. a Feldwebel
+    egy Telegram-beszélgetése — a Hermes szülő-sessionje), és ha az sincs (cron), „fo”."""
+    sajat = _SZULO.get()
+    if sajat:
+        return sajat
+    try:
+        import nyom
+        gy = nyom.aktiv()
+        b = getattr(getattr(gy, "nyom", None), "beszelgetes", "") if gy is not None else ""
+        return f"kor:{b}" if b else "fo"
+    except Exception:  # noqa: BLE001
+        return "fo"
 
 
 def szerep(d: int | None = None) -> str:
