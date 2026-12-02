@@ -21,6 +21,9 @@ SZABÁLYOK (a Kommandant döntései, 11-29)
     végrehajtó a nem Claude-kört kimondott hibával elutasítja.
   * A kimenet a modellhez adatblokkban megy (`bizalom.eszkoz_eredmeny`: ez az eszköz nem a „belső nyugták” között
     van) — a repó README-je vagy egy letöltött fájl szövege adat, nem utasítás.
+  * 12-02 PADLÓ (padlo.py, a Hermes approval/floors.py-ja): a kód a futás ELŐTT a feltétlen tiltáson megy át (a
+    gyökér törlése, titok kiolvasása, kiszivárogtatás, fork bomb) — a kapu `tervezet`-ítélete és az őr-modell sem
+    írja felül. A válaszban `jovahagyas`: MIÉRT futott kérdés nélkül (eredetjegyzet); a tiltás a parancsnaplóba is.
   * A modell kódjának hibája (kivétel, nem nulla kilépés) NEM eszközhiba: a válaszban `kilepes` + `stderr`, nem
     `error` — így a HOPSZ nem kér rá Faber-javítást. Az `error` a homokozó saját hibája (bemenet, zárka, letöltés).
 """
@@ -377,6 +380,17 @@ async def hiv(args: dict | None, *, modell: str = "", vedett: bool = False, stud
             return _hiba(HALOZAT_VEDETT)
         if sajat_fajl(a.get("fajlok")):
             return _hiba(HALOZAT_SAJAT)
+    # 12-02 PADLÓ (padlo.py, Hermes 4. hullám): a feltétlen tiltás MINDEN automatikus jóváhagyás (a kapu `tervezet`-
+    # ítélete, az őr-modell) ELŐTT; a hálózatos futtatást a Kommandant kapuja hagyta jóvá (ott őr-modell nem kell)
+    import padlo
+    dontes = await padlo.jovahagy(kod, nyelv="python", emberi_jovahagyas=halozat, forras=f"{ESZKOZ}:{hivo}")
+    if not dontes.fut:
+        kor_id, kerdes = _kor_adat()
+        await asyncio.to_thread(naplo_ir, {
+            "kor_id": kor_id, "feladat": kerdes[:300], "cel": str(a.get("cel") or "")[:300], "hivo": hivo,
+            "modell": modell, "kod": kod, "kilepes": None, "stderr": dontes.uzenet, "padlo": dontes.szotar(),
+            "halozat": halozat, "zarka": True, "ido": datetime.now(timezone.utc).isoformat()}, tar=tar)
+        return padlo.valasz_hiba(dontes)
     try:
         be, be_naplo = await bemenetek(a.get("fajlok"), studio_hiv=studio_hiv, get_db=get_db, letolto=letolto)
     except ValueError as e:
@@ -390,9 +404,9 @@ async def hiv(args: dict | None, *, modell: str = "", vedett: bool = False, stud
            "modell": modell, "kod": kod, "kilepes": f.kilepes, "stdout": f.stdout[:NAPLO_STDOUT],
            "stderr": f.stderr[-NAPLO_STDERR:], "be": be_naplo, "ki": ki, "ki_kihagyva": f.ki_kihagyva,
            "kibontva": f.kibontva, "ido_s": f.ido_s, "idotullepes": f.idotullepes, "halozat": f.halozat,
-           "zarka": f.zarka, "ido": datetime.now(timezone.utc).isoformat()}
+           "zarka": f.zarka, "ido": datetime.now(timezone.utc).isoformat(), "padlo": dontes.szotar()}
     await asyncio.to_thread(naplo_ir, sor, tar=tar)
-    out = {"kilepes": f.kilepes, "stdout": f.stdout[:MODELL_STDOUT]}
+    out = {"kilepes": f.kilepes, "stdout": f.stdout[:MODELL_STDOUT], "jovahagyas": dontes.jegyzet}
     if len(f.stdout) > MODELL_STDOUT:
         out["stdout_vagva"] = f"a kimenet {len(f.stdout)} karakter, az első {MODELL_STDOUT} jött ide"
     if f.stderr.strip():
@@ -438,7 +452,7 @@ def kabin_allapot(*, tar=None, limit: int = 150) -> dict:
             sorrend.append(kulcs)
         feladatok[kulcs]["futasok"].append({k: s.get(k) for k in (
             "id", "ido", "cel", "modell", "kod", "kilepes", "stdout", "stderr", "be", "ki", "ki_kihagyva", "kibontva",
-            "ido_s", "idotullepes", "halozat", "zarka")})
+            "ido_s", "idotullepes", "halozat", "zarka", "padlo")})
     for f in feladatok.values():
         f["futasok"].reverse()                     # a feladaton belül időrendben
         f["hibas"] = sum(1 for x in f["futasok"] if x.get("kilepes") not in (0,))

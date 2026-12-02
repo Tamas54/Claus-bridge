@@ -614,6 +614,11 @@ def python_futtat(conn, instance: str, args: dict, img_dir) -> dict:
         return {"hiba": "Üres a kód."}
     if len(kod) > 20_000:
         return {"hiba": "Túl hosszú kód (max 20 000 karakter)."}
+    # 12-02 PADLÓ (padlo.py): a feltétlen tiltás a futás előtt — itt a zárka nélküli régi út is lehet, ezért fontos
+    import padlo
+    dontes = padlo.padlo_dontes(kod, nyelv="python", forras=f"youngereka:{instance}")
+    if not dontes.fut:
+        return {"hiba": dontes.uzenet, "jovahagyas": dontes.jegyzet}
     fid = (args.get("file_id") or "").strip()
     tabla_json = None
     if fid:
