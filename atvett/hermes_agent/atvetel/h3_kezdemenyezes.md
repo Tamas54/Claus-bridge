@@ -75,7 +75,9 @@ invariánsaival. Ág: `feat/hermes-h3-kezdemenyezes`. Ukáz: web-Claus #3382 (3.
    katalógus-elem adat nélkül kimarad; a skill-tervrajzból csak használati adattal (≥3 futás) lesz javaslat.
 2. **ELŐBB ADAT → DETERMINISZTIKUS → AI:** a kezdeményezés (a napi magvetés) modell nélkül; a szóbeli ütemezés-felismerés
    reguláris kifejezés (a `feldwebel/eszkoz_ut.szandek()` mintája); a figyelő hash-sel dönt; modell csak a feladat-ügynök
-   futásában van.
+   futásában van. A Hermes „fontos levél” automatizmusa félóránként egy teljes ügynök-futás; nálunk a tervrajz egy
+   modell nélküli figyelőt kap (`kezdemenyezes.uj_levelek`: a capture-daemon legutóbbi levelei), és az ügynök CSAK új
+   levélnél indul — a javaslat nettója ezért a mért levélszámmal számol (hetente legfeljebb annyi futás, ahány levél jött).
 3. **FELADATORIENTÁLT:** a Kommandant kimondott ütemezése („minden hétköznap 7-kor futtasd a reggeli összefoglalót és
    küldd Telegramra”) AZONNAL végrehajtódik (ütemezett feladat-ügynök) — nem javaslat-kártya. Ha már van ilyen nevű, a
    meglévőt frissíti, nem hoz létre másodikat.

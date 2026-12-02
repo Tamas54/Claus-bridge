@@ -395,8 +395,8 @@ KATALOGUS: list[dict] = [
      "adat": "level_naptar", "perc": 10,
      "cel": "Hétköznap 7:00-kor egy üzenetben a napod: naptár, válaszra váró levél, időjárás, hírek."},
     {"kulcs": "fiok:gmail:fontos-level", "tervrajz": "fontos-level", "ertekek": {"interval_min": "60"},
-     "forras": "fiok", "fiok": ("gmail",), "adat": "levelek", "perc": 2,
-     "cel": "Óránként csak a tényleg fontos levélről szólok; hírlevélről soha."},
+     "forras": "fiok", "fiok": ("gmail",), "adat": "levelek", "perc": 2, "figyelo": True,
+     "cel": "Csak a tényleg fontos levélről szólok, hírlevélről soha; csak új levélnél fut (figyelő)."},
     {"kulcs": "katalogus:heti-attekintes", "tervrajz": "heti-attekintes",
      "ertekek": {"time": "18:00", "day": "sunday"}, "forras": "katalogus", "fiok": (), "adat": "level_naptar",
      "perc": 30, "cel": "Vasárnap 18:00-kor a hét mérlege és a jövő heti terv egy üzenetben."},
@@ -421,10 +421,10 @@ def _szam(conn, sql: str, params: tuple) -> int:
         return 0
 
 
-def meres_adat(fajta: str, *, get_db: Callable | None = None, most: datetime | None = None) -> str | None:
-    """A javaslat ADATA a Bridge saját tábláiból (kód, modell nélkül). → a mondat a számmal, vagy None, ha nincs elég
-    adat (akkor a javaslat nem jön). A levél és a naptár a capture-daemon soraiból (`messages`), a hír-kérdés a
-    Kommandant üzeneteiből."""
+def meres_adat(fajta: str, *, get_db: Callable | None = None, most: datetime | None = None) -> tuple[str, int] | None:
+    """A javaslat ADATA a Bridge saját tábláiból (kód, modell nélkül). → (a mondat a számmal, a szám), vagy None, ha
+    nincs elég adat (akkor a javaslat nem jön). A levél és a naptár a capture-daemon soraiból (`messages`), a
+    hír-kérdés a Kommandant üzeneteiből."""
     get_db = get_db or _DEPS.get("get_db")
     if get_db is None:
         return None
@@ -441,19 +441,19 @@ def meres_adat(fajta: str, *, get_db: Callable | None = None, most: datetime | N
             naptar = _szam(conn, "SELECT COUNT(DISTINCT subject) FROM messages WHERE sender = 'capture-daemon' AND "
                                  "subject LIKE ? AND timestamp >= ?", ("📅%", tol))
         if fajta == "levelek":
-            return f"az elmúlt {MERES_NAP} napban {level} levél jött a postafiókodba" if level else None
+            return (f"az elmúlt {MERES_NAP} napban {level} levél jött a postafiókodba", level) if level else None
         if fajta == "naptar":
-            return f"az elmúlt {MERES_NAP} napban {naptar} naptár-esemény volt" if naptar else None
+            return (f"az elmúlt {MERES_NAP} napban {naptar} naptár-esemény volt", naptar) if naptar else None
         if fajta == "level_naptar":
             if not (level or naptar):
                 return None
-            return f"az elmúlt {MERES_NAP} napban {level} levél és {naptar} naptár-esemény"
+            return f"az elmúlt {MERES_NAP} napban {level} levél és {naptar} naptár-esemény", level + naptar
         if fajta == "hir_kerdes":
             tol30 = (most - timedelta(days=HIR_KERDES_NAP)).isoformat()
             n = _szam(conn, "SELECT COUNT(*) FROM messages WHERE sender = 'kommandant' AND recipient = 'bridge' AND "
                             "timestamp >= ? AND (lower(message) LIKE '%hír%' OR lower(message) LIKE '%hirek%' OR "
                             "lower(message) LIKE '%echolot%')", (tol30,))
-            return (f"az elmúlt {HIR_KERDES_NAP} napban {n} alkalommal kérdeztél hírt"
+            return ((f"az elmúlt {HIR_KERDES_NAP} napban {n} alkalommal kérdeztél hírt", n)
                     if n >= HIR_KERDES_MIN else None)
         return None
     finally:
@@ -499,13 +499,18 @@ def heti_futas(cron: str, most: datetime | None = None) -> int:
 def meres(e: dict, cron: str, *, get_db: Callable | None = None, most: datetime | None = None) -> dict | None:
     """Egy katalógus-elem mérése az ajánlási szabály szerint → {cel, adat, netto, etalon, felteves}, vagy None, ha
     nincs adat (akkor nincs javaslat)."""
-    adat = meres_adat(e["adat"], get_db=get_db, most=most)
-    if not adat:
+    mert = meres_adat(e["adat"], get_db=get_db, most=most)
+    if not mert:
         return None
+    adat, szam = mert
     usd, eredet = futas_koltes(get_db)
     het = heti_futas(cron, most)
+    if e.get("figyelo"):
+        # a figyelő csak változáskor indítja az ügynököt: hetente legfeljebb annyi futás, ahány új tétel jött (mérve)
+        het = min(het, max(1, szam))
     perc = int(e["perc"])
-    netto = (f"~{perc * het} perc megtakarítás hetente ({het} futás), költség legfeljebb {usd * het:.2f} $/hét "
+    netto = (f"~{perc * het} perc megtakarítás hetente ({het} futás"
+             + (", csak változáskor" if e.get("figyelo") else "") + f"), költség legfeljebb {usd * het:.2f} $/hét "
              f"({usd:.2f} $/futás: {eredet}); beállítás: egy koppintás")
     return {"cel": e["cel"], "adat": adat[0].upper() + adat[1:] + ".", "netto": netto + ".",
             "etalon": f"Kézzel csinálod: 0 $, ~{perc} perc alkalmanként.",

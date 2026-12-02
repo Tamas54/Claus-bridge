@@ -71,6 +71,35 @@ def beallit(*, get_db: Callable, bot_token: Callable[[], str], chat_id: Callable
         logger.error("kezdemenyezes: a bekötés hibás: %s", e)
 
 
+# ══ FIGYELŐ-FORRÁSOK (modell nélkül; a `tervrajz.FIGYELO_SZKRIPT` hivatkozik rájuk) ═════════════════════════════
+
+UJ_LEVELEK_DB = 20
+
+
+def uj_levelek(beallitas: dict | None = None) -> str:
+    """A capture-daemon legutóbbi levelei (azonosító, tárgy) — a „Fontos levelek figyelője” forrása. Amíg nem jön új
+    levél, a kimenet bájtra ugyanaz: az ügynök el sem indul (nulla modellhívás). Bekötés nélkül hibát dob (a figyelő
+    hibaként kezeli, nem változásként)."""
+    get_db = _DEPS.get("get_db")
+    if get_db is None:
+        raise RuntimeError("a kezdeményezés nincs bekötve (get_db)")
+    conn = get_db()
+    try:
+        sorok = conn.execute("SELECT id, subject FROM messages WHERE sender = 'capture-daemon' AND subject LIKE ? "
+                             "ORDER BY id DESC LIMIT ?", ("📧%", UJ_LEVELEK_DB)).fetchall()
+    finally:
+        conn.close()
+    return "\n".join(f"{r['id']}\t{r['subject']}" for r in sorok)
+
+
+def _forrasok_regisztral() -> None:
+    import figyelo
+    figyelo.forras("uj_levelek")(uj_levelek)
+
+
+_forrasok_regisztral()
+
+
 # ══ CRON: a napi kezdeményezés ═════════════════════════════════════════════════════════════════════════════════
 
 _FUT: set = set()

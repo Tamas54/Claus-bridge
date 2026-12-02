@@ -230,6 +230,8 @@ _KATALOGUS_KULCS = {b.key: b for b in KATALOGUS}
 
 #: a figyelős tervrajzok: melyik mező a figyelt cím
 FIGYELO_URL_MEZO = {"oldalfigyelo": "url"}
+#: a figyelős tervrajzok saját forrással (`figyelo.forras`): az ügynök csak változáskor indul (előbb adat, aztán AI)
+FIGYELO_SZKRIPT = {"fontos-level": "uj_levelek"}
 #: értesítés a feladat-ügynöknek: a tájékoztató mindig szól, a figyelő csak ha van mit (a Hermes [SILENT]-je)
 MINDIG_SZOL = {"reggeli-osszefoglalo", "heti-attekintes", "munkanap-kezdes", "emlekezteto", "esti-lezaras",
                "szamla-megujitas", "napi-tanulas", "e-napon"}
@@ -362,6 +364,8 @@ def kitolt(kulcs: str, ertekek: dict | None = None) -> dict:
         if not re.match(r"^https?://\S+$", url):
             raise BlueprintFillError("a figyelt oldal címe kell (http:// vagy https://)")
         spec["figyelo_url"] = url
+    if b.key in FIGYELO_SZKRIPT:
+        spec["figyelo_szkript"] = FIGYELO_SZKRIPT[b.key]
     return spec
 
 
@@ -429,6 +433,8 @@ def letrehoz(kulcs: str, ertekek: dict | None = None, *, get_db: Callable, ki: s
         mezok = {"tervrajz": spec["tervrajz"]}
         if spec.get("figyelo_url"):
             mezok["figyelo_url"] = spec["figyelo_url"]
+        if spec.get("figyelo_szkript"):
+            mezok["figyelo_szkript"] = spec["figyelo_szkript"]
         cron_rend.beallit_feladat(recept, **mezok)
     except Exception as e:  # noqa: BLE001 — a beállítás hiánya a feladatot nem viszi el; kimondjuk
         logger.warning("tervrajz: a(z) %s beállításai nem íródtak: %s", recept, e)

@@ -409,3 +409,27 @@ def test_faber_otlet_elfogadasa_alairt_kivansag(get_db):
     torzs = faber_relay.ellenoriz(faber_relay.kulcs("tok"), m["message"])
     adat = json.loads(torzs["adat"])
     assert adat["szandek"] == "kivansag" and adat["forras"] == "faber_javaslat" and "első kapu" in adat["szoveg"]
+
+
+# ══ 8. ELŐBB ADAT, AZTÁN AI: a levélfigyelő ügynöke csak új levélnél indul ═════════════════════════════════════
+
+def test_fontos_level_figyelovel_es_merve(get_db):
+    import asyncio
+    import figyelo
+    _level(get_db, n=5, naptar=0)
+    K.beallit(get_db=get_db, bot_token=lambda: "tok", chat_id=lambda: "1")
+    J.beallit(get_db=get_db, fiokok=lambda: {"gmail"})
+    r = next(x for x in J.kezdemenyez(most=MOST) if x["terv"]["kulcs"] == "fontos-level")
+    assert "csak változáskor" in r["terv"]["meres"]["netto"] and "(5 futás" in r["terv"]["meres"]["netto"]
+    assert J.dont(r["id"], "elfogad")["ok"]
+    b = cron_rend.beallitas("ugynok_fontos_levelek_figyeloje")
+    assert b.get("figyelo_szkript") == "uj_levelek"
+    figyelo._teszt_tar()
+    try:
+        e1 = asyncio.run(figyelo.ellenoriz("ugynok_fontos_levelek_figyeloje", b))
+        e2 = asyncio.run(figyelo.ellenoriz("ugynok_fontos_levelek_figyeloje", b))
+        _level(get_db, n=1, naptar=0)
+        e3 = asyncio.run(figyelo.ellenoriz("ugynok_fontos_levelek_figyeloje", b))
+        assert e1.valtozott and not e2.valtozott and e3.valtozott and "levél 0" in e3.blokk
+    finally:
+        figyelo._alaphelyzet()
