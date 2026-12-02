@@ -78,14 +78,27 @@ def horog(kerdes: str, *, cel_elotag: str = "feldwebel", most: float | None = No
             except ImportError:
                 return {"kihagyva": "a javaslat modul még nincs ezen az ágon (h3)", "db": len(hasonlo)}
         atlag = sum(float(n.usd or 0) for n in hasonlo) / len(hasonlo)
-        terv = {"cim": f"Automatizmus erre a kérésre: {_kitakar(kerdes, 80)}",
-                "leiras": f"{len(hasonlo)}-szor kérted kézzel {len(napok)} napon (14 nap alatt).",
+        # egyesítés (12-02): a h3 VALÓDI API-ja (javaslat.javaslat_felvesz: cim, leiras, dedup_kulcs a terven kívül,
+        # a terv típusa „ugynok”) — az előző alak TypeError-t adott, amit a horog elnyelt: a javaslat sosem jött létre.
+        # Az ütemezés a kérések szokott órájából, determinisztikusan (munkanap, ha mind munkanapon jött).
+        orak = [time.localtime(n.kezdet).tm_hour for n in hasonlo]
+        ora = max(set(orak), key=orak.count)
+        hetkoznap = all(time.localtime(n.kezdet).tm_wday < 5 for n in hasonlo)
+        cim = _kitakar(kerdes, 80)
+        havi = round(len(hasonlo) * 30 / HASZNALAT_NAP)
+        terv = {"tipus": "ugynok", "nev": f"ismetlodo-{_slug(cim)[:40]}", "feladat": _kitakar(kerdes, 300),
+                "utemezes": f"0 {ora} * * {'1-5' if hetkoznap else '*'}", "ertesites": "mindig",
                 "meres": {"cel": "a kézi kérés kiváltása ütemezett futással",
                           "adat": f"{len(hasonlo)} azonos fajta kérés {len(napok)} napon (nyom, {HASZNALAT_NAP} nap)",
-                          "netto": round(atlag * len(hasonlo) * 30 / HASZNALAT_NAP, 4),
-                          "etalon": f"kézi kérés: átlag ${atlag:.4f} / alkalom, plusz a te időd"},
-                "dedup": f"hasznalat|{_slug(' '.join(sorted(sz))[:120])}"}
-        return {"javaslat": felvesz(forras="hasznalat", terv=terv), "db": len(hasonlo)}
+                          "netto": f"havi ~{havi} kézi kérés kiváltva; a futás költsége a mostanival egyező, ~${atlag:.4f}"
+                                   f" / alkalom (mért), a te időd megmarad",
+                          "etalon": f"kézi kérés: átlag ${atlag:.4f} / alkalom, plusz a te időd",
+                          "felteves": f"a futás {ora}:00-kor, {'munkanapokon' if hetkoznap else 'naponta'} (a kérések "
+                                      f"szokott ideje)"}}
+        return {"javaslat": felvesz(forras="hasznalat", cim=f"Automatizmus erre a kérésre: {cim}",
+                                    leiras=f"{len(hasonlo)}-szor kérted kézzel {len(napok)} napon (14 nap alatt).",
+                                    terv=terv, dedup_kulcs=f"hasznalat:{_slug(' '.join(sorted(sz))[:120])}"),
+                "db": len(hasonlo)}
     except Exception as e:  # noqa: BLE001
         logger.warning("használati jel: a horog hibázott: %s", e)
         return None

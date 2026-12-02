@@ -278,8 +278,14 @@ def test_g_kod_hiany_faber_jel(k, monkeypatch):
 
 
 def test_g_faber_jel_arnyekban_es_modul_nelkul_kimarad_kimondva(k, monkeypatch):
-    monkeypatch.delitem(sys.modules, "faber_fejleszt", raising=False)
     sor = ("FABER[hiany]: nincs X || X eszköz || eszkoz || a kérés kétszer elakadt || a kérés lefut")
+    # egyesítés (12-02): a Faber-csomag ezen az ágon VAN — a jel a valódi kapura megy (faber_fejleszt.jelez)
+    import faber_fejleszt
+    hivas = []
+    monkeypatch.setattr(faber_fejleszt, "jelez", lambda **kw: hivas.append(kw) or {"ok": True, "relay": 7})
+    r = _kor("ne így, rövidebben", HamisClaude([sor]), chat_id="41")[0]
+    assert r["faber"][0]["kuldve"] is True and hivas[0]["forras"] == "hiany" and hivas[0]["bizonyitek"]
+    monkeypatch.setitem(sys.modules, "faber_fejleszt", None)          # modul nélkül: kimarad, kimondva
     r = _kor("ne így, rövidebben", HamisClaude([sor]))[0]
     assert r["faber"][0]["kuldve"] is False and "még nincs ezen az ágon" in r["faber"][0]["kihagyva"]
     monkeypatch.setenv("TANULOKOR", "arnyek")
@@ -380,8 +386,19 @@ def test_hasznalat_horog_harom_kezi_keresbol_javaslat(k):
                           felvesz=lambda **kw: kapott.append(kw) or {"id": 1})
     assert r and r["db"] == 3 and kapott[0]["forras"] == "hasznalat"
     m = kapott[0]["terv"]["meres"]
-    assert set(m) == {"cel", "adat", "netto", "etalon"} and m["netto"] > 0
+    assert {"cel", "adat", "netto", "etalon"} <= set(m) and all(str(m[x]).strip() for x in ("cel", "adat", "netto",
+                                                                                           "etalon"))
+    assert kapott[0]["cim"] and kapott[0]["dedup_kulcs"].startswith("hasznalat:") and kapott[0]["terv"]["tipus"] == "ugynok"
     assert T.hasznalat_horog("teljesen más kérdés a kertről és a fákról", most=most, nyomtar=nt) is None
+    # egyesítés (12-02): a VALÓDI h3-felület — a horog tényleg javaslatot vesz fel (az előző alak TypeError-t nyelt el)
+    import javaslat
+    javaslat._alaphelyzet()
+    javaslat._teszt_tar()
+    try:
+        r = T.hasznalat_horog("kérem a heti forint árfolyam összefoglalót", most=most, nyomtar=nt)
+        assert r["javaslat"]["forras"] == "hasznalat" and javaslat.fuggok()[0]["terv"]["utemezes"].startswith("0 ")
+    finally:
+        javaslat._alaphelyzet()
 
 
 # ── a huzalozás (az egyesítésnél a horog el ne vesszen) ─────────────────────────────────────────────────────────────

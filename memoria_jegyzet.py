@@ -155,7 +155,7 @@ def ervenyes(adat: dict, *, titkok=(), szigoru: bool = True) -> dict:
     nev = nev_slug(nev or leiras, tipus="" if nev else tipus) if not _NEV_MINTA.match(nev) else nev
     kapcs = [str(x).strip().strip("[]").strip() for x in (a.get("kapcsolatok") or a.get("links") or [])]
     kapcs = [x for x in dict.fromkeys(kapcs + linkek(torzs)) if x and x != nev and len(x) <= 100]
-    from atvett.hermes_agent.tools.memory_threat_scan import first_threat_message
+    from atvett.hermes_agent.approval.threat_patterns import first_threat_message
     for resz in (leiras, torzs, " ".join(kapcs)):
         tilt = first_threat_message(resz, scope="strict")
         if tilt:

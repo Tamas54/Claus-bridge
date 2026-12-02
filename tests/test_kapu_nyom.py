@@ -502,6 +502,9 @@ NYOMTAR_ENGEDETT = {
     "hasznalat_jel.py": "12-02 (tanulókör H3-horga): „ezt háromszor kérte kézzel” — determinisztikus, LLM nélkül; a "
                         "kérdésekből csak a hasonlóság számít, a javaslat-kártyára a kitakart, 80 karakteres cím megy, "
                         "modellhez semmi (a promptot építő tanulokor.py a nyomhoz nem nyúl)",
+    "hasznalat.py": "12-02 (h4, a Hermes insights-a): a használati jelentés — eszközönkénti, osztályonkénti, modellenkénti "
+                    "számok, költség, idő; a kérdésszöveg NEM kerül ki, modellhez semmi (a Kassza, a Pult és a heti "
+                    "Faber-bemenet: siabot_bekotes)",
     "tanulo.py": "a tanuló: determinisztikus tábla a nyomokból, LLM nélkül",
     "tanulo_bekotes.py": "az éjszakai frissítés, a heti jelentés és a kabin-kártya adata (összesítés, kérdésszöveg nélkül)",
     "ui_kabin.py": "a kabin 👍/👎 visszajelzése (`visszajelez`)",
@@ -517,7 +520,7 @@ NYOMTAR_ENGEDETT = {
                       "Kommandant jele az ügyén át (`elokeszites.dont`). A nyom tartalma promptba nem kerül",
 }
 #: tömeges olvasás (`listaz`: sok kör kérdésszövege) csak a tanuló moduljaiban
-TOMEGES_ENGEDETT = {"nyom.py", "tanulo.py", "tanulo_bekotes.py", "hasznalat_jel.py"}
+TOMEGES_ENGEDETT = {"nyom.py", "tanulo.py", "tanulo_bekotes.py", "hasznalat_jel.py", "hasznalat.py"}
 #: prompt-építők és a SiliconFlow-kontextus építői: ezek a nyomhoz semmilyen úton nem nyúlnak
 PROMPT_EPITOK = ("feldwebel/briefing.py", "feldwebel/responder.py", "feldwebel/history.py", "futar_kliens.py",
                  "feladat_ugynok.py", "nachtschicht.py", "strategiai.py", "youngereka_chat.py")

@@ -833,7 +833,9 @@ def faber_kuld(jel: dict, f: Feladat, *, arnyek: bool, most: float) -> dict:
             merce=_kitakar(jel["merce"], 300) or "a tanulókör nem jelez újra ugyanerre a hiányra",
             cel=_kitakar(f"a hiány megszűnik: {jel['hiany']}", 300), haszon=_kitakar(jel["epit"], 300),
             kockazat="a Faber első kapuja méri fel (a tanulókör nem becsül kockázatot)", alairas=alairas, most=most)
-        return {**ki, "kuldve": bool((r or {}).get("ok")), "eredmeny": r}
+        ok = bool((r or {}).get("ok"))
+        # egyesítés (12-02): ha a Faber-kapu nem engedte (7 napos tiltás, napi plafon, alkotmány), az ok a naplóba
+        return {**ki, "kuldve": ok, "eredmeny": r, **({} if ok else {"kihagyva": (r or {}).get("kihagyva") or "—"})}
     except Exception as e:  # noqa: BLE001
         logger.warning("tanulókör: a Faber-jel nem ment el: %s", e)
         return {**ki, "kihagyva": f"a Faber-kapu hibát adott ({type(e).__name__}: {str(e)[:120]})"}
