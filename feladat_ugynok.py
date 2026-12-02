@@ -2553,6 +2553,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                                            kuldo=kuldo, utasitas=utasitas, utolso=utolso)
                 if ek is not None and (eljaras_bekotes.kell_elotoltes(f"{u['feladat']} {bemenet}", k=ek) or ek.irhat):
                     lap = f"{lap}\n\n{eljaras_bekotes.toldas(ek)}"      # az illő nevek és (írható körben) a szabály
+                # 12-02 (OpenUI): ha a feladat táblázatot, diagramot, összevetést kér, az útmutató a lap végére
+                lap = __import__("openui_bekotes").toldas(lap, f"{u['feladat']} {bemenet}")
                 hivo = chat_modellel(mk, chat=chat, sf_kapu=sf_kapu, sf_modellek=sf_modellek, sf_extra=sf_extra)
                 gyujto = kaszkad_modell(u)
                 gyujto_hivo = chat_modellel(gyujto, chat=chat) if gyujto else hivo

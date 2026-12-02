@@ -292,6 +292,16 @@ def test_a_szandek_es_az_elotoltes_feltetele(monkeypatch):
         kimenet.AKTUALIS.reset(tok)
 
 
+def test_a_feladat_ugynok_lapja_csak_feluletes_feladatnal_kapja_az_utmutatot(monkeypatch):
+    assert B.toldas("LAP", "minden hétfőn gyűjtsd össze a forint árfolyamát") == "LAP"
+    t = B.toldas("LAP", "minden hétfőn táblázatban és diagramon mutasd a heti LLM-költést")
+    assert t.startswith("LAP\n\nFELÜLET (OpenUI)") and "BarChart(" in t
+    monkeypatch.setenv(B.KAPCSOLO, "ki")
+    assert B.toldas("LAP", "táblázatban kérem") == "LAP"
+    src = (GYOKER / "feladat_ugynok.py").read_text(encoding="utf-8")
+    assert 'toldas(lap, f"{u[\'feladat\']} {bemenet}")' in src
+
+
 def test_a_rejtett_kategoria_az_utmutatoval():
     from feldwebel import eszkoz_ut
     assert "felulet" in eszkoz_ut.REJTETT_KATEGORIAK and "felulet" not in eszkoz_ut.KATEGORIAK

@@ -340,6 +340,15 @@ def utmutato() -> str:
             "képként a Studióba.\n\n" + alap)
 
 
+def toldas(lap: str, szoveg: str) -> str:
+    """A saját hurkú ügynök (feladat-ügynök) futáslapja: ha a feladata vagy a bemenete felületet kér (táblázat,
+    diagram, összevetés…), az útmutató a lap végére kerül (a rendszerszöveg-mag változatlan); különben a lap marad."""
+    if not aktiv() or not szandek(szoveg):
+        return lap
+    u = utmutato()
+    return f"{lap}\n\n{u}" if u else lap
+
+
 # ══ 3. ESZKÖZ: a blokk a Studióba ════════════════════════════════════════════════════════════════════════════════
 
 ESZKOZ_DEF = {"type": "function", "function": {
