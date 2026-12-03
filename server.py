@@ -11510,8 +11510,9 @@ def _categorize_email(sender: str, subject: str) -> str:
         if pattern in sender_lower:
             return "urgent"
 
+    # egész szóra (12-03): a „A Fradi fontosságáról” tárgy a „fontos” szórészlete miatt ment ki sürgősként
     for kw in URGENT_KEYWORDS:
-        if kw in subject_lower:
+        if _re_module.search(rf"(?<!\w){_re_module.escape(kw)}(?!\w)", subject_lower):
             return "urgent"
 
     return "normal"

@@ -190,3 +190,12 @@ def test_rovid_teljes_level_mondatveg_nelkul_valtozatlan():
     """A Gmail ~200 jelnél vág: a rövidebb kivonat maga a teljes levél — abból nem vágunk le szót."""
     uz = gmail_ertesites("Kérdés", "Minta Péter", None, "Holnap tízkor jó neked")
     assert "\nHolnap tízkor jó neked\n" in uz
+
+
+def test_surgos_kulcsszo_egesz_szora():
+    """12-03: „A Fradi fontosságáról” nem sürgős (a „fontos” csak szórészlet); „Fontos: …” és „SÜRGŐS!” az."""
+    import server
+    assert server._categorize_email("valaki@example.com", "A Fradi fontosságáról") == "normal"
+    assert server._categorize_email("valaki@example.com", "Fontos: holnapi határidő") == "urgent"
+    assert server._categorize_email("valaki@example.com", "SÜRGŐS! Hívj vissza") == "urgent"
+    assert server._categorize_email("valaki@example.com", "urgentness of nothing") == "normal"
