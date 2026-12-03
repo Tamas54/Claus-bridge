@@ -104,6 +104,17 @@ def _raise_on_redirect(resp: "httpx.Response", label: str) -> None:
             f"(a hívó nem követ redirectet)")
 
 
+def _szallitasi_hiba(e: Exception | None) -> str:
+    """A szállítási hiba FAJTÁJA + szövege. Faber #22 (12-03): az aszinkron httpx ReadTimeout szövege ÜRES, így a
+    hívó „Echolot call failed: transport error: ”-t kapott — se fajta, se ok. Most: „ReadTimeout (…)”."""
+    if e is None:
+        return "ismeretlen"
+    nev, szoveg = type(e).__name__, str(e).strip()
+    if nev == "ReadTimeout":
+        nev += " (a kapcsolat felépült, az Echolot nem válaszolt időben)"
+    return f"{nev}: {szoveg}" if szoveg else nev
+
+
 async def _get(path: str, params: dict[str, Any]) -> dict:
     """GET ECHOLOT_URL+path with params, with request-coalescing.
 
@@ -154,7 +165,7 @@ async def _get(path: str, params: dict[str, Any]) -> dict:
                 if attempt == 2:
                     break
                 await asyncio.sleep(0.5)
-        err = EcholotError(f"transport error: {last_err}")
+        err = EcholotError(f"transport error: {_szallitasi_hiba(last_err)}")
         future.set_exception(err)
         raise err
     except EcholotError as e:
@@ -330,7 +341,7 @@ async def mcp_call(tool: str, arguments: dict[str, Any], timeout: float | None =
             if attempt == 2:
                 break
             await asyncio.sleep(0.5)
-    raise EcholotError(f"MCP transport error: {last_err}")
+    raise EcholotError(f"MCP transport error: {_szallitasi_hiba(last_err)}")
 
 
 #: A katalógus nem változik percenként; egy folyamat-élettartamon belül
