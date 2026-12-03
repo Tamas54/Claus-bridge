@@ -1235,7 +1235,8 @@ async def eszkoz_definiciok(forras, *, sf: bool = False, ugynok: dict | None = N
         import homokozo_bekotes
         if futar_kliens.claude_elerheto():
             defs.append(homokozo_bekotes.definicio())      # a hálózatos paraméter nélkül
-    return [t for t in defs if engedett(t["function"]["name"], {"eszkoz": "x"}, sf=sf) is None]
+    import csatolmany_kep                                  # Faber #25: a csatolmány-olvasó képet is olvas (leírás)
+    return csatolmany_kep.definiciok([t for t in defs if engedett(t["function"]["name"], {"eszkoz": "x"}, sf=sf) is None])
 
 
 def naptar_javaslat(get_db, rid: int, nev: str, args: dict, *, azon: str = "") -> dict:
@@ -2722,7 +2723,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
         # HOPSZ: ha a futásban képesség-hiány volt (eszköz-kivétel, túl széles tiltás, „nincs eszközöm”), EGY kérelem a
         # Fabernek — determinisztikusan, a hopsz-kapun át (kapcsoló, duplikáció, napi plafon); sosem dob
         nyom.hopsz_kor.vege(f"{eredmeny}\n{osszegzes}" if allapot == "kesz" else "",
-                            vedett=nyom.tudasbazis or u["tudasbazis_erintett"])
+                            vedett=nyom.tudasbazis or u["tudasbazis_erintett"],
+                            hianyok=hianyok if kieg else (), kiegeszites=kieg)     # Faber #25: a pótolt nem hiány
         kell = (e["jelzes"] or u["ertesites"] == "mindig" or t.tervezetek or nyom.javaslatok or nyom.utasitasok
                 or (allapot != "kesz" and not (elozo and elozo[-1].get("allapot") not in ("kesz", None))))
         if kell:
