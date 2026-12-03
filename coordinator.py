@@ -112,10 +112,22 @@ FABER_ALLAPOT_NEV = {
 }
 
 
+#: 12-03 (Faber #23): a Faber-relé mért kézbesítése, amíg kérelem nem lett belőle (`faber_kezbesites`)
+KEZBESITES_NEV = {"elkuldve": "sorban: a Faber még nem vette át", "atveve": "a Faber átvette, kérelem még nincs"}
+
+
+def kezbesites_nev(p: dict) -> str | None:
+    """A Faber-résztvevő mért kézbesítése, amíg a Faber nem jelzett (kérelem-állapot nélkül „dolgozik” lenne)."""
+    if p.get("fajta") == "faber" and not p.get("faber_allapot") and p.get("allapot") == FUT \
+            and not (p.get("ref") or {}).get("kerelem"):
+        return KEZBESITES_NEV.get(str(p.get("kezbesites") or ""))
+    return None
+
+
 def allapot_nev(p: dict) -> str:
     """Egy résztvevő állapota a Kommandant nyelvén: a Faber beszédes állapota, ha van, különben a közös név."""
-    return FABER_ALLAPOT_NEV.get(str(p.get("faber_allapot") or "")) or ALLAPOT_NEV.get(p.get("allapot"),
-                                                                                       p.get("allapot"))
+    return (kezbesites_nev(p) or FABER_ALLAPOT_NEV.get(str(p.get("faber_allapot") or ""))
+            or ALLAPOT_NEV.get(p.get("allapot"), p.get("allapot")))
 
 UGY_NYUGTA = ("Ügy nyílt: {jel}. A Coordinator viszi végig, és ha kész, egy üzenetben jelenti itt. Közben nem kell "
               "semmit tenned.")
@@ -572,7 +584,8 @@ def _ugy_szoveg(f, *, reszletes: bool = True) -> str:
         sorok.append("Terv: " + "; ".join(f"{i}. {t.get('szoveg')}{' (kész)' if t.get('kesz') else ''}"
                                           for i, t in enumerate(f.terv, 1)))
     for p in f.resztvevok:
-        sorok.append(f"Résztvevő {p.get('n')}: {p.get('nev')} — {ALLAPOT_NEV.get(p.get('allapot'), p.get('allapot'))}"
+        sorok.append(f"Résztvevő {p.get('n')}: {p.get('nev')} — "
+                     f"{kezbesites_nev(p) or ALLAPOT_NEV.get(p.get('allapot'), p.get('allapot'))}"
                      + (f"; átadva: «{_rovid(p.get('szoveg'), 300)}»" if p.get("szoveg") else "")
                      + (f"\n  EREDMÉNYE: {_rovid(p.get('eredmeny'), 1500 if reszletes else 300)}" if p.get("eredmeny")
                         else ""))
@@ -687,11 +700,13 @@ def _frissit_faber(p: dict, get_db, foglalt: set[int]) -> None:
     ref = p.setdefault("ref", {})
     tol = int(p.get("latott") or ref.get("relay") or 0)
     sorok = _faber_sorok(get_db, tol)
+    kezb = _faber_kezbesites(p, get_db)
     if not sorok:
         if not ref.get("kerelem") and _most() - float(p.get("ido") or _most()) > FABER_FELVETEL_S:
+            # 12-03 (Faber #23): nem találgatunk („a gépe valószínűleg ki van kapcsolva”) — a mért kézbesítés szól
             p["allapot"] = HIBA
-            p["eredmeny"] = (f"a Faber {FABER_FELVETEL_S // 3600} óra alatt sem vette fel a kívánságot (a gépe "
-                             f"valószínűleg ki van kapcsolva)")
+            p["eredmeny"] = (f"a Faber {FABER_FELVETEL_S // 3600} óra alatt sem vette fel a kívánságot. "
+                             + (kezb or "A kézbesítésről nincs mért adat."))
             p["vege"] = _most()
         return
     if not ref.get("kerelem"):
@@ -726,6 +741,7 @@ def _frissit_faber(p: dict, get_db, foglalt: set[int]) -> None:
             return
         ref["kerelem"] = int(jelolt)
         foglalt.add(int(jelolt))
+        p.pop("kezbesites", None)         # kérelem lett belőle: innen a kérelem állapota beszél
     kid = int(ref["kerelem"])
     allapot, jelentes, uzenet, vege = None, "", "", None
     for r in sorok:
@@ -750,6 +766,28 @@ def _frissit_faber(p: dict, get_db, foglalt: set[int]) -> None:
             p["vege"] = _most()
     if jelentes or uzenet:
         p["eredmeny"] = _rovid(" ".join(x for x in (jelentes and f"Jelentés: {jelentes}", uzenet) if x), EREDMENY_KAR)
+
+
+def _faber_kezbesites(p: dict, get_db) -> str | None:
+    """A Faber-résztvevő reléjének MÉRT állapota (`faber_kezbesites`), amíg kérelem nem lett belőle: a `kezbesites`
+    mezőbe (elkuldve | atveve | feldolgozva) és a mondata, a gépi Faber utolsó lekérdezésével. Kérelemmel vagy relé
+    nélkül None. Sosem dob."""
+    ref = p.get("ref") or {}
+    if ref.get("kerelem"):
+        p.pop("kezbesites", None)         # a Faber kérelmet nyitott: onnan a kérelem állapota beszél
+        return None
+    if not ref.get("relay"):
+        return None
+    try:
+        import faber_kezbesites as fk
+        d = fk.relay_allapot(get_db, int(ref["relay"]))
+        if d.get("allapot"):
+            p["kezbesites"] = d["allapot"]
+        a = fk.allapot(get_db, n=0, most=datetime.fromtimestamp(_most(), tz=timezone.utc))
+        return f"{d['mondat']} {a['mondatok'][0]}"
+    except Exception as e:  # noqa: BLE001
+        logger.warning("coordinator: a Faber-relé kézbesítése nem mérhető: %s", e)
+        return None
 
 
 def _frissit_ai_task(p: dict, get_db) -> None:
@@ -1366,7 +1404,8 @@ def allapot_szoveg(f) -> str:
     if f.terv:
         s.append(f"terv: {sum(1 for t in f.terv if t.get('kesz'))}/{len(f.terv)} kész")
     if f.resztvevok:
-        s.append("rajta: " + ", ".join(f"{p.get('nev')} ({ALLAPOT_NEV.get(p.get('allapot'), p.get('allapot'))})"
+        s.append("rajta: " + ", ".join(f"{p.get('nev')} "
+                                       f"({kezbesites_nev(p) or ALLAPOT_NEV.get(p.get('allapot'), p.get('allapot'))})"
                                        for p in f.resztvevok[-4:]))
     utolso = next((x for x in reversed(f.lepesek) if x.get("fajta") not in ("rendszer",)), None)
     if utolso:

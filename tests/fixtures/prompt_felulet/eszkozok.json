@@ -2787,7 +2787,7 @@
  },
  {
   "defer_loading": true,
-  "description": "Üzenet a FABERNEK, a Kommandant gépén futó műhelynek (Claude Code): kódot ír, hibát javít, teszteli. A Kommandant saját kérésére zöld teszt után magától élesít; gépi forrásnál és kritikus fájlnál [Mehet]-et kér. tipus: kivansag (mit csináljon), allapot (mit csinál most), jovahagy / elvet (egy függő kérelemről — csak a Kommandant kimondott szavára).",
+  "description": "Üzenet a FABERNEK, a műhelynek (a gépen szolgáltatásként és a felhőben fut, nem Claude Code-ablak): kódot ír, hibát javít, teszteli. A Kommandant saját kérésére zöld teszt után magától élesít; gépi forrásnál és kritikus fájlnál [Mehet]-et kér. tipus: kivansag (mit csináljon), allapot (MÉRT: él-e, hol fut, mit vett át), jovahagy / elvet (egy függő kérelemről — csak a Kommandant kimondott szavára). A `relay` szám csak sorba állítás: a `jelentes` mért állapotát mondd, a hiányzó adatot kimondva.",
   "input_schema": {
    "properties": {
     "kerelem": {

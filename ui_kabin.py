@@ -125,6 +125,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 
 import bizalom
 import cimzett
+import faber_kezbesites
 import faber_relay
 import feladat_ugynok
 import kezdemenyezes      # 12-02 (Hermes 3. hullám): a Javaslatok és az Incidensek kártyája
@@ -800,7 +801,7 @@ async def _faber_kor(szoveg: str, k) -> None:
         mid = faber_relay.tovabbit(conn, token, tipus, adat, _iso())
     finally:
         conn.close()
-    k.tetelek.append({"ido": _iso(), "html": nyugta if mid else
+    k.tetelek.append({"ido": _iso(), "html": faber_kezbesites.nyugta_meres(nyugta) if mid else
                       "A Faber most nem érhető el innen: nincs Telegram-token a Bridge-en."})
 
 
