@@ -11825,6 +11825,48 @@ def _bridge_capture_event(subject: str, message: str, priority: str = "normal"):
     conn.close()
 
 
+# ══ GMAIL-ÉRTESÍTÉS: ÖSSZEFOGLALÓ, NEM CSONK (2026-12-03) ═══════════════════════════════════════════════════════
+# A Kommandant: „nem foglalta össze nekem az emailt, csak levágta.” A „🟠 GMAIL —” értesítés a Gmail ~200 jeles
+# kivonatát (`snippet`) küldte, szó közepén vágva. Most a levél TÖRZSE megy a meglévő triage-összefoglalónak
+# (`feldwebel.triage.ai_besorolas`: személyes cél → csak Claude, olcsó szint), és a Telegramra a lényeg kerül (ki írt,
+# mit akar, válasz kell-e, határidő). Ha a modell nem felel időben, a régi kivonat a tartalék, mondathatáron vágva.
+
+#: Az összefoglaló időkorlátja (s): eddig vár rá az értesítés, utána a levél eleje megy (mondathatáron, jelölve).
+GMAIL_OSSZEGZES_TIMEOUT = float(os.environ.get("GMAIL_OSSZEGZES_TIMEOUT", "25"))
+_HTML_TORZS = _re_module.compile(r"<(?:html|head|body|div|p|br|table|span|a)\b", _re_module.IGNORECASE)
+
+
+def _gmail_torzs_szoveg(payload: dict, snippet: str = "") -> str:
+    """A levél törzse az összefoglalónak: a text/plain rész; ha csak HTML van, annak a szövege; végül a kivonat.
+    Ugyanaz a kinyerő, mint a Nachtschichté és az előkészítésé (`nachtschicht._level_szoveg`). Sosem dob."""
+    try:
+        torzs = nachtschicht._level_szoveg(payload) or ""
+        if torzs and _HTML_TORZS.search(torzs):
+            torzs = _regex_strip(torzs)
+    except Exception as e:  # noqa: BLE001 — a kinyerés hibája ne vigye el az értesítést
+        logger.warning("Gmail-értesítés: a törzs kinyerése nem ment (%s) — a kivonat megy", e)
+        torzs = ""
+    import html as _html
+    return torzs.strip() or _html.unescape(snippet or "")
+
+
+async def _gmail_ertesites_szoveg(payload: dict, subject: str, felado: str, sender_raw: str, snippet: str,
+                                  csatolmanyok: list[str]) -> str:
+    """A „🟠 GMAIL —” értesítés szövege: összefoglaló, vagy (modellhibánál / időtúllépésnél) a kivonat mondathatáron."""
+    from feldwebel import triage as _triage
+    ai, ok = None, "a modell nem adott értelmezhető választ"
+    try:
+        from feldwebel import get_ctx
+        ai = await asyncio.wait_for(
+            _triage.ai_besorolas(sender_raw, subject, _gmail_torzs_szoveg(payload, snippet), get_ctx()),
+            timeout=GMAIL_OSSZEGZES_TIMEOUT)
+    except Exception as e:  # noqa: BLE001 — időtúllépés, be nem kötött Feldwebel: a tartalék megy
+        ok = f"{type(e).__name__}: {e}"
+    if not ai:
+        logger.warning("Gmail-értesítés: nincs összefoglaló (%s) — a levél eleje megy, mondathatáron", ok)
+    return _triage.gmail_ertesites(subject, felado, ai, snippet, csatolmanyok)
+
+
 # ============================================================
 # MARKET BRIEF (NOFX integration — PLAN_20260531.md §3/§4/§7)
 # ============================================================
@@ -12020,12 +12062,10 @@ async def capture_gmail_poll(max_results: int = 10, caller: str = "") -> str:
 
                 # Telegram push for urgent/important
                 if priority in ("urgent", "important"):
-                    await _telegram_push(
-                        f"🟠 <b>GMAIL</b> — {subject}\n\n"
-                        f"<b>From:</b> {sender_name or sender_email}\n"
-                        f"{snippet}"
-                        + (f"\n\n📎 <b>Csatolmányok:</b> {', '.join(a['filename'] for a in attachments)}" if attachments else "")
-                    )
+                    # 12-03: a levél LÉNYEGE megy (összefoglaló), nem a Gmail szó közepén vágott kivonata
+                    await _telegram_push(await _gmail_ertesites_szoveg(
+                        payload, subject, sender_name or sender_email, sender_raw, snippet,
+                        [a["filename"] for a in attachments]))
                     # Forward attachments to Telegram
                     for att in attachments:
                         await _telegram_push_document(
