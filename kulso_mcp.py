@@ -297,6 +297,13 @@ async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int =
     if nev == "cegtar":                 # 11-30 (12/1): a réteg kerete — forrás, időpont, „ismeretlen”, ALTCHA
         import cegtar_bekotes
         return await cegtar_bekotes.hiv(eszkoz, parameterek, max_kar=max_kar)
+    if nev == "foldgomb" and eszkoz != SUGO:
+        # 12-03 (helyvedo.py): a Kommandant lakcíme helyett a kerület pontja, más címből a házszám kimarad; az útvonalhoz
+        # a Bridge a légvonalat is hozzáírja
+        import helyvedo
+        parameterek, megj = helyvedo.elokeszit(eszkoz, parameterek)
+        return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar,
+                               utomunka=lambda sc, szoveg: helyvedo.kiegeszit(eszkoz, sc, szoveg, megj))
     return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar)
 
 
@@ -355,9 +362,11 @@ def trivago_tomor(sc: dict, max_kar: int = TRIVAGO_MAX_KAR) -> str:
     return szoveg
 
 
-async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
+async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int = MAX_EREDMENY_KAR,
+                    utomunka=None) -> str:
     """A szerver eszközének hívása keret nélkül: a válasz szöveg, a hiba `{"hiba": …}` JSON. A réteg-modulok (pl. a
-    `cegtar_bekotes`) ezt hívják, és maguk keretezik."""
+    `cegtar_bekotes`) ezt hívják, és maguk keretezik. `utomunka(structured_content, szoveg) -> szoveg`: a sikeres
+    válasz kiegészítése (pl. a földgömb légvonala, `helyvedo.kiegeszit`); a hibája nem viszi el a választ."""
     if not bekotott(nev):
         return json.dumps({"hiba": f"a(z) {nev} nincs bekötve (hiányzó Railway-változó: "
                                    f"{', '.join(hianyzo_valtozok(nev))})"}, ensure_ascii=False)
@@ -402,6 +411,11 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
         import elso_kozles
         if elso_kozles.bekapcsolva():
             elso_kozles.megfigyel_hatterben(cel.name, parameterek, _szovegge(eredmeny, 10_000_000))
+    if utomunka is not None:
+        try:
+            szoveg = utomunka(sc, szoveg or "")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("kulso_mcp[%s.%s] utómunka hiba: %s", nev, cel.name, str(e)[:200])
     return szoveg or "(az eszköz üres választ adott)"
 
 

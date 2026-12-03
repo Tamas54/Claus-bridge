@@ -518,7 +518,9 @@ bejegyzéshez ne nyúlj."""
 _SZANDEK = re.compile(
     r"\bmemori(a|ad|adat|aba|aban|abol|am|amat|amba|ajat|aid|ait)\b|\bjegyezd\s+meg\b|\bjegyezz\s+meg\b|"
     r"\bemlekezz\s+(ra|arra)\b|\bne\s+felejtsd\s+el\b|\bfelejtsd\s+el\b|\btartos\s+memori|\bmit\s+tudsz\s+rolam\b|"
-    r"\bmit\s+jegyeztel\s+meg\b")
+    r"\bmit\s+jegyeztel\s+meg\b|"
+    # 12-03 (a Kommandant: „nem tud beírni a memóba”): a beírás szavai — az előtöltés a közös irattár írását is hozza
+    r"\bmemo(ba|ban|bol|t)\b|\bjegyezd\s+fel\b|\bjegyezz\s+fel\b|\brogzitsd\b")
 
 
 def _ekezet_nelkul(s: str) -> str:

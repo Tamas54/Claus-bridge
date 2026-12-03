@@ -13794,6 +13794,7 @@ if FELDWEBEL_ENABLED:
     _capture_state["_read_gmail_attachment_func"] = read_gmail_attachment
     _capture_state["_create_calendar_func"] = create_calendar_event
     _capture_state["_read_memory_func"] = read_memory
+    _capture_state["_write_memory_func"] = write_memory      # 12-03: a Feldwebel is ír (eddig csak olvasott)
     _capture_state["_search_memory_func"] = search_memory
     _capture_state["_send_message_func"] = send_message
     _capture_state["_search_discussions_func"] = search_discussions

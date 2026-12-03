@@ -27,6 +27,11 @@ OpenJarvis) alkatrész, nem minta: ahol ütközik, a mi elvünk nyer, és az át
 - **A Kommandantnak szóló szöveg** magyarul, kijelentő módban, számmal és forrással, rövid mondatokkal; a belső nevek a
   mi neveinken (munkasor, kurátor, tanulókör).
 - **Szóban, nincs /parancs**: a szándékot a Bridge ismeri fel (`feldwebel/eszkoz_ut.py` `szandek()`).
+- **Csatlakozó = írni, olvasni, ellenőrizni** (a Kommandant, 12-03: „általános szabály”). Minden külső csatlakozó és
+  tár (Signal, Telegram, Gmail, memória; később Viber, Messenger) mindhárom irányt tudja: ír, olvas, és az írás után
+  visszaellenőrzi, hogy célba ért. „Elküldve / beírva” csak igazolt állapotra. — *Eset:* 12-02 éjjel a Signal-csatorna
+  olvasás nélkül épült; 12-03 a Feldwebel a közös memóriát csak olvasta („A memóriába nem írhatok”) → `write_memory`
+  visszaolvasással.
 - **Bukásnál javíts, ne csak jelents; minden gomb vigyen valahova és vissza.**
 
 ## Invariánsok (mindenhol)

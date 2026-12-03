@@ -272,7 +272,11 @@ U_MEMORIA = """MEMÓRIA ÉS MÁSODIK VÉLEMÉNY:
 - a Kommandant KÜLSŐ szolgáltatásai (Drive, Notion, Obsidian-jegyzetek, Outlook, hírfolyam) → `sajat_adat`; a
   tudásbázis a gépén él, és a munkájáról szól — az adattár a Bridge-ben, a külső szolgáltatásairól
 - második vélemény, keresztellenőrzés → `chatgpt` / `gemini`; AI-tanács (Claude + GPT + Gemini) → a kettőt EGY körben,
-  egyszerre."""
+  egyszerre.
+- BEÍRÁS a közös memóriába (egy ügy új ténye, döntés, forrás) → `write_memory`."""
+
+#: 12-03: a közös irattár írása — a `tartos_memoria` rejtett kategória útmutatójának második fele
+U_IRATTAR_IRAS = """KÖZÖS IRATTÁR (`write_memory`): egy ügy vagy téma ténye, döntés, forrás, egy hipotézis állása — ami nem MINDEN beszélgetésre érvényes, az ide kerül, nem a tartós magba. Előbb `search_memory`: ha van kulcs az ügyre, bővítsd (a régi szöveg + az új, felulir=true); különben új, beszédes kulcs. A tényhez a forrás és a dátum. Írni tudsz: ne mondd, hogy a memóriába nem írhatsz, és ne küldd Faberhez."""
 
 U_BIZALOM = """BIZALMI SZABÁLY (`bizalmi_szabaly`) — a Kommandant SZÓBAN adja, te csak rögzíted, `szoveg` = a szavai \
 szó szerint. „Cégen kívülre mindig kérdezz” → hatas=kerdez, eszkozok=[send_email, send_file_email], kiveve_domainek.
@@ -435,7 +439,7 @@ KATEGORIAK: dict[str, dict] = {
         # 12-02 (Hermes-átvétel, skill_kezelo.py): a skills_list / skill_view / skill_manage az `eljaras` mellé
         "eszkozok": ("read_memory", "search_discussions", "tudasbazis", "chatgpt", "gemini", "eljaras", "sajat_adat",
                      "forraskod", "skills_list", "skill_view", "skill_manage", "memory", "session_search",
-                     "kepessegek"),
+                     "kepessegek", "write_memory"),
         # 12-02 (Hermes h1, memoria_mag.py): a `memory` (tartós USER/MEMORY) és a `session_search` (régi beszélgetések)
         # is itt — a leírás nem nő; az előtöltés kihagyja őket, a szándékra a saját rejtett kategóriájuk hozza
         # 12-02 (kepessegek.py): a képességlap is — az előtöltés kihagyja, a „mit tudsz / mutasd be” a rejtett
@@ -544,11 +548,35 @@ nincs, a sor megmarad); jegyzet → note (a leírás végére kerül). A válasz
 U_FORRASKOD = """FORRÁSKÓD (`forraskod`): a Bridge saját szavát (jelentés, jelzés, ügynök szava) a Bridge kódjában keresd: a \
 `fájl:sor` és a környezete megmondja, mi ez és mit mér; a `kimeno` mező, hogy mikor és ki küldte. Röviden, egyszerűen \
 magyarázd el; ne mondd, hogy nem ismered."""
+#: 12-03 (helyvedo.py): a táv és az útvonal — „Milyen távban van a … a Képviselői irodaháztól?”. Rejtett kategória (a
+#: földgömb egyetlen eszköze + ez az útmutató): a `foldgomb` kategória szövege nem nő (a „Lesz zivatar? És erdőtűz?”
+#: kör a plafon alatt marad), a táv szándékára a kód tölti elő (`utvonal_szandek`)
+U_UTVONAL = """TÁV, ÚTVONAL (`foldgomb`, eszkoz="plan_route"): from és to = {"place": "<név vagy cím, településsel>"} \
+vagy {"lat", "lon"}; mode: drive (alap), walk, bike. Középületet a nevén keress („Képviselői Irodaház, Budapest”); a \
+címet add át úgy, ahogy a Kommandant írta: a Bridge feloldja a rövidítést (stny, u., krt., rkp.) és leveszi a házszámot. \
+A Kommandant lakcíme helyett a kerület pontja megy ki (ez az otthona, ±1–2 km). A válaszban km, perc és a légvonal. \
+Címet, távot ne webes keresővel keress."""
+#: a táv és az útvonal kérdése (ékezet nélkül; a „hosszú távon”, „rövid távra” közgazdasági szó, a „tavasz” sem az)
+_UTVONAL_MINTA = re.compile(
+    r"\btavban\b|tavolsag\w*|milyen\s+(tav\w*|messze|tavol)|mekkora\s+(a\s+)?tav\w*|messze\s+van|"
+    r"\bhany\s+(km|kilometer)|\bkm-?re\b|legvonal|utvonal|\beljut(ok|ni|unk)\b|\bjutok\s+el\b|"
+    r"odaer(ek|ni|unk)?\b|odajut|gyalog(osan|szerrel)?\b|autoval|kocsival|biciklivel|bringaval")
+
+
+def utvonal_szandek(szoveg: str) -> bool:
+    """Táv vagy útvonal a kérdés („milyen messze”, „hány km”, „milyen távban van”) — LLM nélkül."""
+    return bool(_UTVONAL_MINTA.search(ekezet_nelkul(szoveg)))
+
+
 REJTETT_KATEGORIAK: dict[str, dict] = {
+    "utvonal": {"leiras": "táv, útvonal (földgömb)", "eszkozok": ("foldgomb",), "utmutato": U_UTVONAL},
     # 12-02 (Hermes h1, memoria_mag.py, beszelgetes_kereso.py): a tartós memória és a régi beszélgetések — a szándékra a
     # kód tölti elő (`memoria_mag.kategoriak`), csak Claude-körben
-    "tartos_memoria": {"leiras": "a tartós memória (USER/MEMORY)", "eszkozok": ("memory",),
-                       "utmutato": __import__("memoria_mag").U_MEMORIA},
+    # 12-03 (a Kommandant: „nem tud beírni a memóba”): a közös irattár írása (`write_memory`) is itt — a „jegyezd meg”,
+    # „írd be a memóriába”, „rögzítsd” szándékra a kód ugyanígy tölti elő
+    "tartos_memoria": {"leiras": "a tartós memória (USER/MEMORY) és a közös irattár írása",
+                       "eszkozok": ("memory", "write_memory"),
+                       "utmutato": __import__("memoria_mag").U_MEMORIA + "\n" + U_IRATTAR_IRAS},
     "beszelgetesek": {"leiras": "a régi beszélgetések keresője", "eszkozok": ("session_search",),
                       "utmutato": __import__("beszelgetes_kereso").U_KERESO},
     "forraskod": {"leiras": "a Bridge saját forráskódja", "eszkozok": ("forraskod",), "utmutato": U_FORRASKOD},

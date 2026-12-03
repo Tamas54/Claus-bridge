@@ -683,6 +683,43 @@
  },
  {
   "defer_loading": true,
+  "description": "Bridge shared memory ÍRÁSA (a közös, kereshető irattár: search_memory / read_memory olvassa). Egy ügy új ténye, döntés, forrás, egy hipotézis állása. Előbb search_memory: ha van már kulcs az ügyre, azt bővítsd (a régi szöveg + az új, felulir=true); különben új, beszédes kulcs.",
+  "input_schema": {
+   "properties": {
+    "category": {
+     "default": "general",
+     "description": "general / decision / project / learning / config",
+     "type": "string"
+    },
+    "felulir": {
+     "default": false,
+     "description": "Meglévő kulcs felülírása (a régi szöveg elvész: bővítve írd vissza)",
+     "type": "boolean"
+    },
+    "key": {
+     "description": "Egyedi, beszédes kulcs (pl. 'ugy_44_kozpenz_tablazat')",
+     "type": "string"
+    },
+    "tags": {
+     "default": "",
+     "description": "Vesszővel elválasztott címkék a kereséshez",
+     "type": "string"
+    },
+    "value": {
+     "description": "A tartalom: a tény, a forrása és a dátum",
+     "type": "string"
+    }
+   },
+   "required": [
+    "key",
+    "value"
+   ],
+   "type": "object"
+  },
+  "name": "write_memory"
+ },
+ {
+  "defer_loading": true,
   "description": "Bridge üzenet küldés másik instance-nak (web-claus, cli-claus, stb.).",
   "input_schema": {
    "properties": {

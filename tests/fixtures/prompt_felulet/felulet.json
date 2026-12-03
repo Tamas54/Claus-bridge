@@ -1,6 +1,6 @@
 {
  "feldwebel": {
-  "eszkoz_db": 88,
+  "eszkoz_db": 89,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -17,6 +17,7 @@
    "agora",
    "story_comments",
    "read_memory",
+   "write_memory",
    "send_message",
    "search_discussions",
    "list_recipes",
@@ -98,7 +99,7 @@
   "rendszer_token": 5342
  },
  "leutnant": {
-  "eszkoz_db": 88,
+  "eszkoz_db": 89,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -115,6 +116,7 @@
    "agora",
    "story_comments",
    "read_memory",
+   "write_memory",
    "send_message",
    "search_discussions",
    "list_recipes",

@@ -307,6 +307,21 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "search_memory", "description": "Keresés a Bridge shared memory-ban kulcsszó alapján.",
         "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Keresési kifejezés"}}, "required": ["query"]}}},
+    # 12-03 (a Kommandant: „nem tud beírni a memóba”): a közös memória ÍRÁSA — eddig csak olvasni tudta
+    {"type": "function", "function": {
+        "name": "write_memory", "description": (
+            "Bridge shared memory ÍRÁSA (a közös, kereshető irattár: search_memory / read_memory olvassa). Egy ügy új "
+            "ténye, döntés, forrás, egy hipotézis állása. Előbb search_memory: ha van már kulcs az ügyre, azt bővítsd "
+            "(a régi szöveg + az új, felulir=true); különben új, beszédes kulcs."),
+        "parameters": {"type": "object", "properties": {
+            "key": {"type": "string", "description": "Egyedi, beszédes kulcs (pl. 'ugy_44_kozpenz_tablazat')"},
+            "value": {"type": "string", "description": "A tartalom: a tény, a forrása és a dátum"},
+            "category": {"type": "string", "description": "general / decision / project / learning / config",
+                         "default": "general"},
+            "tags": {"type": "string", "description": "Vesszővel elválasztott címkék a kereséshez", "default": ""},
+            "felulir": {"type": "boolean", "description": "Meglévő kulcs felülírása (a régi szöveg elvész: bővítve "
+                                                          "írd vissza)", "default": False},
+        }, "required": ["key", "value"]}}},
     {"type": "function", "function": {
         "name": "send_message", "description": "Bridge üzenet küldés másik instance-nak (web-claus, cli-claus, stb.).",
         "parameters": {"type": "object", "properties": {
@@ -1093,6 +1108,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         kategoriak = list(kategoriak) + [_merleg.KATEGORIA]
         if _merleg.szemelyes_bemenet(text):
             vedett = tudasbazis_kor = True
+    # ÚTVONAL (12-03, helyvedo.py): „milyen messze”, „hány km”, „milyen távban van” → a rejtett `utvonal` kategória (a
+    # földgömb + a táv útmutatója; a `foldgomb` kategória betöltve az eszközt már hozza, az útmutatót nem)
+    if "foldgomb" in elerheto and eszkoz_ut.utvonal_szandek(text):
+        kategoriak = list(kategoriak) + ["utvonal"]
     # ITTHON (12/4): veszélyes idő, benzinár, BKK-zavar, indulás, vonat, útinfo, patika → a rejtett `itthon` kategória
     # (egy eszköz). Nyilvános adat: a kör nem lesz védett; a réteg magától semmilyen helyet nem küld ki
     if _itthon.ESZKOZ in elerheto and _itthon.szandek(text):
@@ -2521,6 +2540,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         q = (args.get("query") or "").strip()
         if not q:
             return json.dumps({"error": "query required"})
+        import helyvedo
+        if helyvedo.otthon_e(q):
+            # 12-03: a Kommandant lakcíme külső keresőbe nem megy (a lakóhely-szabály); a táv a földgömbé
+            return helyvedo.WEB_OTTHON_HIBA
         try:
             from server import _web_search
             # S-009: a Kommandant kifejezett motor-kérése ("ezt searxng-vel")
@@ -2596,6 +2619,48 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return result
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    if name == "write_memory":
+        # 12-03: a közös memória írása. Háttérkörben (recept, említés, feladat-ügynök) nem: ott külső tartalom is van,
+        # és ellenőrzés nélkül nem kerül az irattárba (a `memory` eszköz mintája). Meglévő kulcsot csak kimondva ír felül.
+        if (kor or {}).get("hatter"):
+            return json.dumps({"error": "háttérkörben a közös memória csak olvasható; a tartós tanulságot a "
+                                        "tanulókör írja be a beszélgetés után"}, ensure_ascii=False)
+        key = str(args.get("key") or "").strip()
+        value = str(args.get("value") or "").strip()
+        if not key or not value:
+            return json.dumps({"error": "key és value szükséges"}, ensure_ascii=False)
+        write_mem_func = ctx.capture_state.get("_write_memory_func")
+        read_mem_func = ctx.capture_state.get("_read_memory_func")
+        if not write_mem_func:
+            return json.dumps({"error": "Memória írás nem elérhető"}, ensure_ascii=False)
+        try:
+            if read_mem_func and not args.get("felulir"):
+                try:
+                    meglevo = json.loads(await read_mem_func(key=key, caller="feldwebel"))
+                except (TypeError, ValueError):
+                    meglevo = {}
+                regi = str((meglevo or {}).get("value") or "") if isinstance(meglevo, dict) else ""
+                if regi and regi.strip() != value:
+                    return json.dumps({"error": "ez a kulcs már létezik — bővítsd a régi szöveget, és írd vissza "
+                                                "felulir=true-val, vagy válassz új kulcsot",
+                                       "key": key, "meglevo": regi[:1500]}, ensure_ascii=False)
+            eredmeny = await write_mem_func(key=key, value=value, category=str(args.get("category") or "general"),
+                                            tags=str(args.get("tags") or ""), instance="feldwebel")
+            # ÍRNI, OLVASNI, ELLENŐRIZNI (a Kommandant, 12-03: minden csatlakozó általános szabálya): az írás után
+            # visszaolvasunk — „beírva” csak akkor, ha a tárban pontosan ez áll
+            if not read_mem_func:
+                return eredmeny
+            try:
+                vissza = json.loads(await read_mem_func(key=key, caller="feldwebel"))
+            except (TypeError, ValueError):
+                vissza = {}
+            if isinstance(vissza, dict) and str(vissza.get("value") or "") == value:
+                return json.dumps({"status": "saved", "key": key, "ellenorizve": True}, ensure_ascii=False)
+            return json.dumps({"error": "az írás után a visszaolvasás nem egyezik: a beírás NEM igazolt — ezt mondd ki",
+                               "key": key, "iras": str(eredmeny)[:300]}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
 
     if name == "send_message":
         recipient = str(args.get("recipient") or "").strip()
