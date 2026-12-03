@@ -38,6 +38,12 @@ from typing import Awaitable, Callable
 logger = logging.getLogger("csatolmany_kep")
 
 ESZKOZ = "read_gmail_attachment"
+#: 12-03 (Faber #25, HOPSZ c12bed6822af39d0): a feladat-ügynök leírása kimondja, hogy KÉPET is olvas. A közös leírás
+#: (`feldwebel.responder.TOOLS`) csak „docx, pdf, txt”-t mond — a figyelő ezért írta az első körben: „nincs képolvasó
+#: eszközöm”, és csak a hiány-őr kiegészítő köre próbálta meg (sikerrel). A Feldwebelé változatlan: ott a kép jel marad.
+LEIRAS = ("Email csatolmány tartalmának kiolvasása: docx, pdf, txt, és KÉP is (png, jpg, képernyőfotó, plakát, "
+          "meghívó, számlafotó) — képnél a képen olvasható szöveget és egy rövid leírást adja vissza. Először "
+          "gmail_search-csel keresd meg az email message_id-ját.")
 KIMENET_TOK = 2000
 SZOVEG_MAX = 12_000
 
@@ -48,6 +54,18 @@ KERES = ("A levél képcsatolmánya: „{fajlnev}”.\n"
          "időpontok, nevek, helyszín, határidő, regisztráció vagy visszajelzés kérése, elérhetőségek.\n"
          "2) LEÍRÁS: egy-három mondatban írd le, mi a kép (plakát, meghívó, számla, képernyőkép, fénykép…).\n"
          "Csak azt írd, ami a képen van; ami olvashatatlan, azt mondd ki. Magyarul; a kiírt szöveg az eredeti nyelvén.")
+
+
+def definiciok(defs: list) -> list:
+    """A feladat-ügynök eszközlistája, a `read_gmail_attachment` leírása a képolvasással (`LEIRAS`). Másolat: a közös
+    `TOOLS` (a Feldwebelé) érintetlen; a leírás állandó, így a lista egy futáson belül bájtra ugyanaz."""
+    ki = []
+    for t in defs or []:
+        fn = t.get("function") if isinstance(t, dict) else None
+        if isinstance(fn, dict) and fn.get("name") == ESZKOZ:
+            t = {**t, "function": {**fn, "description": LEIRAS}}
+        ki.append(t)
+    return ki
 
 
 def kep_jel(eredmeny) -> dict | None:

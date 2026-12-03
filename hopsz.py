@@ -18,6 +18,9 @@ FELISMERÉS — determinisztikus, LLM nélkül (`eszkoz_itelet`, `kimenet_itelet
   ZAJ → nem megy: hálózat, időtúllépés, DNS; HTTP 401–404, 402, 429, 5xx (az X API 403-a is); a kínai-ügynök
     adatvédelmi tiltás; kifelé ható művelet jóváhagyása; a keret. Ez a Kommandant szabálya vagy a külvilág.
   BIZONYTALAN → nem megy (a csend az alapállapot), csak a naplóba.
+  PÓTOLT → nem megy (12-03, Faber #25): a feladat-ügynök hiány-őre egy nyitott tételt („nincs képolvasó eszközöm”)
+    visszaküldött, és a kiegészítő köre megválaszolta. A tételről a kiegészítés szava dönt, nem az első jelentésé
+    (`potolt_nelkul`); ha a kiegészítés nyitva hagyja, a mondat marad, és a HOPSZ ugyanúgy ítél.
 
 KAPU (`jelez`)
   * `HOPSZ_AUTO` — alapból BE (a Kommandant kérte); 0 = semmi;
@@ -358,6 +361,76 @@ def kimenet_itelet(kimenet: str, kerdes: str, forras: str, *, vedett: bool = Fal
     return None
 
 
+# ── a hiány-őr kiegészítése: a megválaszolt nyitott tétel nem képesség-hiány ─
+# Faber #25 (HOPSZ c12bed6822af39d0, 12-03 11:00): a „Fontos levelek figyelője” első jelentése: „A képet nem tudtam
+# elolvasni, mert nincs képolvasó eszközöm.” A hiány-őr ezt nyitott tételként visszaküldte, a kiegészítő kör a
+# `read_gmail_attachment`-tel elolvasta a képet („→ Elolvastam …”) — a HOPSZ mégis az első jelentés mondatára riasztott.
+#: a kiegészítés sora szerint a tétel NYITVA maradt: a hiány-őr szava („igazolt hiány”) és a hiány-mondatok
+_NYITVA = re.compile(r"igazolt\s+hi[áa]ny|nem\s+tudtam|nem\s+tudom|nem\s+tudok|nem\s+siker[üu]lt|nem\s+olvashat"
+                     r"|nem\s+[ée]rhet[őo]|nem\s+t[áa]mogat|nincs\b[^.!?\n]{0,40}eszköz|nincs\s+(?:ilyen|ehhez|erre"
+                     r"|megfelelő)\s+képesség|(?:don'?t|do not|cannot|can'?t)\b", re.I)
+#: a tétel és a kiegészítés-sor összevetésében nem számít: a hiány szókincse és a kötőszavak
+_NEM_TARTALOM = frozenset({"nem", "nincs", "mert", "hogy", "csak", "sem", "van", "volt", "már", "még", "ezért", "ehhez",
+                           "erre", "ilyen", "olyan", "amit", "ami", "azt", "ezt", "nekem", "egy", "and", "the", "not",
+                           "igazolt", "megfelelő", "képesség", "képességem", "rendelkezésemre"})
+_NEM_TARTALOM_ELEJE = ("eszköz", "hiány", "tudt", "tudo", "sikerül", "igazol")
+
+
+def _tartalom_tovek(s: str) -> set[str]:
+    """A mondat tartalmi szavainak első három betűje (laza összevetés: a több egyezés a régi, óvatos út felé visz)."""
+    szavak = re.findall(r"[^\W\d_]{3,}", str(s or "").lower())
+    return {w[:3] for w in szavak if w not in _NEM_TARTALOM and not w.startswith(_NEM_TARTALOM_ELEJE)}
+
+
+def _ws(s: str) -> str:
+    return " ".join(str(s or "").split())
+
+
+def nyitva_marad(tetel: str, kiegeszites: str) -> bool:
+    """A hiány-őr kiegészítése nyitva hagyja-e a tételt: szó szerint megismétli, vagy egy „igazolt hiány”-/hiány-sora
+    a tétel valamelyik tartalmi szavát említi. Kétség esetén nyitva (a HOPSZ a régi úton ítél)."""
+    t = _ws(tetel).lstrip("-*• ")
+    if not t:
+        return False
+    if t in _ws(kiegeszites):
+        return True
+    tovek = _tartalom_tovek(t)
+    return any(_NYITVA.search(sor) and tovek & _tartalom_tovek(sor) for sor in str(kiegeszites or "").splitlines())
+
+
+_MONDAT_VEGE = re.compile(r"[.!?…](?=\s|$)")
+
+
+def potolt_nelkul(kimenet: str, hianyok, kiegeszites: str) -> str:
+    """A kimenet a HOPSZ-ítélethez, a hiány-őr által MEGVÁLASZOLT nyitott tételek mondatai nélkül (Faber #25).
+    `hianyok`: a hiány-őr tételei (`feladat_ugynok.hiany_sorok`: szóközre normalizált mondatok, legfeljebb 200
+    karakter); `kiegeszites`: a kiegészítő kör szövege. Kiegészítés nélkül a kimenet változatlan. Tiszta függvény."""
+    kieg = str(kiegeszites or "")
+    if not kieg.strip() or not hianyok:
+        return str(kimenet or "")
+    potolt = [t for t in (_ws(h).lstrip("-*• ") for h in hianyok) if t and not nyitva_marad(t, kieg)]
+    if not potolt:
+        return str(kimenet or "")
+    ki = []
+    for sor in str(kimenet or "").split("\n"):
+        n = _ws(sor)
+        if not any(t in n for t in potolt):
+            ki.append(sor)
+            continue
+        for t in potolt:
+            i = n.find(t)
+            while i >= 0:
+                j = i + len(t)
+                if t[-1] not in ".!?…":                       # vágott tétel (200 karakter): a mondat végéig
+                    m = _MONDAT_VEGE.search(n, j)
+                    j = m.end() if m else len(n)
+                n = f"{n[:i].rstrip()} {n[j:].lstrip()}".strip()
+                i = n.find(t)
+        ki.append(n)
+    logger.info("HOPSZ: a hiány-őr kiegészítése %d nyitott tételt megválaszolt — azokra nem riaszt", len(potolt))
+    return "\n".join(ki)
+
+
 # ══ A KÖR GYŰJTŐJE ═══════════════════════════════════════════════════════
 
 def _vedett_hiba(h: str) -> str:
@@ -416,11 +489,15 @@ class Kor:
             reszek.append(f"… (+{len(self.hivasok) - 6})")
         return _vag(kitakar("; ".join(reszek)), PROBALT_MAX)
 
-    def vege(self, kimenet: str = "", *, vedett: bool = False, most: float | None = None) -> int | None:
-        """A kör vége: ha van képesség-hiány, EGY kérelem a Fabernek (a kapun át). → a Bridge-üzenet azonosítója."""
+    def vege(self, kimenet: str = "", *, vedett: bool = False, most: float | None = None, hianyok=(),
+             kiegeszites: str = "") -> int | None:
+        """A kör vége: ha van képesség-hiány, EGY kérelem a Fabernek (a kapun át). → a Bridge-üzenet azonosítója.
+        `hianyok` + `kiegeszites`: a feladat-ügynök hiány-őrének nyitott tételei és a kiegészítő kör szövege — a
+        megválaszolt tétel mondata nem ítélet tárgya (`potolt_nelkul`, Faber #25)."""
         try:
             if not aktiv():
                 return None
+            kimenet = potolt_nelkul(kimenet, hianyok, kiegeszites)
             leletek = self.leletek(kimenet, vedett=vedett)
             for lel in leletek:
                 if lel.tipus != "hiany":
