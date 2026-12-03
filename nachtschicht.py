@@ -1658,6 +1658,12 @@ class BridgeForras:
                 "cc": h.get("cc", ""), "subject": h.get("subject", ""), "date": h.get("date", ""),
                 "labels": m.get("labelIds", []), "body": (_level_szoveg(p) or m.get("snippet", ""))[:8000]}
 
+    async def csatolmany(self, message_id: str, index: int) -> tuple[bytes, str, str]:
+        """Egy Gmail-csatolmány bájtjai (csak olvas) → (bájtok, mime, fájlnév) — a képcsatolmány-olvasónak (Faber #19)."""
+        import csatolmany_kep
+        svc = self._svc("gmail_service")
+        return await asyncio.to_thread(csatolmany_kep.gmail_csatolmany, svc, message_id, int(index))
+
     async def tervezet(self, *, message_id: str, to: str, subject: str, body: str) -> dict:
         """Gmail-PISZKOZAT (users.drafts.create). Elküldeni ez a kód nem tud: küldő hívás nincs benne."""
         svc = self._svc("gmail_service")

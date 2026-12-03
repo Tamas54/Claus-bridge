@@ -1785,6 +1785,7 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
                chat: Callable | None = None, sf_kapu: Callable | None = None, sf_modellek: dict | None = None,
                sf_extra: Callable | None = None, bot_token: Callable | None = None) -> Callable:
     """A modell eszközhívásainak egyetlen kapuja: engedélylista → jogosultság → adatvédelem → a megfelelő ág. Sosem dob."""
+    import csatolmany_kep
     import futar_kliens
     import llm_kapu
     rid, nev, sajat_sf = u["rid"], u["nev"], sf_modell(u["modell"])
@@ -1975,6 +1976,9 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
             return ns._hiba(ok)
         if eszkoz in ns.ENGEDETT:            # a Nachtschicht végrehajtója (saját hívásszámláló, Termes, bizalmi kapu)
             e = await ns_v(eszkoz, args, modell)
+            if eszkoz == csatolmany_kep.ESZKOZ and not sajat_sf:     # Faber #19: a képcsatolmányt Claude olvassa el
+                e = await csatolmany_kep.kiegeszit(e, args, forras, lambda p: szamla.hiv(
+                    chat_modellel(u["modell"], chat=chat), p, f"{cel_alap}/kep-csatolmany", ar=modell_ar(u["modell"])))
         else:
             if t.eszkozok.count(eszkoz) >= t.plafon:
                 t.elutasitva.append(eszkoz)
