@@ -1608,23 +1608,35 @@
  },
  {
   "defer_loading": true,
-  "description": "Signal-üzenet MÁSNAK (személynek vagy csoportnak) a Kommandant saját Signalján, a gépén át. TERVEZET: nem küld; a Kommandant hagyja jóvá („mehet”, a Telegram-gomb vagy a kabin). Ha a Kommandant Signalt mond, ezt használd, ne e-mailt; ha nem megy, mondd ki egy mondatban, és ne cseréld le magadtól. Aláírás a végén: a saját nevedben a neved (pl. „Leutnant (Csizmadia Tamás MI-hadnagya)”), a Kommandant nevében „Csizmadia Tamás” — ha hiányzik, a rendszer odaírja.",
+  "description": "Signal-üzenet MÁSNAK (személynek vagy csoportnak) a Kommandant saját Signalján, a gépén át. TERVEZET: nem küld; a Kommandant hagyja jóvá („mehet”, a Telegram-gomb vagy a kabin). Ha a Kommandant Signalt mond, ezt használd, ne e-mailt; ha nem megy, mondd ki egy mondatban, és ne cseréld le magadtól. Aláírás a végén: a saját nevedben a neved (pl. „Leutnant (Csizmadia Tamás MI-hadnagya)”), a Kommandant nevében „Csizmadia Tamás” — ha hiányzik, a rendszer odaírja. OLVASÁS (`muvelet=\"olvas\"`): „írt vissza X (Signalon)?” → X utolsó Signal-üzenetei a Kommandant gépéről, a névjegy szerint, csak olvasásra (`szoveg`, `nevben` nem kell).",
   "input_schema": {
    "properties": {
     "cimzett": {
      "description": "a címzett neve, ahogy a Kommandant mondta, vagy a száma; csoportnál a csoport neve",
      "type": "string"
     },
+    "muvelet": {
+     "description": "kuld (alap): tervezet másnak; olvas: a címzett utolsó Signal-üzenetei",
+     "enum": [
+      "kuld",
+      "olvas"
+     ],
+     "type": "string"
+    },
     "nevben": {
-     "description": "sajat: a te nevedben; kommandant: az ő nevében",
+     "description": "küldésnél: sajat (a te nevedben) vagy kommandant (az ő nevében)",
      "enum": [
       "sajat",
       "kommandant"
      ],
      "type": "string"
     },
+    "ora": {
+     "description": "olvasásnál: hány órára vissza (alap 72, legfeljebb 168)",
+     "type": "integer"
+    },
     "szoveg": {
-     "description": "az üzenet szövege, ahogy kimenne",
+     "description": "küldésnél: az üzenet szövege, ahogy kimenne",
      "type": "string"
     },
     "tipus": {
@@ -1637,9 +1649,7 @@
     }
    },
    "required": [
-    "cimzett",
-    "szoveg",
-    "nevben"
+    "cimzett"
    ],
    "type": "object"
   },

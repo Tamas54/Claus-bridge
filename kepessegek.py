@@ -458,6 +458,7 @@ KAPCSOLOK: tuple[tuple[str, str, Callable[[], Any]], ...] = (
     ("CSATORNA_OSSZEVONAS", "a foglalt beszélgetés üzenetei egy körben", lambda: _kapcsolo_bool("CSATORNA_OSSZEVONAS", True)),
     ("CSATORNA_BOTHUROK", "bot-hurok őr (két bot nem pingpongozhat)", lambda: _kapcsolo_bool("CSATORNA_BOTHUROK", True)),
     ("SIGNAL_KULD", "Signal-üzenet másnak (jóváhagyással)", lambda: _m("signal_kuld").bekapcsolva()),
+    ("SIGNAL_OLVAS", "Signal-bejövő olvasása a névjegy szerint", lambda: _m("signal_kuld").olvas_bekapcsolva()),
     ("TANULO_MOD", "modellszint-tanuló (a nyomokból)", lambda: _m("tanulo").mod()),
     ("LLM_SZOLGALTATO", "a nem-Claude modellek szolgáltatója", lambda: _m("szolgaltato").aktiv()),
     ("VENICE_CACHE_KULCS", "Venice prompt-gyorsítótár (költségkímélés)",
