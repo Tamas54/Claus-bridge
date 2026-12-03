@@ -505,7 +505,7 @@ def test_arnyek(app, mem, tavoli, tmp_path, monkeypatch):
 
 # ══ 8. az alkotmány a felhőben változatlan ═════════════════════════════
 
-ALKOTMANY_LENYOMAT = "dbafb18d622e2aeafc11fe3e41dbc27d90d488f846e3781bdecac3250e0fe20e"
+ALKOTMANY_LENYOMAT = "3a34eef2fe85ef15d01ea9e66b5347c7ddc0c84d8b3711f4c8870bfd457bbfbf"   # 12-03: munkamód 4. (csatlakozó = írni, olvasni, ellenőrizni)
 
 
 def test_alkotmany_valtozatlan_masolat():

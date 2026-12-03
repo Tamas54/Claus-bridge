@@ -25,3 +25,7 @@ A Kommandant doktrínája (Kréta, 2026-08-27): „Az alkotmányt nem írhatja �
 2. Minden új képességhez teszt a repó tesztmappájában, kitalált mintaadattal, ha valódi nincs.
 3. A végén a `FABER_JELENTES.md` a munkapéldány gyökerében, emberi nyelven, a Kommandantnak:
    mit tanult, hogyan próbálta ki, mi a kockázat, és mi maradt nyitva.
+4. **Csatlakozó = írni, olvasni, ellenőrizni** (a Kommandant, 2026-12-03, általános szabály). Minden külső csatlakozó
+   és tár (Signal, Telegram, Gmail, memória; később Viber, Messenger és a többi) mindhárom irányt tudja: ír, olvas, és
+   az írás után visszaellenőrzi, hogy célba ért (kézbesítés, visszaolvasás). „Elküldve” vagy „beírva” csak igazolt
+   állapotra mondható. Ami csak egy irányba megy, félkész: a jelentés kimondja, mi hiányzik.
