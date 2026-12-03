@@ -19,6 +19,9 @@ A KÖR (a cron-szálból, `PERIODUS_S`-enként)
    alap 3) EGY összesített Telegram-jelzés megy időpontokkal és a hiba fajtájával (web-Claus #3326/1, 12-02).
 6. Szervenként legfeljebb egy függő újramérés: ha egy kör épp várakozva méri, a következő kör lelete ahhoz
    csatlakozik, nem indít másodikat (#3326/2).
+7. A LASSÚ SZERV (minden bukott próba ReadTimeout: a kapcsolat felépült, a szerv nem válaszolt) nem hálózati hiba; ha a
+   szervnek saját Faber-műhelye van (`SAJAT_MUHELY`, a mi appjaink), a kérelem oda megy, nem a `bridge`-nek (Faber #22,
+   12-03). Kapcsoló: `ONJAVITAS_SAJAT_MUHELY` (alap: be; `ki` → minden a `bridge`-nek, mint eddig).
 
 Szándékosan NEM javít magától élesben: a kód a Faber munkafájában készül, és a Kommandant [Mehet]-je nélkül nem
 kerül ki. „Javaslat követett változásként, az ember felel.”
@@ -83,6 +86,25 @@ EMBERI = (
 )
 
 
+# ⚠️ A LASSÚ SZERV NEM HÁLÓZATI HIBA, ÉS NEM A BRIDGE-É (Faber #22, 2026-12-03). Az `echolot` próbája (GET /health,
+# 15 s) ReadTimeout-tal bukott, 3 és 13 perccel később is; a kérelem „Tartós HÁLÓZATI hiba … a 10-18-i GCP-kimenő
+# IP-tiltás mintája” szöveggel a `bridge` műhelyhez ment. A mérés mást mutatott: a helyi gépről is felépült a TCP
+# (0,04–0,5 s) és a TLS (0,1–1,3 s), a `/health` 13,9–20 s után 503-at adott vagy 40 s alatt sem felelt, az `/api/news`
+# 30 s alatt sem, és a Bridge `echolot_query`-je is bukott. A szerv maga volt lassú, a Bridge-ben nem volt mit
+# javítani. Ezért a csak ReadTimeout-os lelet LASSÚ SZERV (nem a hálózati utat kell nézni), és ha a szervnek saját
+# Faber-műhelye van (a Faber `repok.json`-ja), a kérelem oda megy — ugyanazzal a kapuval ([Mehet] a Kommandanttól).
+#: komponens → (a Faber-műhely neve, a Bridge próbájának leírása a kívánságba; URL és kulcs nélkül)
+SAJAT_MUHELY: dict[str, tuple[str, str]] = {
+    "echolot": ("echolot", "GET {ECHOLOT_URL}/health, 15 s-os várakozással, 2 kísérlettel (server.py, "
+                           "`_probe_http_get`)"),
+}
+
+
+def sajat_muhely_be() -> bool:
+    """A lassú szerv a saját műhelyének megy-e (ONJAVITAS_SAJAT_MUHELY, alap: be; `ki`/`0`/`false`/`off` → `bridge`)."""
+    return os.environ.get("ONJAVITAS_SAJAT_MUHELY", "be").strip().lower() not in ("ki", "0", "false", "off", "no")
+
+
 #: 11-30 (Opus-prompt 10): ezek a szervek MAGUK riasztanak a Kommandant csatornáján (a Kassza a 402-t azonnal, a
 #: kifogyást 7 és 3 napnál) — az önjavítás nem ismétli meg, és Faber-kérelmet sem ír rájuk (a pénz nem kódhiba).
 SAJAT_RIASZTAS = frozenset({"kassza"})
@@ -101,19 +123,60 @@ def osztalyoz(komponens: str, lelet: dict) -> tuple[str, str]:
     bukott = [e for e in lelet.get("evidence") or [] if e.get("ok") is False]
     bizonyitek = "; ".join(f"{e.get('probe')}: {str(e.get('detail'))[:160]}" for e in bukott[:5])
     percek = lelet.get("ujramerve_perc") or []
+    ujramerve = f"az első mérés után {' és '.join(f'{p:g}' for p in percek)} perccel újramérve is" if percek else ""
+    if lassu_szerv_lelet(lelet):
+        hatter = (" Tartósan LASSÚ szerv, nem hálózati hiba: a kapcsolat felépült, a kérés elment, de a szerv nem "
+                  f"válaszolt időben (ReadTimeout){', ' + ujramerve if ujramerve else ''}. Nem a hálózati utat kell "
+                  "nézni, hanem a szerv saját oldalát (terhelés, beragadt worker, kimerült szálkészlet, DB-zár).")
+    elif percek:
+        hatter = (f" Tartós HÁLÓZATI hiba: {ujramerve} bukott (a szerv nem válaszolt, nem rosszat válaszolt) — a kódon "
+                  "túl a hálózati utat is nézd (a 10-18-i GCP-kimenő IP-tiltás mintája: él-e a szerv máshonnan, hol "
+                  "akad el a kapcsolat).")
+    else:
+        hatter = ""
+    hova = muhely(komponens, lelet)
+    if hova != "bridge":
+        zaras = (f" A Bridge próbája: {SAJAT_MUHELY[komponens][1]}. Derítsd ki a szerv oldalán, miért nem válaszol "
+                 "időben, és javítsd teszttel, a meglévő tesztek zöldek maradjanak. Ha az ok mégis a Bridge oldalán "
+                 "van (a próba rossz útvonalat vagy túl rövid várakozást mér), azt írd a jelentésbe: a próba a Bridge "
+                 "server.py-jában van, a `bridge` műhelyé.")
+    else:
+        zaras = (" Derítsd ki az okát: ha a PRÓBA mér rosszul (pl. hiányzó hitelesítés, csak konfigurációt néz), a "
+                 "próbát javítsd (a selfdiag-próbák a server.py-ban vannak); ha a kód vagy a konfiguráció hibás, azt. "
+                 "Teszttel, a meglévő tesztek zöldek maradjanak.")
     kivansag = (
         f"A Bridge önvizsgálata (self_diagnose) szerint a(z) `{komponens}` szerv "
         f"{'TARTÓSAN hibás' if lelet.get('verdict') == 'persistent' else 'RÉSZBEN hibás'}: "
         f"{lelet.get('summary', '')[:400]}"
         + (f" Bukott próbák: {bizonyitek}." if bizonyitek else "")
-        + (f" Tartós HÁLÓZATI hiba: az első mérés után {' és '.join(f'{p:g}' for p in percek)} perccel újramérve is "
-           "bukott (a szerv nem válaszolt, nem rosszat válaszolt) — a kódon túl a hálózati utat is nézd (a 10-18-i "
-           "GCP-kimenő IP-tiltás mintája: él-e a szerv máshonnan, hol akad el a kapcsolat)." if percek else "")
-        + " Derítsd ki az okát: ha a PRÓBA mér rosszul (pl. hiányzó hitelesítés, csak konfigurációt néz), a próbát "
-          "javítsd (a selfdiag-próbák a server.py-ban vannak); ha a kód vagy a konfiguráció hibás, azt. "
-          "Teszttel, a meglévő tesztek zöldek maradjanak."
+        + hatter + zaras
     )
     return "kod", kivansag
+
+
+def lassu_szerv_lelet(lelet: dict) -> bool:
+    """Csak hálózati lelet (`halozati_lelet`), ahol MINDEN bukott próba ReadTimeout: a kapcsolat felépült, a kérés
+    elment, a szerv nem válaszolt időben. Ez a szerv saját baja (terhelés, beragadt worker), nem a hálózati úté."""
+    if not halozati_lelet(lelet):
+        return False
+    bukott = [e for e in lelet.get("evidence") or [] if e.get("ok") is False]
+    return all("readtimeout" in str(e.get("detail", "")).lower() for e in bukott)
+
+
+def muhely(komponens: str, lelet: dict) -> str:
+    """Melyik Faber-műhelyé a kódhiba-kérelem: a lassú szerv a saját műhelyéé, ha van (`SAJAT_MUHELY`, és a kapcsoló
+    be); minden más — a próba, a kliens, a konfiguráció, a hálózati út — a `bridge`-é."""
+    if komponens in SAJAT_MUHELY and sajat_muhely_be() and lassu_szerv_lelet(lelet):
+        return SAJAT_MUHELY[komponens][0]
+    return "bridge"
+
+
+def _jelzes_kulcs(komponens: str, lelet: dict) -> str:
+    """Az ismétlés-tiltás kulcsa: `<szerv>_<típus>`, más műhelynél `_<műhely>` utótaggal — így a `bridge` műhelynek
+    már jelzett szerv lassú-szerv lelete (más gazda) egyszer a saját műhelyéhez is eljut."""
+    tipus = osztalyoz(komponens, lelet)[0]
+    hova = muhely(komponens, lelet) if tipus == "kod" else "bridge"
+    return f"{komponens}_{tipus}" + ("" if hova == "bridge" else f"_{hova}")
 
 
 _ATMENETI_JELEK = ("timeout", "timed out", "readtimeout", "connecttimeout", "rate_limit", "429", "temporarily")
@@ -304,7 +367,7 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
             # RÉSZLEGES ítélettel) nem kódhiba — Faber-kérelmet nem ér (11-22: ebből lett egy fölösleges #4).
             out["kihagyva"].append(komp)
             continue
-        if _mar_jelezve(get_db, f"{komp}_{osztalyoz(komp, lelet)[0]}", most):
+        if _mar_jelezve(get_db, _jelzes_kulcs(komp, lelet), most):
             out["kihagyva"].append(komp)       # már szóltunk: újramérni sem kell
             continue
         jeloltek.append((komp, lelet))
@@ -320,7 +383,7 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
                 out["mulo"].append(komp)
     for komp, lelet in jeloltek:
         tipus, szoveg = osztalyoz(komp, lelet)
-        kulcs = f"{komp}_{tipus}"
+        kulcs = _jelzes_kulcs(komp, lelet)
         if _mar_jelezve(get_db, kulcs, most):   # az újramérés más fajta hibát (más kulcsot) mutathat
             out["kihagyva"].append(komp)
             continue
@@ -332,13 +395,18 @@ async def kor(diagnozis: dict, *, get_db, memoria_ir: Callable, faber_kerelem: C
                 await telegram(f"🩺 <b>Bridge-önvizsgálat</b>\n\n{szoveg}")
             out["ember"].append(komp)
         else:
-            mid = faber_kerelem(szoveg)
+            hova = muhely(komp, lelet)
+            # a `bridge` a régi, egyparaméteres hívás (a szerver `_faber_kerelem_onjavitasbol` alapja is `bridge`)
+            mid = faber_kerelem(szoveg) if hova == "bridge" else faber_kerelem(szoveg, repo=hova)
             if not mid:
                 logger.warning("onjavitas: a Faber-kérelem nem ment ki (%s)", komp)
                 continue
             if riaszt:
                 await telegram(f"🩺 <b>Bridge-önvizsgálat</b>\n\nA(z) <code>{komp}</code> hibás; átadtam a Fabernek, "
-                               f"kijavítja és jóváhagyást kér.")
+                               f"kijavítja és jóváhagyást kér." if hova == "bridge" else
+                               f"🩺 <b>Bridge-önvizsgálat</b>\n\nA(z) <code>{komp}</code> lassú: a kapcsolat felépül, "
+                               f"de a szerv nem válaszol időben. Ez a szerv baja, nem a Bridge-é; átadtam a Fabernek "
+                               f"(<code>{hova}</code> műhely), kijavítja és jóváhagyást kér.")
             out["faber"].append(komp)
         _megjegyez(get_db, memoria_ir, kulcs, most, lelet.get("summary", ""))
     if out["faber"] or out["ember"]:

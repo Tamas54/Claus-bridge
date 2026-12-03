@@ -11123,6 +11123,8 @@ def _halozati_hiba(e: Exception) -> str:
         nev += " (a TLS-kézfogás akadt el, a TCP felépült)"
     elif nev == "ConnectTimeout":
         nev += " (a TCP-kapcsolat sem épült fel)"
+    elif nev == "ReadTimeout":   # Faber #22 (12-03): a szerv lassú, nem a hálózati út (onjavitas.lassu_szerv_lelet)
+        nev += " (a kapcsolat felépült, a kérés elment; a szerv nem válaszolt időben)"
     return f"{nev}: {szoveg}"
 
 
