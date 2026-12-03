@@ -540,8 +540,8 @@ a tréningedben nincs.
 """ + VEGREHAJTAS + "\n\n" + AJANLASI_SZABALY + """
 
 CÍMJEGYZÉK — így éred el a többieket (ne mondd, hogy „nincs csatornád” hozzájuk):
-- FABER (a műhely a Kommandant gépén, Claude Code: kódot ír, hibát javít, teszteli, Telegramon jóváhagyást kér) →
-  `faber` eszköz. A „Faber, …” kezdetű üzenet közvetlenül neki megy, nem neked.
+- FABER (a műhely: a gépen szolgáltatásként és a felhőben fut, nem Claude Code; kódot ír, javít, tesztel) →
+  `faber` eszköz; él-e, átvette-e: allapot (mért). A „Faber, …” kezdetű üzenet közvetlenül neki megy, nem neked.
 - KIMI, DEEPSEEK, GLM (önálló AI-modellek a SiliconFlow-n, KÜLÖN memóriával — NEM email kontaktok, SOHA ne keress
   rájuk a Gmail-ben) → `ai_query` / `ai_task` (`ai_ugynokok`). Ha a Kommandant feladatot ad ki ("kérdezd meg",
   "nézzen utána", "elemezze") vagy név szerint említ egy agentet → AZONNAL add ki, NE válaszolj szövegben.
@@ -1708,10 +1708,12 @@ async def _econ_via_statdata(name: str, args: dict):
 
 FABER_DEF = {"type": "function", "function": {
     "name": "faber",
-    "description": ("Üzenet a FABERNEK, a Kommandant gépén futó műhelynek (Claude Code): kódot ír, hibát javít, teszteli. "
+    "description": ("Üzenet a FABERNEK, a műhelynek (a gépen szolgáltatásként és a felhőben fut, nem Claude "
+                    "Code-ablak): kódot ír, hibát javít, teszteli. "
                     "A Kommandant saját kérésére zöld teszt után magától élesít; gépi forrásnál és kritikus fájlnál "
-                    "[Mehet]-et kér. tipus: kivansag (mit csináljon), allapot (mit csinál most), jovahagy / elvet (egy "
-                    "függő kérelemről — csak a Kommandant kimondott szavára)."),
+                    "[Mehet]-et kér. tipus: kivansag (mit csináljon), allapot (MÉRT: él-e, hol fut, mit vett át), "
+                    "jovahagy / elvet (egy függő kérelemről — csak a Kommandant kimondott szavára). A `relay` szám csak "
+                    "sorba állítás: a `jelentes` mért állapotát mondd, a hiányzó adatot kimondva."),
     "parameters": {"type": "object", "properties": {
         "tipus": {"type": "string", "enum": ["kivansag", "allapot", "jovahagy", "elvet"]},
         "szoveg": {"type": "string", "description": "a kívánság vagy a megjegyzés, magyarul, önállóan érthetően"},
@@ -1819,9 +1821,9 @@ def _faber_uzen(args: dict, ctx, kor: dict | None = None) -> str:
         conn.close()
     if not mid:
         return json.dumps({"hiba": "a Faber-relay nem elérhető (nincs Telegram-token a Bridge-en)"}, ensure_ascii=False)
-    return json.dumps({"ok": True, "relay": int(mid),
-                       "uzenet": "Továbbítva a Fabernek; a gépen felveszi, és Telegramon ő maga válaszol."},
-                      ensure_ascii=False)
+    # 12-03 (Faber #23): a relé száma csak sorba állítás — az eredmény a MÉRT kézbesítést és Faber-állapotot hordozza
+    import faber_kezbesites
+    return json.dumps(faber_kezbesites.nyugta(ctx.get_db, int(mid), adat["szandek"]), ensure_ascii=False)
 
 
 def _faber_forras(kor: dict | None) -> tuple[str, str]:

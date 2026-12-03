@@ -62,6 +62,7 @@ from youngereka_profile import register_youngereka
 # S-002 — fail-closed ütemezett kimenetek: a recipe `required_tools` mezője
 # eddig deklarált-de-ellenőrizetlen volt. Lásd recipe_health.py fejlécét.
 import recipe_health
+import faber_kezbesites
 import faber_relay
 import futar_kliens
 import llm_kapu
@@ -1985,7 +1986,12 @@ async def api_messages(request):
         else:
             rows = conn.execute("SELECT * FROM messages ORDER BY timestamp DESC LIMIT ?", (limit,)).fetchall()
         conn.close()
-        return JSONResponse([dict(r) for r in rows])
+        sorok = [dict(r) for r in rows]
+        if cimzett == "faber":
+            # 12-03 (Faber #23): a gépi Faber hitelesített lekérdezése = életjel + az átadott relék (sosem dob; a
+            # Postgres-írás szálon fut, az eseményhurok közben szabad)
+            await asyncio.to_thread(faber_kezbesites.lekerdezes, request, sorok)
+        return JSONResponse(sorok)
 
 
 def _trigger_agent_replies(original_msg_id: int, sender: str, message: str, agents: list):
@@ -12787,7 +12793,8 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
             mid = faber_relay.tovabbit(conn, TELEGRAM_BOT_TOKEN, "parancs", text.strip(), now())
         finally:
             conn.close()
-        await _telegram_push("🔧 Továbbítva a Fabernek (a gépeden fut, pár másodpercen belül felveszi)."
+        await _telegram_push(faber_kezbesites.nyugta_meres("🔧 Továbbítva a Fabernek (a gépeden fut, pár másodpercen "
+                                                           "belül felveszi).")
                              if mid else "🔧 A Faber-továbbítás nem megy: nincs Telegram-token a Bridge-en.")
         return
     # 0/B. Faber-SZÁNDÉK perjel NÉLKÜL (2026-11-22). A Kommandant: „én szóban akarom elmondani neki, hogy mi a
@@ -12873,7 +12880,8 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
         _n = kimenet.nyom()
         if _n is not None:                      # webes kör: a felület „→ Faber” jelzést tesz a nyugta mellé
             _n["faber"] = {k2: _sz.get(k2) for k2 in ("szandek", "repo", "kerelem")}
-        await _telegram_push(faber_relay.NYUGTA.get(_sz["szandek"], "Rendben, szólok a Fabernek.")
+        await _telegram_push(faber_kezbesites.nyugta_meres(faber_relay.NYUGTA.get(_sz["szandek"],
+                                                                                  "Rendben, szólok a Fabernek."))
                              if mid else "A Faber most nem érhető el innen: nincs Telegram-token a Bridge-en.")
         return
     # 1. Store in Bridge DB
