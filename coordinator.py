@@ -37,6 +37,8 @@ a felhős [Mehet] utáni „beolvasztva”, és a Faber-kívánság azonnali nyu
 DÖNTÉST kérő üzenet (a Faber [Mehet]-kártyája, a bizalmi kapu kérdése, a feladat kérdése) változatlanul kimegy. A gépi
 Faber a többi üzenetét (élesítve, nem sikerült) MAGA küldi a Telegramra (`~/faber/faber.py` `uzen`) — azt a Bridge nem
 látja előre; a relay az ügyhöz kötött kívánságon jelzi (`csendes: true`), a Faber-oldali szűrés a Faber dolga.
+Egy kivétel (12-04, Faber #26, a Kommandant kérése): ha a Faber a határidőn (`COORDINATOR_FABER_ATVETEL_PERC`, alap 15
+perc) belül nem veszi át a kérést, a Coordinator ezt egyszer, magától jelzi, a mért életjelekkel (`_atvetel_hatarido`).
 
 SZEMÉLYES ADAT — CSAK CLAUDE: a cél (`coordinator/`) az `llm_kapu.SZEMELYES_CELOK`-ban, a név a
 `CSAK_CLAUDE_UGYNOKOK`-ban; a szint-tábla „coordinator” sora Sonnet. `COORDINATOR=ki` a vészfék: új ügy nem nyílik,
@@ -88,6 +90,10 @@ PROBA_MAX = 2
 ELNYEL_UTOLSO_S = 15 * 60
 #: ha a Faber ennyi idő alatt sem veszi fel a kívánságot (a gép ki van kapcsolva), a résztvevő „nem sikerült”
 FABER_FELVETEL_S = 6 * 3600
+#: 12-04 (Faber #26): ha a Faber ennyi perc alatt sem veszi át a reléjét (a lekérdezése nem kapta meg), a Coordinator
+#: magától, egyszer szól a mért állapottal. Kapcsoló: `COORDINATOR_FABER_ATVETEL_PERC` (szám; 0 / ki: nem szól). Az
+#: alap 15 perc: a gépi Faber 10 mp-enként kérdez, a 15 perc egy hosszú lépésnek is bőven elég
+FABER_ATVETEL_PERC_ALAP = 15
 EREDMENY_KAR = 3000
 JELENTES_MAX = 1200
 TERV_MAX = 6
@@ -131,8 +137,10 @@ def allapot_nev(p: dict) -> str:
 
 UGY_NYUGTA = ("Ügy nyílt: {jel}. A Coordinator viszi végig, és ha kész, egy üzenetben jelenti itt. Közben nem kell "
               "semmit tenned.")
-#: a Faber-relay régi nyugtája (Telegramon „ő maga válaszol”) helyett — az ügyben a Coordinator jelent
-FABER_UGY_NYUGTA = "Továbbítva a Fabernek. " + UGY_NYUGTA
+#: a Faber-relay régi nyugtája (Telegramon „ő maga válaszol”) helyett — az ügyben a Coordinator jelent. 12-04 (Faber
+#: #26): a relé csak sorba állítás, nem kézbesítés; az átvételt a Coordinator méri
+FABER_UGY_NYUGTA = ("Sorba állítva a Fabernek; ez még nem átvétel, az átvételt a Coordinator méri, és ha késik, szól. "
+                    + UGY_NYUGTA)
 
 
 def bekapcsolva() -> bool:
@@ -701,8 +709,13 @@ def _frissit_faber(p: dict, get_db, foglalt: set[int]) -> None:
     tol = int(p.get("latott") or ref.get("relay") or 0)
     sorok = _faber_sorok(get_db, tol)
     kezb = _faber_kezbesites(p, get_db)
+    _atvetel_hatarido(p)
     if not sorok:
         if not ref.get("kerelem") and _most() - float(p.get("ido") or _most()) > FABER_FELVETEL_S:
+            if p.get("kezbesites") == "elkuldve" and _gep_mert():
+                # 12-04 (Faber #26): MÉRTEN sorban áll (a gépi Faber azóta nem kérdezett) — ez nem „nem sikerült”: amint
+                # kérdez, felveszi. Az újraküldés kettőzné (a régi relé is sorban marad); a jelzés a határidőnél ment.
+                return
             # 12-03 (Faber #23): nem találgatunk („a gépe valószínűleg ki van kapcsolva”) — a mért kézbesítés szól
             p["allapot"] = HIBA
             p["eredmeny"] = (f"a Faber {FABER_FELVETEL_S // 3600} óra alatt sem vette fel a kívánságot. "
@@ -790,6 +803,89 @@ def _faber_kezbesites(p: dict, get_db) -> str | None:
         return None
 
 
+# ── 12-04 (Faber #26): az átvételi határidő ─────────────────────────────────────────────────────────────────────
+# MIÉRT: a Kommandant (12-02, Bridge #3467): „Valamiért nem jut el az üzenet a Fabernek?” — a késést ő vette észre, nem a
+# rendszer. A 6 órás határ (`FABER_FELVETEL_S`) túl késő, és a mérten sorban álló kérést „nem sikerült”-nek mondta, amit
+# az összevetés újraküldött (a régi relé is sorban maradt: a Faber visszatérve kétszer dolgozott volna).
+# HOGYAN: a követés (5 percenként, kódból) a résztvevő mért kézbesítését nézi; ha a relé a határidő után is `elkuldve`,
+# a résztvevő egy `atvetel_jelzes`-t kap (egyszer), az ellenőrzés kiküldi a Kommandantnak, ahol kérdezte. Csendes órában
+# vár: a végük után megy, ha a relé még mindig sorban áll. Ha a Bridge még egy lekérdezést sem jegyzett, a jelzés ezt
+# mondja ki („nincs mért adat”), nem állít átvételt vagy kiesést.
+# MIT AD: a Kommandant a mért tényt kapja (mióta áll sorban, a gépi és a felhős Faber életjele, hol él most), és azt,
+# hogy a kérés sorban marad, újraküldés nincs.
+
+def faber_atvetel_s() -> int | None:
+    """Az átvételi határidő másodpercben a `COORDINATOR_FABER_ATVETEL_PERC` szerint (alap 15 perc); 0 / ki: None."""
+    v = (os.environ.get("COORDINATOR_FABER_ATVETEL_PERC") or "").strip().lower()
+    if v in KI_ERTEKEK:
+        return None
+    try:
+        perc = float(v.replace(",", ".")) if v else float(FABER_ATVETEL_PERC_ALAP)
+    except ValueError:
+        perc = float(FABER_ATVETEL_PERC_ALAP)
+    return int(perc * 60) if perc > 0 else None
+
+
+def _gep_mert() -> bool:
+    """Jegyzett-e a Bridge már a gépi Faber lekérdezését (van-e mért alapja annak, hogy a relé „sorban áll”)."""
+    try:
+        import faber_kezbesites as fk
+        return fk.gep_posta() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _atvetel_hatarido(p: dict) -> None:
+    """A határidő után is csak sorban álló relé: a résztvevő egyszer `atvetel_jelzes`-t kap (`kuldendo`), az ellenőrzés
+    küldi ki. Kérelemmel, átvett vagy megválaszolt relével, csendes órában nem. Sosem dob."""
+    try:
+        hatar = faber_atvetel_s()
+        if hatar is None or p.get("atvetel_jelzes") or (p.get("ref") or {}).get("kerelem"):
+            return
+        if p.get("kezbesites") != "elkuldve" or not (p.get("ref") or {}).get("relay"):
+            return
+        most = _most()
+        eltelt = most - float(p.get("ido") or most)
+        if eltelt < hatar or _csendes(most):
+            return
+        p["atvetel_jelzes"] = {"ido": most, "kuldendo": True, "perc": int(eltelt // 60), "hatar_perc": hatar // 60}
+    except Exception as e:  # noqa: BLE001 — a jelzés kiegészítő réteg: a követést nem viheti el
+        logger.warning("coordinator: az átvételi határidő nem mérhető: %s", e)
+
+
+def atvetel_jelzes_szoveg(p: dict, get_db) -> str:
+    """A Kommandantnak szóló jelzés: a mért késés, a Faber életjelei, és hogy a kérés sorban marad. Sosem dob."""
+    j = p.get("atvetel_jelzes") or {}
+    rid = (p.get("ref") or {}).get("relay")
+    s = [f"A Fabernek szóló kérés {j.get('perc')} perce sorban áll: nincs mért átvétel és nincs válasz (relé #{rid}; "
+         f"a határidő {j.get('hatar_perc')} perc)."]
+    try:
+        import faber_kezbesites as fk
+        a = fk.allapot(get_db, n=0, most=datetime.fromtimestamp(_most(), tz=timezone.utc))
+        s += [m for m in a.get("mondatok") or [] if m.startswith(("A gépi Faber", "A felhős Faber", "Most "))]
+    except Exception as e:  # noqa: BLE001
+        s.append(f"A Faber állapotáról most nincs mért adat ({type(e).__name__}).")
+    s.append("A kérés sorban marad: amint a Faber kérdez, felveszi. Újra nem küldöm, mert kettőzné. Az ügyet tovább "
+             "figyelem, és a végén egy jelentésben szólok.")
+    return " ".join(s)
+
+
+async def _atvetel_jelzesek(fid: int, kuldeni: list[dict]) -> None:
+    """A határidőn túl sorban álló relék jelzése a Kommandantnak (ahol kérdezte; a kabinból indított csak a kabinba).
+    A `kuldendo` jelet a hívó már levette (egyszer megy). Sosem dob."""
+    get_db = _get_db()
+    for p in kuldeni:
+        try:
+            szoveg = atvetel_jelzes_szoveg(p, get_db)
+            f = await asyncio.to_thread(ff.fokonyv().olvas, fid)
+            if f is not None:
+                await ff._szol(f, "jelzes", szoveg)
+                logger.info("coordinator: %s — a Faber %s perce nem vette át a #%s relét, jelezve", ff.jel(fid),
+                            (p.get("atvetel_jelzes") or {}).get("perc"), (p.get("ref") or {}).get("relay"))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("coordinator: az átvételi jelzés nem ment ki (%s): %s", ff.jel(fid), e)
+
+
 def _frissit_ai_task(p: dict, get_db) -> None:
     tid = int((p.get("ref") or {}).get("task_id") or 0)
     conn = get_db()
@@ -841,7 +937,8 @@ def _frissit(f) -> tuple[list, list[str]]:
     for p in r:
         if p.get("allapot") in VEGALLAPOT or p.get("fajta") == "coordinator":
             continue
-        regi = (p.get("allapot"), (p.get("ref") or {}).get("kerelem"), p.get("faber_allapot"))
+        # 12-04 (Faber #26): a mért kézbesítés váltása (sorban → átvette) is az ügy történetébe kerül
+        regi = (p.get("allapot"), (p.get("ref") or {}).get("kerelem"), p.get("faber_allapot"), p.get("kezbesites"))
         try:
             if p["fajta"] == "faber" and get_db:
                 if foglalt is None:
@@ -858,7 +955,7 @@ def _frissit(f) -> tuple[list, list[str]]:
             continue
         p["allapot_nev"] = allapot_nev(p)
         p["eredmeny_rovid"] = _rovid(p.get("eredmeny"), 200)
-        if (p.get("allapot"), (p.get("ref") or {}).get("kerelem"), p.get("faber_allapot")) != regi:
+        if (p.get("allapot"), (p.get("ref") or {}).get("kerelem"), p.get("faber_allapot"), p.get("kezbesites")) != regi:
             kid = (p.get("ref") or {}).get("kerelem")
             valt.append(f"{p.get('nev')}{f' #{kid}' if kid and p['fajta'] == 'faber' else ''}: "
                         f"{FABER_ALLAPOT_NEV.get(str(p.get('faber_allapot') or '')) or p.get('faber_allapot') or p['allapot_nev']}")
@@ -992,6 +1089,7 @@ async def _ellenoriz_egyszer(fid: int) -> None:
         return
     uj_r, valt = await asyncio.to_thread(_frissit, f)
     bejott = list(f.bejovo)
+    jelzendo: list[dict] = []
 
     def fv(x):
         # összefésülés sorszám szerint: a frissítés közben hozzáadott résztvevő megmarad (nincs elveszett írás)
@@ -999,10 +1097,20 @@ async def _ellenoriz_egyszer(fid: int) -> None:
         x.resztvevok = [frissek.get(p.get("n"), p) for p in x.resztvevok]
         for v in valt:
             x.esemeny(v, "resztvevo", most=most)
+        jelzendo.clear()
+        for p in x.resztvevok:                 # 12-04 (Faber #26): az átvételi jelzés egyszer megy (a jel itt lekerül)
+            j = p.get("atvetel_jelzes")
+            if j and j.get("kuldendo"):
+                p["atvetel_jelzes"] = {**j, "kuldendo": False}
+                jelzendo.append(copy.deepcopy(p))
+                x.esemeny(f"{p.get('nev')}: {j.get('perc')} perce nincs mért átvétel és válasz — jelezve a "
+                          f"Kommandantnak", "resztvevo", most=most)
         x.bejovo = []
         x.ebresztes = most + KOVETES_S
         return x
     f = await asyncio.to_thread(_modosit, fid, fv)
+    if jelzendo:
+        await _atvetel_jelzesek(fid, jelzendo)
     if f is None or f.allapot != "dolgozik" or f.varakozas:
         return
     if float(f.ugy.get("deploy_ig") or 0) > most:
