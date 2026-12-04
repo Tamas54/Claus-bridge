@@ -11364,12 +11364,9 @@ def _probe_brave_scrape() -> selfdiag.ProbeResult:
     ok = r.status_code == 200 and ("Example Domain" in r.text or _LP_PROBA_JEL in r.text)
     if ok:
         return selfdiag.ProbeResult("scrape", True, f"render rendben ({mp:.0f} s)")
-    try:
-        hiba = str(((r.json() or {}).get("error") or {}).get("message") or "")[:120]
-    except Exception:  # noqa: BLE001
-        hiba = ""
-    return selfdiag.ProbeResult("scrape", False, f"a böngésző nem renderelt (HTTP {r.status_code}, {mp:.0f} s"
-                                + (f": {hiba}" if hiba else "") + ")" + _botlas_utoirat(botlasok))
+    import brave_proba  # 12-04 (Faber #27): a brave-mcp saját indoka (megszakító, kimenő-szűrő), nem csak „HTTP 200”
+    return selfdiag.ProbeResult("scrape", False, brave_proba.nem_renderelt(
+        r, mp, mcp_url=os.environ.get("BRAVE_MCP_URL", ""), keres=_proba_keres, utoirat=_botlas_utoirat(botlasok)))
 
 
 selfdiag.register_probe("brave_mcp", "scrape", _probe_brave_scrape)
