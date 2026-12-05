@@ -13,7 +13,8 @@ TÁROLÁS (Postgres a `pgtar`-on; DSN nélkül és teszt alatt memória, és ezt
 * `kassza_meres` tábla: minden mérés (api / kezi / becsles), `osszeg` NULL = ismeretlen, soha nem 0.
 * `bridge_kv`: a `RiasztasNaplo` (`kassza_naplo`), az óránkénti költés-könyv (`kassza_koltes`), a 402-ek
   (`kassza_402`), a szorzó (`kassza_szorzo`), a szonda-eredmények (`kassza_szonda`), a domain-lejáratok
-  (`kassza_lejarat`), az Admin API napi költése (`kassza_api_koltes`) és a napi kör napja (`kassza_kor`).
+  (`kassza_lejarat`), az Admin API napi költése (`kassza_api_koltes`), a napi kör napja (`kassza_kor`) és a
+  feltöltés-napló (`kassza_feltoltes`, Faber #28: mikor, mennyi, hány napot bírt — a 4b. szakasz).
 
 A KÖR (`cron_lepes`, naponta egyszer `KASSZA_KOR_ORA` (alap 9, Budapest) után, a csendes órákon kívül): minden
 szolgáltató megmérve → ahol nincs egyenleg-API, a kézi egyenleg mínusz a mért költés (× szorzó) → `kassza.riasztasok`
@@ -506,6 +507,220 @@ def lejaratok(kep: dict | None = None) -> dict:
     return _olvas(KV_LEJARAT, kep) or {}
 
 
+# ══ 4b. FELTÖLTÉS-NAPLÓ (Faber #28, 12-05) ═════════════════════════════════════════════════════════════════════════
+# MIÉRT: a Kommandant megkérdezte, hány napot bírt a Venice; a Kassza csak a mostani egyenleget és a 7 napos fogyást
+# ismerte, a memóriakeresés üres lett. HOGYAN: a napló a `bridge_kv` `kassza_feltoltes` kulcsán él (séma nélkül),
+# szolgáltatónként időrendben, három forrásból:
+# * „kimondott”: a Kommandant mondta (`kassza_set_balance` `feltoltes`, `datum`): az összeg pontos;
+# * „api-ugras”: két egymás utáni API-egyenleg között az egyenleg FELFELÉ ugrott (a pénz magától nem nő). Az összeg az
+#   ugrás + a közben mért költés (× szorzó), ezért becsült; az időpont a mérésé, amely látta (a napi kör: ±1 nap);
+# * „kezi-ugras”: ugyanez két kézi egyenleg között.
+# Egy feltöltés egyszer: ha két bejegyzés időszaka (`tol`–`ido`) átfed, az egy feltöltés. A kimondott összeg nyer, a
+# mért ugrás `merve`-ként mellé kerül: így a kimondott szám visszaellenőrzött. A 402 lezárja az utolsó feltöltést
+# (`elfogyott`). MIT AD: `kassza_forecast` egy hívásból: mikor, mennyi, hány napot bírt (vagy bír még).
+
+KV_FELTOLTES = "kassza_feltoltes"
+FELTOLTES_MIN_USD = 0.5               # ennél kisebb ugrás kerekítés vagy visszatérítés, nem feltöltés
+FELTOLTES_MEGORZES = 60               # szolgáltatónként ennyi bejegyzés marad
+FELTOLTES_EGYEZES_S = NAP             # a kimondott feltöltés az ennyivel korábban kezdődő mért ugrással egy (napi kör)
+_ZAR_FELTOLTES = threading.Lock()
+_FELTOLTES_HONNAN = {"kimondott": "a Kommandant száma", "api-ugras": "az API-egyenleg ugrásából",
+                     "kezi-ugras": "két kézi egyenleg különbségéből"}
+
+
+def feltoltesek(szolgaltato: str) -> list[dict]:
+    """A szolgáltató feltöltés-naplója időrendben (olvasási hibánál üres; a hibát az `_olvas` naplózza)."""
+    return sorted((dict(f) for f in (_olvas(KV_FELTOLTES) or {}).get(szolgaltato) or []), key=lambda f: float(f["ido"]))
+
+
+def _feltoltes_ir(szolgaltato: str, valtoztat) -> list[dict] | None:
+    """A napló EGYETLEN írási útja: zár alatt olvas → `valtoztat(lista)` (igazat ad, ha változtatott) → ír →
+    visszaolvas. A visszaolvasott lista jön vissza; a „rögzítve” csak erre mondható. Változás nélkül None."""
+    with _ZAR_FELTOLTES:
+        kv = _kv()
+        d = kv.olvas(KV_FELTOLTES) or {}
+        lista = [dict(f) for f in d.get(szolgaltato) or []]
+        if not valtoztat(lista):
+            return None
+        d[szolgaltato] = sorted(lista, key=lambda f: float(f["ido"]))[-FELTOLTES_MEGORZES:]
+        kv.ir(KV_FELTOLTES, d)
+        return (kv.olvas(KV_FELTOLTES) or {}).get(szolgaltato) or []
+
+
+def _atfed(a: dict, b: dict) -> bool:
+    """Két bejegyzés időszaka (`tol`, `ido`] átfed-e: akkor ugyanaz a feltöltés."""
+    return float(a["tol"]) < float(b["ido"]) and float(b["tol"]) < float(a["ido"])
+
+
+def _merve(j: dict) -> dict:
+    return {k: j.get(k) for k in ("forras", "osszeg", "ugras", "koltes_kozben", "elotte", "utana", "tol", "ido")}
+
+
+def _ugrasok(sorok: list[dict], forras: str) -> list[tuple[dict, dict]]:
+    """Az azonos forrású (api | kezi) ismert mérések egymás utáni párjai, ahol az egyenleg felfelé ugrott."""
+    ismert = [s for s in sorted(sorok, key=lambda s: float(s["ido"]))
+              if s["forras"] == forras and s["osszeg"] is not None]
+    return [(e, k) for e, k in zip(ismert, ismert[1:]) if float(k["osszeg"]) - float(e["osszeg"]) >= FELTOLTES_MIN_USD]
+
+
+def feltoltes_eszlel(szolgaltato: str, *, most: float | None = None, sorok: list[dict] | None = None) -> list[dict]:
+    """A mérések felfelé ugrásaiból a még naplózatlan feltöltések a naplóba. Idempotens: a már naplózott időszakot
+    kihagyja, így az első futás a tárolt mérések egészét visszamenőleg bejárja. Az új (vagy a mért ugrással kiegészített
+    kimondott) bejegyzések jönnek vissza."""
+    most = most or time.time()
+    sorok = meres_tar().listaz(szolgaltato, tol=0.0) if sorok is None else sorok
+    naplo = feltoltesek(szolgaltato)
+    jeloltek: list[dict] = []
+    for forras in ("api", "kezi"):                       # az API előbb: a kézi pár hosszabb időszakot fog át
+        for e, k in _ugrasok(sorok, forras):
+            j = {"tol": float(e["ido"]), "ido": float(k["ido"])}
+            if any(_atfed(f, j) and (f.get("forras") != "kimondott" or f.get("merve")) for f in naplo + jeloltek):
+                continue                                 # már a naplóban
+            ugras = float(k["osszeg"]) - float(e["osszeg"])
+            koltesek, honnan = napi_koltesek(szolgaltato, tol=j["tol"], most=j["ido"])
+            sz = szorzo(szolgaltato)[0]
+            kozben = round(sum(u for _, u in koltesek) * sz, 4)
+            j.update({"osszeg": round(ugras + kozben, 2), "penznem": k.get("penznem") or "USD", "becsult": True,
+                      "forras": f"{forras}-ugras", "elotte": float(e["osszeg"]), "utana": float(k["osszeg"]),
+                      "ugras": round(ugras, 4), "koltes_kozben": kozben, "koltes_forras": honnan, "szorzo": sz,
+                      "rogzitve": most, "kulcs": f"{forras}-ugras:{float(k['ido']):.0f}"})
+            jeloltek.append(j)
+    if not jeloltek:
+        return []
+    uj: list[dict] = []
+
+    def valtoztat(lista: list[dict]) -> bool:
+        for j in jeloltek:
+            masik = next((f for f in lista if _atfed(f, j)), None)
+            if masik is None:
+                lista.append(j)
+                uj.append(j)
+            elif masik.get("forras") == "kimondott" and not masik.get("merve"):
+                masik["merve"] = _merve(j)
+                masik["ido"], masik["tol"] = min(float(masik["ido"]), j["ido"]), min(float(masik["tol"]), j["tol"])
+                uj.append(masik)
+        return bool(uj)
+
+    _feltoltes_ir(szolgaltato, valtoztat)
+    return uj
+
+
+def feltoltes_rogzit(szolgaltato: str, osszeg: float, *, ido: float, most: float, penznem: str = "USD",
+                     utana: float | None = None) -> dict:
+    """A Kommandant kimondott feltöltése. Ha egy mért ugrás ugyanazt az időszakot fedi, az a `merve` alá kerül, a
+    kimondott összeg marad. Visszaolvasással: ha a bejegyzés nincs a naplóban, dob (a hívó kimondja)."""
+    rec = {"ido": float(ido), "tol": float(ido) - FELTOLTES_EGYEZES_S, "osszeg": round(float(osszeg), 2),
+           "penznem": penznem, "becsult": False, "forras": "kimondott", "rogzitve": most,
+           "kulcs": f"kimondott:{most:.3f}", **({"utana": float(utana)} if utana is not None else {})}
+
+    def valtoztat(lista: list[dict]) -> bool:
+        masik = next((f for f in lista if f.get("forras") != "kimondott" and _atfed(f, rec)), None)
+        if masik is not None:
+            rec["merve"] = _merve(masik)
+            rec["ido"], rec["tol"] = min(rec["ido"], float(masik["ido"])), min(rec["tol"], float(masik["tol"]))
+            rec.setdefault("elotte", masik.get("elotte"))
+            if masik.get("elfogyott"):
+                rec["elfogyott"] = masik["elfogyott"]
+            lista.remove(masik)
+        lista.append(rec)
+        return True
+
+    vissza = _feltoltes_ir(szolgaltato, valtoztat) or []
+    if not any(f.get("kulcs") == rec["kulcs"] for f in vissza):
+        raise RuntimeError("a feltöltés visszaolvasva nincs a naplóban")
+    return rec
+
+
+def _feltoltes_elfogyott(szolgaltato: str, most: float) -> None:
+    """A 402 lezárja az utolsó feltöltést: eddig bírta. SOHA nem dob (a 402-riasztást nem állíthatja meg)."""
+    def valtoztat(lista: list[dict]) -> bool:
+        if not lista:
+            return False
+        utolso = max(lista, key=lambda f: float(f["ido"]))
+        if utolso.get("elfogyott") or float(utolso["ido"]) >= most:
+            return False
+        utolso["elfogyott"] = most
+        return True
+    try:
+        _feltoltes_ir(szolgaltato, valtoztat)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("kassza: a feltöltés vége nem jegyezhető fel (%s): %s", szolgaltato, e)
+
+
+def _feltoltes_horog(szolgaltato: str, most: float) -> None:
+    """A napi kör és a kézi egyenleg horga: a mért ugrások a naplóba. SOHA nem dob."""
+    try:
+        uj = feltoltes_eszlel(szolgaltato, most=most)
+        if uj:
+            logger.info("kassza: %s — %d feltöltés a naplóba (mért ugrás)", szolgaltato, len(uj))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("kassza: a feltöltések nem észlelhetők (%s): %s", szolgaltato, e)
+
+
+def feltoltes_tartamok(szolgaltato: str, *, most: float, n402: dict | None = None,
+                       napok_hatra: float | None = None) -> list[dict]:
+    """Minden feltöltéshez a `tartam`: elfogyott (402-ig, ennyi napot bírt) | kovetkezoig (a következő feltöltésig) |
+    tart (eddig ennyi nap, és a mostani ütemmel még ennyi)."""
+    lista = feltoltesek(szolgaltato)
+    ki = []
+    for i, f in enumerate(lista):
+        kezd, kov = float(f["ido"]), (lista[i + 1] if i + 1 < len(lista) else None)
+        vege = f.get("elfogyott")
+        if vege is None and kov is None and n402 and float(n402.get("elso") or 0) > kezd:
+            vege = n402["elso"]
+        if vege is not None and (kov is None or float(vege) <= float(kov["ido"])):
+            t = {"allapot": "elfogyott", "napok": (float(vege) - kezd) / NAP, "vege": float(vege)}
+        elif kov is not None:
+            maradt = kov.get("elotte") if kov.get("elotte") is not None else (kov.get("merve") or {}).get("elotte")
+            t = {"allapot": "kovetkezoig", "napok": (float(kov["ido"]) - kezd) / NAP, "vege": float(kov["ido"]),
+                 "maradt": maradt}
+        else:
+            t = {"allapot": "tart", "napok": (most - kezd) / NAP, "hatra": napok_hatra}
+        ki.append({**f, "tartam": t})
+    return ki
+
+
+def _feltoltes_sor(f: dict) -> str:
+    penznem = f.get("penznem") or "USD"
+    osszeg = f.get("osszeg")
+    mennyi = "összeg ismeretlen" if osszeg is None else \
+        f"{'~' if f.get('becsult') else ''}+{float(osszeg):.2f} {penznem}"
+    honnan = _FELTOLTES_HONNAN.get(f.get("forras"), f.get("forras") or "")
+    if f.get("becsult") and f.get("ugras") is not None:
+        honnan += f": ugrás {float(f['ugras']):.2f} + közben mért költés {float(f.get('koltes_kozben') or 0):.2f}"
+    m = f.get("merve") or {}
+    if m.get("osszeg") is not None:
+        honnan += f"; a mérés ~{float(m['osszeg']):.2f}-et látott"
+    t = f["tartam"]
+    if t["allapot"] == "elfogyott":
+        napi = f", napi ~{float(osszeg) / t['napok']:.2f}" if osszeg and t["napok"] >= 0.1 else ""
+        mi = f"{t['napok']:.1f} napot bírt (elfogyott: {_bp_ido(t['vege'])}{napi})"
+    elif t["allapot"] == "kovetkezoig":
+        mi = f"a következő feltöltésig {t['napok']:.1f} nap" + (
+            f" (akkor még {float(t['maradt']):.2f} {penznem} volt rajta)" if t.get("maradt") is not None else "")
+    elif t.get("hatra") is not None:
+        mi = (f"még tart: eddig {t['napok']:.1f} nap, a mostani ütemmel még ~{t['hatra']:.0f} nap → összesen "
+              f"~{t['napok'] + t['hatra']:.0f} nap")
+    else:
+        mi = f"még tart: eddig {t['napok']:.1f} nap (a hátralévő napok fogyási ütem nélkül nem becsülhetők)"
+    jel = "~" if f.get("forras") != "kimondott" else ""
+    return f"{jel}{_bp_ido(float(f['ido']), '%Y-%m-%d %H:%M')}, {mennyi} ({honnan}) → {mi}"
+
+
+def feltoltes_szoveg(szolgaltato: str, *, most: float, n402: dict | None = None, napok_hatra: float | None = None,
+                     teljes: bool = True) -> str:
+    """A napló szövege a `kassza_forecast`-hoz. `teljes`: az utolsó + a korábbi négy; különben csak az utolsó, és üres
+    napló esetén semmi (a mindenkiről szóló áttekintést nem terheli)."""
+    lista = feltoltes_tartamok(szolgaltato, most=most, n402=n402, napok_hatra=napok_hatra)
+    if not lista:
+        return ("  Feltöltés-napló: még üres (a napi kör az API-egyenleg ugrásából magától felveszi; a Kommandant "
+                "feltöltése: kassza_set_balance feltoltes)." if teljes else "")
+    sorok = [f"  Utolsó feltöltés: {_feltoltes_sor(lista[-1])}."]
+    if teljes and len(lista) > 1:
+        sorok.append("  Korábban: " + " | ".join(_feltoltes_sor(f) for f in reversed(lista[-5:-1])) + ".")
+    return "\n".join(sorok)
+
+
 # ══ 5. A KÖR ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 
 def _szonda(szolgaltato: str, e: ad.Eredmeny) -> None:
@@ -700,6 +915,7 @@ def kor_szinkron(*, most: float | None = None, http=None) -> list[kassza.Riaszta
         for n in figyelt():
             if SZOLGALTATOK.get(n, {}).get("fajta") == "egyenleg":
                 _becsul(n, most)
+                _feltoltes_horog(n, most)                  # Faber #28: a mért ugrás feltöltés-napló lesz
         try:
             _lejarat_frissit(http, most)
         except Exception as e:  # noqa: BLE001
@@ -820,6 +1036,7 @@ async def riaszt_402(n: str, uzenet: str = "", *, most: float | None = None) -> 
             # történt (helyreállás a kézi szám után), az ismeretlen összeg miatt nem
             if kezi and kezi["ido"] < most and float(sor.get("helyreallt") or 0) <= kezi["ido"]:
                 _kalibral(n, float(kezi["osszeg"]), tol=kezi["ido"], most=most, miert="402")
+            _feltoltes_elfogyott(n, most)                 # Faber #28: az utolsó feltöltés eddig bírta
             sor = {"elso": most}
         sor.update({"utolso": most, "uzenet": ad._tiszta(uzenet)[:160]})
         sor.pop("helyreallt", None)
@@ -930,16 +1147,20 @@ ESZKOZ_DEFS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": ESZKOZ_FORECAST,
-        "description": "KASSZA: mikor fogy el — napi fogyás (7 nap), napok hátra, várható dátum, a becslés alapja.",
+        "description": ("KASSZA: mikor fogy el — napi fogyás (7 nap), napok hátra, várható dátum, a becslés alapja; "
+                        "és a feltöltés-napló: mikor, mennyit töltöttek fel, hány napot bírt (bír még) egy feltöltés."),
         "parameters": {"type": "object", "properties": {
             "szolgaltato": {"type": "string", "description": f"Elhagyható; {_NEV_LEIRAS}."}}}}},
     {"type": "function", "function": {
         "name": ESZKOZ_SET,
-        "description": ("KASSZA: kézi egyenleg rögzítése (ahol nincs egyenleg-API), vagy egy domain lejárata. CSAK a "
-                        "Kommandant kimondott számával; becsülni, kitalálni tilos."),
+        "description": ("KASSZA: kézi egyenleg rögzítése (ahol nincs egyenleg-API), a Kommandant feltöltése (összeg, "
+                        "nap), vagy egy domain lejárata. CSAK a Kommandant kimondott számával; becsülni, kitalálni tilos."),
         "parameters": {"type": "object", "properties": {
             "szolgaltato": {"type": "string", "description": _NEV_LEIRAS},
             "osszeg": {"type": "number", "description": "Az egyenleg (a Kommandant száma)."},
+            "feltoltes": {"type": "number", "description": ("A feltöltött összeg (a Kommandant száma) — a "
+                                                             "feltöltés-naplóba; egyenleg nélkül is megadható.")},
+            "datum": {"type": "string", "description": "A feltöltés napja (ÉÉÉÉ-HH-NN), ha nem ma volt."},
             "penznem": {"type": "string", "description": "Elhagyható; alap USD."},
             "lejarat": {"type": "string", "description": "Domainnél: a lejárat napja (ÉÉÉÉ-HH-NN)."},
         }, "required": ["szolgaltato"]}}},
@@ -1035,22 +1256,31 @@ def forecast_szoveg(szolgaltato: str = "", *, most: float | None = None) -> str:
     ki = []
     for n in nevek:
         a, x = allapot(n, most=most)
-        if a.egyenleg is None:
-            ki.append(f"{n}: nincs előrejelzés — {a.megjegyzes or 'ismeretlen egyenleg'}"
-                      + (f" ({x['kell']})" if x.get("kell") else ""))
-            continue
-        if not a.napi_fogyas:
-            ki.append(f"{n}: {'~' if a.becsult else ''}{a.egyenleg:.2f} {a.penznem}; fogyási ütem még nincs "
-                      f"({a.megjegyzes or 'két mérés kell legalább egy nap különbséggel'})")
-            continue
-        elfogy = most + (a.napok_hatra or 0) * NAP
-        kuszob = (RiasztasNaplo.szotarbol(_kv().olvas(KV_NAPLO)).kuszob.get(n))
-        alap = (f"kézi {x['kezi']['osszeg']:.2f} ({_bp_ido(x['kezi']['ido'])}) − {x['koltes_forras']} × "
-                f"{x['szorzo']:.2f} ({x['szorzo_forras']})" if x.get("mod") == "kezi" else "API-mérések")
-        ki.append(f"{n}: {'~' if a.becsult else ''}{a.egyenleg:.2f} {a.penznem}, napi ~{a.napi_fogyas:.2f} "
-                  f"(7 nap) → kb. {a.napok_hatra:.0f} nap, várhatóan {_bp_ido(elfogy, '%Y-%m-%d')} körül fogy el. "
-                  f"Alap: {alap}. Riasztás 7 és 3 napnál" + (f" (a {kuszob} napos már kiment)" if kuszob else "") + ".")
+        ki.append(_elorejelzes(n, a, x, most))
+        try:                                              # Faber #28: a feltöltés-napló, hány napot bírt
+            fs = feltoltes_szoveg(n, most=most, n402=x.get("402"), napok_hatra=a.napok_hatra, teljes=bool(szolgaltato))
+        except Exception as e:  # noqa: BLE001 — a napló hibája az előrejelzést nem viszi
+            logger.warning("kassza: a feltöltés-napló nem olvasható (%s): %s", n, e)
+            fs = "  Feltöltés-napló: most nem olvasható." if szolgaltato else ""
+        if fs:
+            ki.append(fs)
     return "\n".join(ki) or "Nincs figyelt szolgáltató."
+
+
+def _elorejelzes(n: str, a: kassza.Allapot, x: dict, most: float) -> str:
+    if a.egyenleg is None:
+        return (f"{n}: nincs előrejelzés — {a.megjegyzes or 'ismeretlen egyenleg'}"
+                + (f" ({x['kell']})" if x.get("kell") else ""))
+    if not a.napi_fogyas:
+        return (f"{n}: {'~' if a.becsult else ''}{a.egyenleg:.2f} {a.penznem}; fogyási ütem még nincs "
+                f"({a.megjegyzes or 'két mérés kell legalább egy nap különbséggel'})")
+    elfogy = most + (a.napok_hatra or 0) * NAP
+    kuszob = (RiasztasNaplo.szotarbol(_kv().olvas(KV_NAPLO)).kuszob.get(n))
+    alap = (f"kézi {x['kezi']['osszeg']:.2f} ({_bp_ido(x['kezi']['ido'])}) − {x['koltes_forras']} × "
+            f"{x['szorzo']:.2f} ({x['szorzo_forras']})" if x.get("mod") == "kezi" else "API-mérések")
+    return (f"{n}: {'~' if a.becsult else ''}{a.egyenleg:.2f} {a.penznem}, napi ~{a.napi_fogyas:.2f} "
+            f"(7 nap) → kb. {a.napok_hatra:.0f} nap, várhatóan {_bp_ido(elfogy, '%Y-%m-%d')} körül fogy el. "
+            f"Alap: {alap}. Riasztás 7 és 3 napnál" + (f" (a {kuszob} napos már kiment)" if kuszob else "") + ".")
 
 
 def _datum(s: str) -> float | None:
@@ -1078,33 +1308,79 @@ def set_balance(args: dict, *, most: float | None = None) -> str:
         uj = ertekel(most=most)
         return f"Rögzítve: {n} lejár {_bp_ido(lejar, '%Y-%m-%d')} (kézi)." + _uj_szoveg(uj)
     try:
-        osszeg = float(str(a.get("osszeg")).replace(",", ".").replace(" ", ""))
-    except (TypeError, ValueError):
+        osszeg = _szam_arg(a.get("osszeg"))
+        feltoltes = _szam_arg(a.get("feltoltes"))
+    except ValueError:
+        return _hiba("az összeg és a feltöltés szám legyen (a Kommandant kimondott száma)")
+    if osszeg is None and feltoltes is None:
         return _hiba("az összeg szám legyen (a Kommandant kimondott száma)")
-    if not 0 <= osszeg < 1_000_000:
+    if osszeg is not None and not 0 <= osszeg < 1_000_000:
         return _hiba("az összeg 0 és 1 000 000 között legyen")
+    if feltoltes is not None and not 0 < feltoltes < 1_000_000:
+        return _hiba("a feltöltés 0 és 1 000 000 között legyen (pozitív)")
+    ido_f = most                                         # a feltöltés ideje: ma, vagy a kimondott nap dele
+    if a.get("datum"):
+        nap = _datum(a.get("datum") or "")
+        if feltoltes is None or nap is None or nap > most or most - nap > 366 * NAP:
+            return _hiba("a `datum` a feltöltés napja (ÉÉÉÉ-HH-NN, az elmúlt egy évből), `feltoltes`-sel együtt")
+        ido_f = min(most, nap + 12 * 3600)
     penznem = (str(a.get("penznem") or "").strip().upper()[:8]) or "USD"
-    tar = meres_tar()
-    sorok = tar.listaz(n, tol=most - ABLAK_NAP * NAP)
-    elozo = _utolso_kezi(sorok)
-    tar.rogzit(n, Meres(most, osszeg, forras="kezi"), penznem=penznem, adat={"kezi": True})
     jegyzet = ""
-    if elozo and osszeg < float(elozo["osszeg"]):
-        sz = _kalibral(n, float(elozo["osszeg"]) - osszeg, tol=elozo["ido"], most=most, miert="két kézi egyenleg")
-        if sz:
-            jegyzet = f" A szorzó: {sz:.2f} (a valódi költés ennyiszerese a Bridge könyvének)."
+    if osszeg is not None:
+        tar = meres_tar()
+        sorok = tar.listaz(n, tol=most - ABLAK_NAP * NAP)
+        elozo = _utolso_kezi(sorok)
+        tar.rogzit(n, Meres(most, osszeg, forras="kezi"), penznem=penznem, adat={"kezi": True})
+        if elozo:            # a valódi költés a két kézi szám között; a közbeni kimondott feltöltés hozzájön
+            valodi = float(elozo["osszeg"]) - osszeg + (feltoltes if feltoltes and ido_f > elozo["ido"] else 0.0)
+            sz = _kalibral(n, valodi, tol=elozo["ido"], most=most, miert="két kézi egyenleg") if valodi > 0 else None
+            if sz:
+                jegyzet = f" A szorzó: {sz:.2f} (a valódi költés ennyiszerese a Bridge könyvének)."
     try:
         kv = _kv()
         d = kv.olvas(KV_402) or {}
-        if n in d and d[n].get("helyreallt") is None and osszeg > 0.5:
+        van_penz = osszeg > 0.5 if osszeg is not None else \
+            bool(feltoltes and feltoltes > 0.5 and n in d and ido_f >= float(d[n].get("elso") or 0))
+        if n in d and d[n].get("helyreallt") is None and van_penz:
             d[n]["helyreallt"] = most                    # a Kommandant száma szerint van pénz: a 402-sorozat lezárul
             kv.ir(KV_402, d)
     except Exception as e:  # noqa: BLE001
         logger.warning("kassza: a 402-jel nem zárható: %s", e)
+    reszek = [f"Rögzítve: {n} {osszeg:.2f} {penznem} (kézi, {_bp_ido(most)}).{jegyzet}"] if osszeg is not None else []
+    if feltoltes is not None:
+        try:
+            rec = feltoltes_rogzit(n, feltoltes, ido=ido_f, most=most, penznem=penznem, utana=osszeg)
+        except Exception as e:  # noqa: BLE001 — kimondva, nem „rögzítve”
+            logger.warning("kassza: a feltöltés nem került a naplóba (%s): %s", n, e)
+            rec = None
+            reszek.append(f"A feltöltés NEM került a naplóba ({type(e).__name__}).")
+    if osszeg is not None:
+        _feltoltes_horog(n, most)                        # két kézi szám közti ugrás (a kimondotthoz `merve`-ként)
+    if feltoltes is not None and rec is not None:
+        rec = next((f for f in feltoltesek(n) if f.get("kulcs") == rec["kulcs"]), None)   # visszaolvasás
+        if rec is None:
+            reszek.append("A feltöltés visszaolvasva nincs a naplóban.")
+        else:
+            m = rec.get("merve") or {}
+            reszek.append(f"Feltöltés a naplóban: {n} +{feltoltes:.2f} {penznem} ({_bp_ido(rec['ido'])}"
+                          + (f"; a mért ugrás ~{float(m['osszeg']):.2f}" if m.get("osszeg") is not None else "")
+                          + ").")
     uj = ertekel(most=most)
-    allap, _ = allapot(n, most=most)
-    return (f"Rögzítve: {n} {osszeg:.2f} {penznem} (kézi, {_bp_ido(most)}).{jegyzet} Most: {allap.sor()}."
-            + _uj_szoveg(uj))
+    allap, x = allapot(n, most=most)
+    reszek.append(f"Most: {allap.sor()}.")
+    if osszeg is None and x.get("mod") == "kezi":
+        reszek.append("Kézi úton a feltöltés az egyenleget nem írja át: az új egyenleget is add meg.")
+    return " ".join(reszek) + _uj_szoveg(uj)
+
+
+def _szam_arg(v) -> float | None:
+    """Az eszköz-argumentum száma: hiányzó → None; nem szám → ValueError."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    try:
+        return float(str(v).replace(",", ".").replace(" ", ""))
+    except (TypeError, ValueError) as e:
+        raise ValueError(str(v)) from e
 
 
 def _uj_szoveg(uj: list[kassza.Riasztas]) -> str:
