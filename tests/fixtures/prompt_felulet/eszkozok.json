@@ -2162,7 +2162,7 @@
  },
  {
   "defer_loading": true,
-  "description": "KASSZA: mikor fogy el — napi fogyás (7 nap), napok hátra, várható dátum, a becslés alapja.",
+  "description": "KASSZA: mikor fogy el — napi fogyás (7 nap), napok hátra, várható dátum, a becslés alapja; és a feltöltés-napló: mikor, mennyit töltöttek fel, hány napot bírt (bír még) egy feltöltés.",
   "input_schema": {
    "properties": {
     "szolgaltato": {
@@ -2176,9 +2176,17 @@
  },
  {
   "defer_loading": true,
-  "description": "KASSZA: kézi egyenleg rögzítése (ahol nincs egyenleg-API), vagy egy domain lejárata. CSAK a Kommandant kimondott számával; becsülni, kitalálni tilos.",
+  "description": "KASSZA: kézi egyenleg rögzítése (ahol nincs egyenleg-API), a Kommandant feltöltése (összeg, nap), vagy egy domain lejárata. CSAK a Kommandant kimondott számával; becsülni, kitalálni tilos.",
   "input_schema": {
    "properties": {
+    "datum": {
+     "description": "A feltöltés napja (ÉÉÉÉ-HH-NN), ha nem ma volt.",
+     "type": "string"
+    },
+    "feltoltes": {
+     "description": "A feltöltött összeg (a Kommandant száma) — a feltöltés-naplóba; egyenleg nélkül is megadható.",
+     "type": "number"
+    },
     "lejarat": {
      "description": "Domainnél: a lejárat napja (ÉÉÉÉ-HH-NN).",
      "type": "string"
