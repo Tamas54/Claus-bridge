@@ -638,6 +638,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 12-02 (kepessegek.py): az önismeret — „mit tudsz”, „mutasd be magad / a SIABOT-ot”, „ki vagy” → a `szandek()`
     # tölti elő; a lap a futó kódból áll össze (a régi memória-leírás meghaladott)
     "onismeret": __import__("kepessegek").REJTETT_KATEGORIA,
+    # 12-05 (csalad_hasznalat.py): Réka, Anna, Bella használata tartalom nélkül — „Réka használta a rendszert?”; a
+    # név + használat szavára a kód tölti elő (`csalad_hasznalat.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "csalad": __import__("csalad_hasznalat").REJTETT_KATEGORIA,
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

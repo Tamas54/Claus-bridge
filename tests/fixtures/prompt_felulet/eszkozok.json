@@ -2803,6 +2803,26 @@
  },
  {
   "defer_loading": true,
+  "description": "A CSALÁD (Réka, Anna, Bella) Bridge-használata, TARTALOM NÉLKÜL: az Olvasóteremben hány üzenetet írt, mikor először és utoljára, az utolsó 14 nap az előzőhöz képest; az MCP-úton (a saját Claude-jából) mikor hívott utoljára eszközt; a költése az utolsó 30 napban és ma. Arra a kérdésre, hogy „használta-e”, ez a forrás — ne a tudásbázisból következtess. A válaszban mondd ki az időpontokat.",
+  "input_schema": {
+   "properties": {
+    "ki": {
+     "description": "Elhagyható; üresen mindhárom.",
+     "enum": [
+      "Réka",
+      "Anna",
+      "Bella",
+      ""
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "csalad_hasznalat"
+ },
+ {
+  "defer_loading": true,
   "description": "Egy ```openui blokk (diagram, táblázat, kártya, idővonal) a Kommandant Studiójába: tiszta, nagy felbontású kép (PNG + SVG) és mellé az adatai. Diasorhoz, dokumentumhoz. Előtte gépi minőségkapu (kirajzolódott, nincs kilógó felirat, olvasható, a diagramnak címe és egysége van); ha bukik, egyszer javít, és ha így sem jó, a válasz megmondja, mi a baj — akkor javítsd a blokkot. A válasz `file_id`-je és `edit_url`-je a Studio-eszközöknek (insert_image, pptx_build) megy tovább.",
   "input_schema": {
    "properties": {
