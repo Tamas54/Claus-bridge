@@ -150,7 +150,7 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "telegram_fajl": "tervezet",            # a Kommandant SAJÁT Telegramjára megy
     "analyze_upload": "olvas",
     "mnb_rates": "olvas", "market_quote": "olvas", "fred_data": "olvas", "policy_rates": "olvas",
-    "econ_calendar": "olvas",
+    "econ_calendar": "olvas", "piac_idosor": "olvas",
     "dontes_szimulator": "tervezet",
     # ── a hurok belső eszközei ──
     "eszkoztar": "olvas", "eredmeny_lapoz": "olvas",

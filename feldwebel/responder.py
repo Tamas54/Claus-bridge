@@ -414,6 +414,16 @@ TOOLS = [
             "symbol": {"type": "string", "description": "Ticker: EURHUF=X, OTP.BD, ^BUX.BD, ^GSPC, GC=F (arany), BZ=F (Brent), BTC-USD, ^TNX (US 10Y)"},
         }, "required": ["symbol"]}}},
     {"type": "function", "function": {
+        # 12-06 (a Kommandant: „Van összefüggésben az arannyal?”): halasztott, a `makro` kategóriában — a mag nem nő
+        "name": "piac_idosor", "description": ("Piaci TENDENCIA és ÖSSZEFÜGGÉS napi záróárakból (Yahoo Finance): változás, "
+                                               "csúcs, mélypont, ingadozás, trendpontok; `compare`-rel a két eszköz napi "
+                                               "hozamainak korrelációja (teljes, 90 és 30 nap). Az eszköz számol."),
+        "parameters": {"type": "object", "properties": {
+            "symbol": {"type": "string", "description": "Ticker, mint a market_quote-nál (BTC-USD, GC=F, ^GSPC, EURHUF=X)"},
+            "compare": {"type": "string", "description": "Második ticker az összevetéshez (pl. GC=F)"},
+            "period": {"type": "string", "enum": ["1mo", "3mo", "6mo", "1y", "2y", "5y"], "default": "6mo"},
+        }, "required": ["symbol"]}}},
+    {"type": "function", "function": {
         "name": "fred_data", "description": "FRED makro idősorok: US kamatok, infláció, GDP, munkanélküliség, hozamok, M2, VIX, stb.",
         "parameters": {"type": "object", "properties": {
             "series_id": {"type": "string", "description": "FRED ID: UNRATE, DGS10, DGS2, T10Y2Y, CPIAUCSL, GDP, DFF, MORTGAGE30US, UMCSENT, M2SL, VIXCLS"},
@@ -1444,6 +1454,9 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     # írás, küldés, beállítás…) hibát adott, a válasz végére determinisztikusan odakerül — akármit mond a modell.
     if final_content:
         final_content += bukott_lepesek(hopsz_kor.hivasok)
+        # 12-06: a szám előtti névelő a kiejtés szerint („a 52 hetes” → „az 52 hetes”) — determinisztikus (nevelo.py)
+        import nevelo as _nevelo
+        final_content = _nevelo.javit(final_content)
     # HOPSZ: a kör eszközhibái és a válasz („nem tudom, mi a …”, „nincs … eszközöm”) — determinisztikus, sosem dob
     _hopsz_mid = hopsz_kor.vege(final_content, vedett=vedett)
     # COORDINATOR (11-30): a HOPSZ a Kommandant kérését adja át a Fabernek — az ügygazda viszi végig (coordinator.py)
@@ -1705,6 +1718,32 @@ async def _policy_rates_macro(countries: str) -> dict | None:
         return None
     return {"forras": "StatData get_macro_indicator (policy_rate; HU: az MNB saját honlapja)", "kamatok": kamatok,
             "hianyzik": [c for c, v in eredm.items() if not v]}
+
+
+async def _piac_idosor(args: dict) -> str:
+    """`market_quote` `period`-dal / `compare`-rel: idősor-összegzés és korreláció (piac_idosor.py). Sosem dob."""
+    import piac_idosor as _pi
+    idoszak = _pi.idoszak(args.get("period"))
+    jelek = [s for s in (str(args.get("symbol") or "").strip(), str(args.get("compare") or "").strip()) if s][:2]
+    if not jelek:
+        return json.dumps({"error": "hiányzik a symbol"}, ensure_ascii=False)
+
+    async def egy(jel: str):
+        r = await _econ_via_statdata("market_quote", {"symbol": jel, "action": "history", "period": idoszak,
+                                                      "interval": "1d"})
+        if isinstance(r, str):
+            try:
+                r = json.loads(r)
+            except ValueError:
+                r = None
+        return _pi.zaroarak(r)
+
+    sorok = await asyncio.gather(*(egy(j) for j in jelek))
+    ki: dict = {"forras": "Yahoo Finance napi záróárak (StatData yfinance history)", "period": idoszak,
+                "eszkozok": [_pi.osszegez(j, s) for j, s in zip(jelek, sorok)]}
+    if len(jelek) == 2:
+        ki["osszefugges"] = _pi.korrelacio(jelek[0], sorok[0], jelek[1], sorok[1])
+    return json.dumps(ki, ensure_ascii=False, default=str)
 
 
 async def _econ_via_statdata(name: str, args: dict):
@@ -3109,6 +3148,11 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"error": str(e)})
 
     # ── Közgazdasági adat-toolok (Makronóm) ──────────────────────────
+    if name == "piac_idosor":
+        # 12-06: TENDENCIA ÉS ÖSSZEFÜGGÉS — napi záróárak a StatData yfinance history-jából, a számítás
+        # determinisztikus (piac_idosor.py); a modell nem harmadik fél cikkéből idéz korrelációt
+        logger.info("ECON TOOL CALLED: %s args=%s", name, args)
+        return await _piac_idosor(args)
     if name in ("mnb_rates", "market_quote", "fred_data", "policy_rates", "econ_calendar"):
         logger.info("ECON TOOL CALLED: %s args=%s", name, args)
         # ELOSZOR A STATDATA. Lasd `_econ_via_statdata` — egy ut, nem ot.

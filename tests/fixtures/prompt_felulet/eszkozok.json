@@ -962,6 +962,39 @@
  },
  {
   "defer_loading": true,
+  "description": "Piaci TENDENCIA és ÖSSZEFÜGGÉS napi záróárakból (Yahoo Finance): változás, csúcs, mélypont, ingadozás, trendpontok; `compare`-rel a két eszköz napi hozamainak korrelációja (teljes, 90 és 30 nap). Az eszköz számol.",
+  "input_schema": {
+   "properties": {
+    "compare": {
+     "description": "Második ticker az összevetéshez (pl. GC=F)",
+     "type": "string"
+    },
+    "period": {
+     "default": "6mo",
+     "enum": [
+      "1mo",
+      "3mo",
+      "6mo",
+      "1y",
+      "2y",
+      "5y"
+     ],
+     "type": "string"
+    },
+    "symbol": {
+     "description": "Ticker, mint a market_quote-nál (BTC-USD, GC=F, ^GSPC, EURHUF=X)",
+     "type": "string"
+    }
+   },
+   "required": [
+    "symbol"
+   ],
+   "type": "object"
+  },
+  "name": "piac_idosor"
+ },
+ {
+  "defer_loading": true,
   "description": "FRED makro idősorok: US kamatok, infláció, GDP, munkanélküliség, hozamok, M2, VIX, stb.",
   "input_schema": {
    "properties": {

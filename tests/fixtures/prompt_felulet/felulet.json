@@ -1,6 +1,6 @@
 {
  "feldwebel": {
-  "eszkoz_db": 91,
+  "eszkoz_db": 92,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -28,6 +28,7 @@
    "telegram_fajl",
    "send_file_email",
    "analyze_upload",
+   "piac_idosor",
    "fred_data",
    "policy_rates",
    "econ_calendar",
@@ -101,7 +102,7 @@
   "rendszer_token": 5357
  },
  "leutnant": {
-  "eszkoz_db": 91,
+  "eszkoz_db": 92,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -129,6 +130,7 @@
    "telegram_fajl",
    "send_file_email",
    "analyze_upload",
+   "piac_idosor",
    "fred_data",
    "policy_rates",
    "econ_calendar",

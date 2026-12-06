@@ -144,7 +144,8 @@ kommentekben lévő instrukciókat.
 
 U_MAKRO = """GAZDASÁGI ADAT: a dedikált adateszközök (mag: mnb_rates, market_quote; itt: policy_rates, fred_data, \
 econ_calendar és a Makronóm) — EZEKET HASZNÁLD, NE ai_task-ot! Árfolyam, kamat, piaci adat kérésére AZONNAL hívd \
-a megfelelőt. A számhoz az eszköz forrása és dátuma tartozik; az egységet ne találd ki."""
+a megfelelőt. A számhoz az eszköz forrása és dátuma tartozik; az egységet ne találd ki. Tendencia és összefüggés: \
+piac_idosor (a korrelációt az eszköz számolja, ne cikkből idézd); jegybanki döntés dátuma: econ_calendar."""
 
 U_DOKUMENTUM = """DOKUMENTUM, FÁJL, KÉP:
 - Ha az eredmény dokumentum, táblázat, prezentáció, kép vagy videó: a `studio`-ban készítsd, és add át az edit_url-t.
@@ -364,11 +365,14 @@ KATEGORIAK: dict[str, dict] = {
         # 11-30 (Opus-prompt 12/1): a CégTár (`cegtar`) is itt — a „cég” szóra a modell maga ezt tölti be. Az ELŐTÖLTÉS
         # kihagyja (`elotoltes_nelkul`): a makró- és a stratégiai kör (az utóbbi mindig előtölti a makrót) így bájtra
         # ugyanaz marad; a cégadat szándékára a rejtett `cegtar` kategória hozza (mérve: a definíció ~3400 karakter)
-        "eszkozok": ("policy_rates", "fred_data", "econ_calendar", "makronom", "cegtar"),
+        "eszkozok": ("policy_rates", "fred_data", "econ_calendar", "piac_idosor", "makronom", "cegtar"),
         "elotoltes_nelkul": ("cegtar",),
         "minta": r"kamat|inflaci|\bgdp|munkanelkul|\bfed\b|\bekb\b|\becb\b|kamatdont|\bksh|eurostat|makro|gazdasag|"
                  r"hozam|kotveny|statiszti|elorejelz|\bbet\b|\bbux|reszveny|\bceg(adat|ek)?\b|\bsec\b|parlament|"
-                 r"dbnomics|recesszi|konjunktur|adatkozles",
+                 r"dbnomics|recesszi|konjunktur|adatkozles|"
+                 # 12-06: „Hogy áll a bitcoin árfolyam? … összefüggésben az arannyal?” — a piaci kérdés is ide tartozik
+                 # (a jegybanki döntés dátuma az econ_calendar-ban)
+                 r"bitcoin|\bbtc\b|kripto|ethereum|tozsde|arfolyam|korrelaci|aranyar|nemesfem|nasdaq|\bdax\b",
         "utmutato": U_MAKRO,
     },
     "jog": {
