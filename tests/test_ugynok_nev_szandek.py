@@ -27,3 +27,14 @@ def test_az_ugynok_neve_felismerve(db):  # noqa: F811
     assert F.nev_szerepel(db, "a fontos levelek figyeloje fusson ritkabban")
     assert F.nev_szerepel(db, MONDAT)
     assert not F.nev_szerepel(db, "küldj egy levelet Zolinak")
+
+
+def test_az_ugynok_a_targy_a_levelezes_nem_toltodik_elo():
+    """12-06 10:59, másodszor: mindkét kategória betöltődött, a Haiku-szintű Feldwebel a LEVELEZÉS útmutatót olvasta elöl."""
+    assert "levelezes" not in eszkoz_ut.szandek(MONDAT)
+    assert "levelezes" not in eszkoz_ut.szandek("szólj, ha jön levél a NAV-tól")
+    for s in ("küldj levelet Zolinak, és szólj, ha válaszolt", "írj egy e-mailt a figyelőnek",
+              "válaszolj a levélre, és indíts egy figyelőt"):
+        k = eszkoz_ut.szandek(s)
+        assert "levelezes" in k and "feladat_ugynokok" in k, s
+    assert "levelezes" in eszkoz_ut.szandek("írj levelet Bélának")

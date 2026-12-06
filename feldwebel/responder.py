@@ -1153,7 +1153,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     if "ugynok" in elerheto and "feladat_ugynokok" not in kategoriak:  # 12-06: egy élő ügynök NEVE → az `ugynok`
         import feladat_ugynok as _fu
         if _fu.nev_szerepel(ctx.get_db, text):
-            kategoriak = list(kategoriak) + ["feladat_ugynokok"]
+            kategoriak = eszkoz_ut.ugynok_a_targy(list(kategoriak) + ["feladat_ugynokok"], text)
     # OPENUI (12-02): táblázat, diagram, összevetés, idővonal, űrlap — és a válasz a kabinba megy (vagy háttérkör, vagy
     # diasor/dokumentum készül) → a rejtett `felulet` kategória (az OpenUI Lang útmutatója + a Studio-eszköz). LLM nélkül;
     # Telegram-körben nem töltődik (ott a szöveg a válasz). A rendszerszöveg és az eszközlista bájtra ugyanaz marad.

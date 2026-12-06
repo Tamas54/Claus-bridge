@@ -740,6 +740,24 @@ _EMAIL_MINTA = re.compile(r"e-?mail|\blevel|gmail|\bmail\b")
 _VALASZOLT_MINTA = re.compile(r"\birt(-e)? vissza|\bvisszairt|\bvalaszolt")
 
 
+#: 12-06: kifejezett levelezési MŰVELET (küldj, írj, válaszolj, továbbítsd, tervezet, e-mail). Ha az ügynök a tárgy („A
+#: Fontos levelek figyelője: …, előfeltétel új levél”) és ilyen nincs, a `levelezes` nem töltődik elő — a Haiku-szintű
+#: Feldwebel a LEVELEZÉS útmutatót olvasta elöl, és kétszer is azt kérdezte, „mit kell küldeni, kinek”.
+_LEVEL_MUVELET = re.compile(r"\b(kuld|irj\b|ird\s+meg|ird\s+at|valaszolj|valaszt\s+ir|tovabbit|tervezet|draft|"
+                            r"csatold|csatolmany)|e-?mail|gmail")
+
+
+def level_muvelet(szoveg: str) -> bool:
+    return bool(_LEVEL_MUVELET.search(ekezet_nelkul(szoveg)))
+
+
+def ugynok_a_targy(kategoriak: list[str], szoveg: str) -> list[str]:
+    """Ha az ügynök a tárgy, és nincs kifejezett levelezési művelet: a `levelezes` kimarad (12-06)."""
+    if "feladat_ugynokok" in kategoriak and "levelezes" in kategoriak and not level_muvelet(szoveg):
+        return [k for k in kategoriak if k != "levelezes"]
+    return list(kategoriak)
+
+
 def signal_szandek(szoveg: str) -> bool:
     """A Kommandant a Signalt nevezi meg („Signalon írd meg …”) — LLM nélkül."""
     return bool(_SIGNAL_MINTA.search(ekezet_nelkul(szoveg)))
@@ -764,6 +782,7 @@ def szandek(szoveg: str, elozo: str = "") -> list[str]:
     signal = bool(_SIGNAL_MINTA.search(s))
     if signal and not _EMAIL_MINTA.search(s):
         kat = [k for k in kat if k != "levelezes"]
+    kat = ugynok_a_targy(kat, szoveg)
     signal = signal or bool(_VALASZOLT_MINTA.search(s))
     onismeret = __import__("kepessegek").szandek(szoveg)      # 12-02: „mit tudsz / mutasd be a SIABOT-ot”
     return ([k for k in KATEGORIAK if k in kat] + (["signal_uzenet"] if signal else [])
