@@ -128,6 +128,18 @@ DOKUMENTUM_JEL = re.compile(r"kutat|[ée]letrajz|[öo]sszefoglal|dosszi[ée]|h[�
 #: hiány-sorok száma, és a Kommandant vak A/B-ítélete. Csak ha a minőség NEM rosszabb.
 KASZKAD_GYUJTO = "haiku"
 
+# ELŐFELTÉTEL + ELŐSZŰRŐ (12-06, a Kommandant: „Csökkenhet! Persze, optimalizáljunk!”) — a „Fontos levelek figyelője”
+# óránként Sonnettel futott (12-02 óta 46 futás, 5,44 $; napi ~1,4 $), és a legtöbb órában nem volt mit jelezni. Csak az
+# ÜTEMEZETT (`cron`) futásra hat; a kézi és a láncolt futás változatlan. A minőség nem változik: a jelentést a saját
+# modellje írja (a kaszkádot a Kommandant 11-23-án minőség miatt visszavonta — ez nem az).
+#  * `elofeltetel="uj_level"`: modell nélkül, a Gmailből (`in:inbox after:<az előző futás / ellenőrzés>`) — ha nem jött
+#    levél, a futás kimarad, 0 $, és nem kerül a futás-előzménybe (csak az ellenőrzés ideje lép előre).
+#  * `elotszuro="haiku"`: ha van mit nézni, ELŐBB az olcsó modell fut, CSENDBEN (jelentés nélkül). Ha szerinte nincs mit
+#    jelezni, kész; ha van (vagy bukott), a saját modell is lefut, és az jelent. Csak „ha van mit jelezni” értesítésnél.
+ELOFELTETELEK = ("", "uj_level")
+UJ_LEVEL_RAHAGYAS_S = 15 * 60
+ELOTSZUROK = ("", "haiku")
+
 # HIÁNY-ŐR (11-23, a 28-as futás: két utókör, mindkettő a TELJES jelentést írta újra — 0,153 $, a költség ~65%-a, és a
 # 3. kör visszavonta, majd visszavonta a visszavonást). Most: legfeljebb EGY utókör, csak a hiányzó tételekre, csak egy
 # rövid „Kiegészítés”-t ír, amit a KÓD fűz az első jelentés alá (az első jelentés változatlan); korábbi állítást csak
@@ -597,6 +609,8 @@ def nezet(row, most: datetime | None = None, nevek: dict | None = None) -> dict:
         "utasithat": _partner_nevek(m.get("utasithat"), UTASIT_FIX, nevek),
         "vita_max": _vita_max(m.get("vita_max") or VITA_MAX_ALAP),
         "dokumentum": _dok_mod(m.get("dokumentum")), "kaszkad": bool(m.get("kaszkad")),
+        "elofeltetel": m.get("elofeltetel") or "", "elotszuro": m.get("elotszuro") or "",
+        "utolso_ellenorzes": m.get("utolso_ellenorzes"),
         "koltes": {"honap_usd": round(honap_usd, 4), "osszes_usd": round(float(k.get("osszes_usd") or 0), 4),
                    "futasok": int(k.get("futasok") or 0), "utolso_usd": k.get("utolso_usd")},
         "utolso_futas": m.get("utolso") or None, "tudasbazis_erintett": bool(m.get("tudasbazis_erintett")),
@@ -698,7 +712,8 @@ def letrehoz(conn, *, nev: str, feladat: str, utemezes: str = "", egyszeri: bool
 
 #: A módosítható mezők (a Feldwebel `ugynok` eszköze és a kabin „Szerkeszt” űrlapja).
 MODOSITHATO = ("uj_nev", "feladat", "extra_prompt", "modell", "utemezes", "egyszeri", "ertesites", "keret_usd",
-               "havi_keret_usd", "vitapartnerek", "utasithat", "vita_max", "dokumentum", "kaszkad")
+               "havi_keret_usd", "vitapartnerek", "utasithat", "vita_max", "dokumentum", "kaszkad",
+               "elofeltetel", "elotszuro")
 JOG_MEZOK = ("vitapartnerek", "utasithat")
 
 
@@ -759,6 +774,16 @@ def modosit(conn, row, valtozas: dict, *, ki: str = "kommandant", vedett: bool =
         m["kaszkad"] = bool(v["kaszkad"])
         valt.append("kaszkád (mérésre): " + ("BE — a gyűjtés Haikuval, az írás a saját modelljével" if m["kaszkad"]
                                              else "ki"))
+    if "elofeltetel" in v and str(v["elofeltetel"] or "") in ELOFELTETELEK \
+            and str(v["elofeltetel"] or "") != (m.get("elofeltetel") or ""):
+        m["elofeltetel"] = str(v["elofeltetel"] or "")
+        valt.append("előfeltétel: " + ("csak ha jött új levél (modell nélkül ellenőrizve)" if m["elofeltetel"]
+                                       else "nincs"))
+    if "elotszuro" in v and str(v["elotszuro"] or "") in ELOTSZUROK \
+            and str(v["elotszuro"] or "") != (m.get("elotszuro") or ""):
+        m["elotszuro"] = str(v["elotszuro"] or "")
+        valt.append("előszűrő: " + (f"{modell_nev(m['elotszuro'])} dönti el, van-e mit jelezni; ha igen, a saját "
+                                    "modell jelent" if m["elotszuro"] else "nincs"))
     if "vita_max" in v and _vita_max(v["vita_max"]) != m.get("vita_max"):
         m["vita_max"] = _vita_max(v["vita_max"])
         valt.append(f"vita: legfeljebb {m['vita_max']} kérdés")
@@ -1031,6 +1056,12 @@ ESZKOZ_DEF = {"type": "function", "function": {
         "kaszkad": {"type": "boolean", "description": (
             "CSAK MÉRÉSRE, a Kommandant kifejezett kérésére: a gyűjtés Haikuval, az írás az ügynök modelljével "
             "(alap: ki)")},
+        "elofeltetel": {"type": "string", "enum": list(ELOFELTETELEK), "description": (
+            "ütemezett futás előfeltétele: uj_level = csak ha az előző futás óta jött levél (modell nélkül, 0 $); "
+            "üres = nincs")},
+        "elotszuro": {"type": "string", "enum": list(ELOTSZUROK), "description": (
+            "ütemezett, „ha van mit jelezni” futásnál előbb ez az olcsó modell néz csendben; ha talál jelzendőt, a "
+            "saját modell fut és jelent. Üres = nincs")},
     }, "required": ["muvelet"]}}}
 
 #: A Feldwebel-eszköz válaszából az ÉRINTETT ügynöknél kimarad a feladat és az extra prompt: a Feldwebel köre
@@ -2473,14 +2504,82 @@ def _kimarad(get_db, rid: int, szoveg: str, *, trigger: str, leallit_ok: str = "
     return e
 
 
-async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, telegram: Callable | None = None,
+def _ido_epoch(v) -> float | None:
+    try:
+        d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def uj_level_ota(u: dict) -> int | None:
+    """Hány levél jött az előző futás (vagy előfeltétel-ellenőrzés) óta: 0 / ≥1, vagy None, ha nem mérhető (nincs
+    bekötve, nincs előző futás, a Gmail hibát adott) — None-nál a futás megy, ahogy eddig."""
+    fv = _DEPS.get("uj_level_szam")
+    utolso = [t for t in (_ido_epoch((u.get("utolso_futas") or {}).get("ido")), _ido_epoch(u.get("utolso_ellenorzes")))
+              if t is not None]
+    if fv is None or not utolso:
+        return None
+    try:
+        n = fv(max(utolso) - UJ_LEVEL_RAHAGYAS_S)        # a futás közben érkezett levél se csússzon ki
+        return None if n is None else int(n)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("feladat-ügynök: az új levelek nem mérhetők: %s", e)
+        return None
+
+
+def _ellenorzes_jegyez(get_db, rid: int) -> None:
+    conn = get_db()
+    try:
+        row = _sor(conn, rid)
+        if row is not None:
+            m = _meta(row)
+            m["utolso_ellenorzes"] = _iso()
+            _meta_ir(conn, rid, m)
+            conn.commit()
+    finally:
+        conn.close()
+
+
+async def futas(rid: int, *, trigger: str = "kezi", get_db, **kw) -> dict:
+    """EGY ütemezett vagy kézi futás. Az ütemezettnél előbb az előfeltétel és az előszűrő (12-06), utána a futás
+    (`_futas_egy`). A kézi, a láncolt és a többi futás változatlanul megy."""
+    if trigger == "cron":
+        conn = get_db()
+        try:
+            row = _sor(conn, rid)
+            u = nezet(row) if row is not None else None
+        finally:
+            conn.close()
+        if u is not None and u.get("elofeltetel") == "uj_level" and not kw.get("bemenet"):
+            n = uj_level_ota(u)
+            if n == 0:
+                await asyncio.to_thread(_ellenorzes_jegyez, get_db, rid)
+                logger.info("feladat-ügynök #%d %s: kihagyva — nincs új levél az előző futás óta (0 $)", rid, u["nev"])
+                return {"esemeny": "futas", "trigger": trigger, "allapot": "kihagyva", "jelzes": False,
+                        "koltes_usd": 0.0, "hiba": "nincs új levél az előző futás óta"}
+        elo = (u or {}).get("elotszuro")
+        if u is not None and elo and elo != u["modell"] and u["ertesites"] == "ha_van" and not sf_modell(u["modell"]):
+            e1 = await _futas_egy(rid, trigger=trigger, get_db=get_db, modell_felulir=elo, csendes=True, **kw)
+            if e1.get("allapot") == "kesz" and not (e1.get("jelzes") or e1.get("tervezetek") or e1.get("javaslatok")
+                                                     or e1.get("utasitasok")):
+                logger.info("feladat-ügynök #%d %s: az előszűrő (%s) szerint nincs mit jelezni — kész ($%.4f)", rid,
+                            u["nev"], elo, float(e1.get("koltes_usd") or 0))
+                return e1
+            logger.info("feladat-ügynök #%d %s: az előszűrő (%s) jelzendőt talált (vagy nem végzett) — a saját modell "
+                        "jelent", rid, u["nev"], elo)
+    return await _futas_egy(rid, trigger=trigger, get_db=get_db, **kw)
+
+
+async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, telegram: Callable | None = None,
                 elozmeny: Callable | None = None, chat: Callable | None = None, sf_kapu: Callable | None = None,
                 sf_modellek: dict | None = None, sf_extra: Callable | None = None, bot_token: Callable | None = None,
                 bemenet: str = "", lanc: tuple = (), bemenet_vedett: bool = False, kuldo: str = "",
                 idokeret_s: float = IDOKERET_S, most: datetime | None = None,
                 docx_tarol: Callable | None = None, utasitas: bool = False,
                 letolt_tarol: Callable | None = None, ujrafuttatas: bool = False,
-                telegram_kepek: Callable | None = None) -> dict:
+                telegram_kepek: Callable | None = None, modell_felulir: str | None = None,
+                csendes: bool = False, **_tobbi) -> dict:
     """EGY futás a választott modellen (`chat_modellel`): Claude a közvetlen Anthropic-kapun, SiliconFlow a közös kapun.
     A `chat` (Claude) és az `sf_kapu` (SF) a tesztek hamis kapuja; alapból `llm_kapu.chat` / `llm_kapu.kapun`."""
     most = most or _most()
@@ -2496,7 +2595,7 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
         utolso = utolso_jelentes(conn, rid) if (utasitas and bemenet) else None
     finally:
         conn.close()
-    nev, mk = u["nev"], u["modell"]
+    nev, mk = u["nev"], (modell_felulir if modell_felulir in MODELLEK else u["modell"])
     # KÍNAI-ŐR: tudásbázis-tartalmú korábbi kimenet SiliconFlow-modellnek nem megy vissza (ha közben modellt váltott)
     if utolso and utolso.get("tudasbazis") and sf_modell(mk):
         utolso = None
@@ -2705,6 +2804,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
              "notes": notes[:8],
              "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek,
              "bizonyitek": __import__("megallasi_kapu").lezar(fokonyv_kulcs)}       # H2: mi igazolt, mi nem
+        if csendes:
+            e["elotszuro_kor"] = True        # 12-06: az olcsó előszűrő csendes köre (a napló és a kabin is lássa)
         conn = get_db()
         try:
             naplo(conn, rid, TARGY_FUTAS, e)
@@ -2727,6 +2828,8 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, forras: Callable, te
                             hianyok=hianyok if kieg else (), kiegeszites=kieg)     # Faber #25: a pótolt nem hiány
         kell = (e["jelzes"] or u["ertesites"] == "mindig" or t.tervezetek or nyom.javaslatok or nyom.utasitasok
                 or (allapot != "kesz" and not (elozo and elozo[-1].get("allapot") not in ("kesz", None))))
+        if csendes:                          # 12-06: az előszűrő köre nem jelent — ha van mit, a saját modell jelent
+            kell = False
         if kell:
             await _szol(jelentes(nev, e, u2), nyom.tudasbazis or u["tudasbazis_erintett"])
             # 12-01: a jelentés szállásképei fotóalbumként a Telegram-üzenet után (a kabin a jelentésben mutatja)

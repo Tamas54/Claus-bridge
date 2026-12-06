@@ -14469,8 +14469,17 @@ def _feladat_ugynok_bekot() -> None:
         return {"file_id": fid, "letoltes_url": f"{alap}/api/uploads/{fid}/download"}
 
     # a modellválasztás (11-23): a SiliconFlow-azonosítók és -paraméterek a Bridge-é; a Faber-kívánság a bot-tokenből
+    def _uj_level_szam(ota: float) -> int | None:
+        """12-06 (a feladat-ügynök előfeltétele): jött-e levél a beérkezőbe `ota` (Unix-idő) óta — modell nélkül, egy
+        Gmail-kereséssel. 0 / 1, vagy None, ha a Gmail nincs bekötve vagy hibát ad (akkor a futás megy)."""
+        svc = _capture_state.get("gmail_service")
+        if not svc:
+            return None
+        r = svc.users().messages().list(userId="me", q=f"in:inbox after:{int(ota)}", maxResults=1).execute()
+        return len(r.get("messages") or [])
+
     feladat_ugynok.beallit(get_db=get_db, forras=_forras, telegram=_telegram_push, telegram_kepek=_telegram_kepek,
-                           elozmeny=_elozmeny,
+                           elozmeny=_elozmeny, uj_level_szam=_uj_level_szam,
                            sf_modellek=SILICONFLOW_MODELS, sf_extra=_model_extra, bot_token=lambda: TELEGRAM_BOT_TOKEN,
                            docx_tarol=_docx_tarol, letolt_tarol=_fajl_tarol)
 

@@ -2913,6 +2913,22 @@
      "description": "true: az ütemezett időpontban EGYSZER fut, utána kész",
      "type": "boolean"
     },
+    "elofeltetel": {
+     "description": "ütemezett futás előfeltétele: uj_level = csak ha az előző futás óta jött levél (modell nélkül, 0 $); üres = nincs",
+     "enum": [
+      "",
+      "uj_level"
+     ],
+     "type": "string"
+    },
+    "elotszuro": {
+     "description": "ütemezett, „ha van mit jelezni” futásnál előbb ez az olcsó modell néz csendben; ha talál jelzendőt, a saját modell fut és jelent. Üres = nincs",
+     "enum": [
+      "",
+      "haiku"
+     ],
+     "type": "string"
+    },
     "ertesites": {
      "description": "mindig: minden futás után szól; ha_van: csak ha a feladat szerint jelezni kell (ütemezett figyelőnél ez az alap)",
      "enum": [
