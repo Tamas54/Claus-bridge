@@ -120,8 +120,8 @@ def _nap_ota(v, most: datetime) -> str:
     d = _ido(v)
     if not d:
         return ""
-    n = (most - d).total_seconds() / 86400
-    return " (ma)" if n < 1 and d.astimezone(BP).date() == most.astimezone(BP).date() else f" ({n:.0f} napja)"
+    nap = (most.astimezone(BP).date() - d.astimezone(BP).date()).days     # naptári nap (helyi idő), nem 24 óra
+    return " (ma)" if nap <= 0 else " (tegnap)" if nap == 1 else f" ({nap} napja)"
 
 
 def _mcp_ut(conn, inst: str) -> dict:

@@ -124,3 +124,10 @@ def test_sosem_nyers_sql_hiba_a_hianyzo_oszlopnal(tmp_path):
         return k
     ki = ch.eszkoz({"ki": "Réka"}, modell="claude-sonnet-5-5", get_db=get_db, most=MOST)
     assert "MCP-út (a saját Claude-jából): utolsó eszközhívás 2026-12-03 15:00 (2 napja)" in ki
+
+
+def test_nap_ota_naptari_napban():
+    most = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
+    assert ch._nap_ota("2026-12-05T21:32:00+00:00", most) == " (tegnap)"      # 22:32 helyi idő, 11 órája
+    assert ch._nap_ota("2026-12-06T07:00:00+00:00", most) == " (ma)"
+    assert ch._nap_ota("2026-12-03T10:00:00+00:00", most) == " (3 napja)"

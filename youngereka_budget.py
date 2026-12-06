@@ -51,7 +51,14 @@ def daily_budget_usd() -> float:
 
 
 def estimate_cost(model_id: str, tokens_in: int, tokens_out: int) -> float:
-    pin, pout = _PRICE.get(model_id, _PRICE_FALLBACK)
+    """Becslés, ha a szolgáltató nem mondta meg az árat. 12-06: Venice-módban a Venice-ár (a régi SiliconFlow-tábla a
+    Kimi K3.1 Prót 0,6/2,5-tel becsülte a valódi 2/10 helyett — Réka napi kerete negyedannyit látott)."""
+    try:
+        import szolgaltato
+        v = szolgaltato.ar(model_id)
+    except Exception:  # noqa: BLE001
+        v = None
+    pin, pout = v or _PRICE.get(model_id, _PRICE_FALLBACK)
     return (tokens_in * pin + tokens_out * pout) / 1_000_000.0
 
 
