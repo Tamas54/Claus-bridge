@@ -199,7 +199,9 @@ U_SIGNAL = """SIGNAL-ÜZENET MÁSNAK (`signal_kuld`): a Kommandant saját Signal
 - `cimzett`: a név, ahogy a Kommandant mondta (vagy a szám); csoportnak `tipus="csoport"` — a csoport üzeneteit a
   rendszer nem látja, csak küldeni tud oda. `nevben`: sajat (a te nevedben) vagy kommandant (az ő nevében).
 - Aláírás a végén: a saját nevedben a neved (pl. „Leutnant (Csizmadia Tamás MI-hadnagya)”), a Kommandant nevében
-  „Csizmadia Tamás”. A válaszodban a teljes szöveg és a `kerdes` szó szerint."""
+  „Csizmadia Tamás”. A válaszodban a teljes szöveg és a `kerdes` szó szerint.
+- BEJÖVŐ (`signal_kuld`, `muvelet="olvas"`, `cimzett`: a név): „írt vissza / válaszolt X?” → X utolsó Signal-üzenetei
+  a gépről. Ha a levelezés is szóba jöhet, nézd meg azt is; a csatornáról ne kérdezz vissza, a `valasz`-t mondd ki."""
 
 U_NAPTAR = """HATÁRIDŐ → NAPTÁR: ha mellékletben, levélben vagy üzenetben határidőt (vagy időpontot) találsz, ajánld fel, hogy
   beírod a naptárba emlékeztetővel: hívd a `calendar_create`-et — ez csak JAVASLAT, a Kommandant igenje nélkül nem
@@ -731,6 +733,8 @@ _MINTAK = {k: re.compile(v["minta"]) for k, v in KATEGORIAK.items()}
 #: 12-02 (signal_kuld.py): a kimondott Signal-csatorna — és mellette a kimondott e-mail (akkor a levelezés is marad)
 _SIGNAL_MINTA = re.compile(r"\bsignal|\bszignal(on|ban|ra|t)\b")
 _EMAIL_MINTA = re.compile(r"e-?mail|\blevel|gmail|\bmail\b")
+#: 12-03 (Faber #24): „írt vissza / válaszolt X?” — a Signal bejövője is megnézhető (a levelezés mellett, nem helyette)
+_VALASZOLT_MINTA = re.compile(r"\birt(-e)? vissza|\bvisszairt|\bvalaszolt")
 
 
 def signal_szandek(szoveg: str) -> bool:
@@ -757,6 +761,7 @@ def szandek(szoveg: str, elozo: str = "") -> list[str]:
     signal = bool(_SIGNAL_MINTA.search(s))
     if signal and not _EMAIL_MINTA.search(s):
         kat = [k for k in kat if k != "levelezes"]
+    signal = signal or bool(_VALASZOLT_MINTA.search(s))
     onismeret = __import__("kepessegek").szandek(szoveg)      # 12-02: „mit tudsz / mutasd be a SIABOT-ot”
     return ([k for k in KATEGORIAK if k in kat] + (["signal_uzenet"] if signal else [])
             + (["onismeret"] if onismeret else []))
