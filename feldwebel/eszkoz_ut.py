@@ -355,10 +355,16 @@ KATEGORIAK: dict[str, dict] = {
         "utmutato": U_RECEPT,
     },
     "hirek": {
-        "leiras": "Echolot mélyen (trend, sztori, entitás, narratíva, sajtószemle), Agora, kommentek",
+        "leiras": "Echolot mélyen (trend, sztori, entitás, narratíva, sajtószemle, YouTube, X), Agora, kommentek",
         "eszkozok": ("echolot", "agora", "story_comments"),
         "minta": r"agora|esszek?\b|komment|sztori|story|narrativ|\btrend|entitas|sajto|echolot|hirszeml|"
-                 r"cimlap|\bhirek|friss\s+hir",
+                 r"cimlap|\bhirek|friss\s+hir|"
+                 # 12-06 (eszköz-audit): youtube_transcript, search_social, trace, source_profile, external_trends,
+                 # creator_brief, article_revisions, lifestyle (horoszkóp, főzőrecept) — mind az Echolotban van
+                 r"youtube|youtu\.be|\batirat|twitter|reddit|kozossegi\s+media|facebook|tiktok|\bx-?en\b|"
+                 r"igaz\s*-?\s*e\b|tenyellenor|\ballitas|alhir|dezinform|beallitottsag|baloldali|jobboldali|"
+                 r"elfogult|felkapott|google\s+trends|wikipedia|forgatokonyv|\bszkript|csatorna(m|nk)|"
+                 r"atirta|irta\s+at|csendben\s+(at|meg)?ir|utolag\s+modosit|horoszkop|csillagjegy|vacsor|ebedre|\bfoz(ni|es|zek)|sutemeny",
         "utmutato": U_HIREK,
     },
     "makro": {
@@ -373,7 +379,13 @@ KATEGORIAK: dict[str, dict] = {
                  r"dbnomics|recesszi|konjunktur|adatkozles|"
                  # 12-06: „Hogy áll a bitcoin árfolyam? … összefüggésben az arannyal?” — a piaci kérdés is ide tartozik
                  # (a jegybanki döntés dátuma az econ_calendar-ban)
-                 r"bitcoin|\bbtc\b|kripto|ethereum|tozsde|arfolyam|korrelaci|aranyar|nemesfem|nasdaq|\bdax\b",
+                 r"bitcoin|\bbtc\b|kripto|ethereum|tozsde|arfolyam|korrelaci|aranyar|nemesfem|nasdaq|\bdax\b|"
+                 # 12-06 (eszköz-audit: „ha van egy eszközünk, legalább tudjunk róla”): a Makronóm cég-, piaci és
+                 # külkereskedelmi eszközei (corporate_events, yfinance analyst, market_positioning, trade_links,
+                 # macro_history) — a puszta ár a mag `market_quote`-ja
+                 r"osztalek|gyorsjelentes|\bipo\b|celar|elemzo(i|k)\b|\bshort|spekulans|pozicional|"
+                 r"\bexport(al|ot|ja|bol|unk)?\b|\bimport(al|ot|ja|bol|unk)?\b|kulkereskedel|behozatal|"
+                 r"lakasar|ingatlanar|olajar|\bbrent\b|nyersanyag",
         "utmutato": U_MAKRO,
     },
     "jog": {
@@ -408,11 +420,16 @@ KATEGORIAK: dict[str, dict] = {
     # a cli-Claus postájában a kérdés egy órán át válasz nélkül állt (ott csak nyitott Claude Code-ablak figyel)
     # 11-25: God's Eye View (`foldgomb`, kulso_mcp) — a fizikai világ: hajó, repülő, katonai helyzet, műhold, katasztrófa
     "foldgomb": {
-        "leiras": "hajó, repülő, katonai helyzet, műhold",
+        "leiras": "hajó, repülő, katonai helyzet, műhold, rakéta, forgalom",
         "eszkozok": ("foldgomb",),
         "minta": r"\bhajo|tanker|\bais\b|flotta|\brepulo(gep)?|\blegter|katonai|haditengereszet|\bmuhold|"
                  r"helyzetkep|szoros|kikoto|blokad|\btuz(et|ek)?\b|erdotuz|foldrenges|ciklon|hurrikan|tajfun|"
-                 r"tenger\s*alatti|kabel|god\W?s\s*eye|foldgomb",
+                 r"tenger\s*alatti|kabel|god\W?s\s*eye|foldgomb|"
+                 # 12-06 (eszköz-audit): get_recent_launches, next_satellite_pass, get_traffic_flow, CCTV,
+                 # find_infrastructure, get_terrain_height
+                 r"raketa|kilov|spacex|starship|urallomas|\biss\b|\bdugo|torlodas|forgalmi\s+helyzet|"
+                 r"kozuti\s+forgalom|webkamera|kozlekedesi\s+kamera|adatkozpont|vizeromu|tengerszint\s+feletti|"
+                 r"milyen\s+magas(an)?\s+van",
         "utmutato": ("FÖLDGÖMB (`foldgomb`): a fizikai valóság élőben. Hely vagy esemény körüli helyzetképhez "
                      "situation_brief (az `area`: place, bbox vagy lat+lon+radius_km); katonai mozgáshoz "
                      "military_awareness; egy hajó/gép: find_vessel / find_aircraft, útja: get_vessel_track / "
@@ -474,6 +491,7 @@ KATEGORIAK: dict[str, dict] = {
         # kategória-sort a karcsúsítás plafonja nem enged; az utazási szavak ezt a kategóriát töltik elő
         "eszkozok": ("web_scrape", "engine", "bongeszo", "belepes", "utazas", "trivago"),
         "minta": r"https?://|www\.|weboldal|honlap|\boldal(on|at|rol)?\b|scrape|crawl|kinyer|figyeld\s+az\s+oldal|"
+                 r"forrasokkal|(gyujtsd|szedd)\s+ossze|"
                  r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
                  r"nyaral|csomagut|last\s?minute|all\s?inclusive|"
                  # 11-29 (03): a belépés és az ügyintézés kimondott formái — a puszta „belép” / „lemond” szó nem (a
