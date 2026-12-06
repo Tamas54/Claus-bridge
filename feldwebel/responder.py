@@ -80,6 +80,9 @@ import munkasor_bekotes as _munkasor
 # CSALÁD-HASZNÁLAT (2026-12-05): Réka, Anna, Bella használata tartalom nélkül (`csalad_hasznalat`); csak
 # Claude-elsődlegességnél, halasztva, a rejtett `csalad` kategóriában, a név + használat szavára előtöltve
 import csalad_hasznalat as _csalad
+# IDŐZÍTETT HÍVÁS (2026-12-06): „holnap 3-kor hívd fel Zolit …” — tervezet, a Kommandant „mehet”-jére ütemezve, a gép
+# hív (hivas_utemezo.py); csak Claude-elsődlegességnél, halasztva, a rejtett `hivas` kategóriában, a hívás szavára előtöltve
+import hivas_utemezo as _hivas
 # ÜGYVIVŐ (2026-11-30, Opus-prompt 14): a Kommandant ügyét hetekig viszi a létra szerint (`ugyvivo`); csak
 # Claude-elsődlegességnél, halasztva, a rejtett `ugyvivo` kategóriában; „#V3 nyisd meg / elfogadom / lezárom”, „hol tart
 # a dugattyú?” LLM nélkül. A megnyitás és minden döntés a bizalmi kapun át, a Kommandant szavára
@@ -1150,6 +1153,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         kategoriak = list(kategoriak) + [_munkasor.KATEGORIA]
     if _csalad.ESZKOZ in elerheto and _csalad.szandek(text):         # CSALÁD: „Réka használta a rendszert?”
         kategoriak = list(kategoriak) + [_csalad.KATEGORIA]
+    if _hivas.ESZKOZ in elerheto and _hivas.szandek(text):           # HÍVÁS: „holnap 3-kor hívd fel Zolit …”
+        kategoriak = list(kategoriak) + [_hivas.KATEGORIA]
     if "ugynok" in elerheto and "feladat_ugynokok" not in kategoriak:  # 12-06: egy élő ügynök NEVE → az `ugynok`
         import feladat_ugynok as _fu
         if _fu.nev_szerepel(ctx.get_db, text):
@@ -1312,7 +1317,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                         or _pult.tartalom(fn_name, teljes) or _ugyvivo.tartalom(fn_name, teljes) \
                         or _erintettseg.tartalom(fn_name, teljes) or _forraskod.tartalom(fn_name, teljes) \
                         or _memoria.tartalom(fn_name, teljes) or _signal_kuld.tartalom(fn_name, teljes) \
-                        or _csalad.tartalom(fn_name, teljes):
+                        or _csalad.tartalom(fn_name, teljes) or _hivas.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -1356,7 +1361,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                             or _merleg.tartalom(fn_name, result) or _emberek.tartalom(fn_name, result)
                             or _ful.tartalom(fn_name, result) or _pult.tartalom(fn_name, result)
                             or _ugyvivo.tartalom(fn_name, result) or _erintettseg.tartalom(fn_name, result)
-                            or _forraskod.tartalom(fn_name, result) or _csalad.tartalom(fn_name, result)):
+                            or _forraskod.tartalom(fn_name, result) or _csalad.tartalom(fn_name, result)
+                            or _hivas.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -1930,7 +1936,7 @@ async def _eszkozkeszlet() -> list:
               + _merleg.eszkoz_definiciok() + _itthon.eszkoz_definiciok() + _emberek.eszkoz_definiciok()
               + _ful.eszkoz_definiciok() + _pult.eszkoz_definiciok() + _ugyvivo.eszkoz_definiciok()
               + _erintettseg.eszkoz_definiciok() + _teendo.eszkoz_definiciok() + _munkasor.eszkoz_definiciok()
-              + _csalad.eszkoz_definiciok()
+              + _csalad.eszkoz_definiciok() + _hivas.eszkoz_definiciok()
               + _openui.eszkoz_definiciok()
               + [FABER_DEF]
               + _ugynok_eszkozok() + _vita_eszkozok() + await _felvett_eszkozok())
@@ -2446,6 +2452,11 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
     if name == _signal_kuld.ESZKOZ:
         # SIGNAL MÁSNAK (2026-12-02): TERVEZET — a címzettet a gép oldja fel, a küldés a Kommandant jóváhagyásán múlik
         return await _signal_kuld.eszkoz(args or {}, ctx, kor, modell=modell)
+
+    if name == _hivas.ESZKOZ:
+        # IDŐZÍTETT HÍVÁS (2026-12-06): tervezet + kapu-javaslat; a jóváhagyás csak a kapu engedélyével (a Kommandant
+        # szava), a hívást a gép indítja a megadott időben — csak Claude-modellnek
+        return await _hivas.eszkoz(args or {}, ctx, kor, modell=modell)
 
     if name == "send_email":
         to = args.get("to", "")

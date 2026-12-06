@@ -1,6 +1,6 @@
 {
  "feldwebel": {
-  "eszkoz_db": 90,
+  "eszkoz_db": 91,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -75,6 +75,7 @@
    "teendo",
    "munkasor",
    "csalad_hasznalat",
+   "hivas",
    "felulet_studio",
    "faber",
    "ugynok",
@@ -100,7 +101,7 @@
   "rendszer_token": 5357
  },
  "leutnant": {
-  "eszkoz_db": 90,
+  "eszkoz_db": 91,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
@@ -175,6 +176,7 @@
    "teendo",
    "munkasor",
    "csalad_hasznalat",
+   "hivas",
    "felulet_studio",
    "faber",
    "ugynok",

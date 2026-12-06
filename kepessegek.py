@@ -371,6 +371,12 @@ def csatorna_adat() -> dict:
     sorok.append(f"- Signal-üzenet másnak (személynek, csoportnak) — {sk}: tervezet, a Kommandant jóváhagyásával megy "
                  f"ki, a gépén át")
     rovid.append(f"Signal másnak: {sk} (jóváhagyással)")
+    import hivas_utemezo          # 12-06: az időzített hívás (a hangügynök a gépről hív, a Kommandant jóváhagyásával)
+    hv = "BE" if hivas_utemezo.bekapcsolva() else "KI"
+    hg = "figyel" if hivas_utemezo.gep_figyel() else "nem figyel (laptop ki, vagy a hivas-gep szolgáltatás áll)"
+    sorok.append(f"- Időzített hívás Signalon (a hangügynök, a gépről) — {hv}: tervezet, a Kommandant jóváhagyásával "
+                 f"hív · a hívógép: {hg}")
+    rovid.append(f"Időzített hívás: {hv} (jóváhagyással)")
     kj = kabin_jelzes.mod()
     sorok.append(f"- ntfy-jelzés olvasatlan kabin-válaszról (KABIN_JELZES) — {'BE' if kj == 'ntfy' else 'KI'}")
     rovid.append(f"ntfy-jelzés: {'BE' if kj == 'ntfy' else 'KI'}")
@@ -459,6 +465,7 @@ KAPCSOLOK: tuple[tuple[str, str, Callable[[], Any]], ...] = (
     ("CSATORNA_BOTHUROK", "bot-hurok őr (két bot nem pingpongozhat)", lambda: _kapcsolo_bool("CSATORNA_BOTHUROK", True)),
     ("SIGNAL_KULD", "Signal-üzenet másnak (jóváhagyással)", lambda: _m("signal_kuld").bekapcsolva()),
     ("SIGNAL_OLVAS", "Signal-bejövő olvasása a névjegy szerint", lambda: _m("signal_kuld").olvas_bekapcsolva()),
+    ("HIVAS_UTEMEZO", "időzített hívás Signalon (jóváhagyással, a gép hív)", lambda: _m("hivas_utemezo").bekapcsolva()),
     ("TANULO_MOD", "modellszint-tanuló (a nyomokból)", lambda: _m("tanulo").mod()),
     ("LLM_SZOLGALTATO", "a nem-Claude modellek szolgáltatója", lambda: _m("szolgaltato").aktiv()),
     ("VENICE_CACHE_KULCS", "Venice prompt-gyorsítótár (költségkímélés)",

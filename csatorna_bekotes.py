@@ -558,6 +558,7 @@ UTAK = [
     ("/hook/signal/{titok}", ["POST"], hook_signal),
     ("/hook/twilio", ["POST"], hook_twilio),
     *csatorna_signal_gep.UTAK,          # /api/signal-gep/*: az api_kapu mögött, és csak a gép munkáskulcsával
+    *__import__("hivas_utemezo").UTAK,  # 12-06: /api/hivas-gep/*: az időzített hívás gépi sora (ugyanazzal a kulccsal)
 ]
 
 

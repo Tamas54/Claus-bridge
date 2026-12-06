@@ -2833,6 +2833,73 @@
  },
  {
   "defer_loading": true,
+  "description": "IDŐZÍTETT HÍVÁS a Kommandant Signalján (a hangügynök hív, az ő nevében). terv: TERVEZET, nem hív — a Kommandant „mehet”-je hagyja jóvá; a `pontok`-at te írod (előbb nézz utána; amit nem tudsz: `hianyzik`). Az `uzenet`-et szó szerint mondd el. lista | allapot | torol: az id-vel.",
+  "input_schema": {
+   "properties": {
+    "ablakon_kivul": {
+     "type": "boolean"
+    },
+    "cel": {
+     "type": "string"
+    },
+    "hianyzik": {
+     "type": "string"
+    },
+    "id": {
+     "type": "integer"
+    },
+    "ido": {
+     "description": "a Kommandant szavai („holnap 3-kor”)",
+     "type": "string"
+    },
+    "kontakt": {
+     "description": "teljes név a Signal-névjegyek szerint",
+     "type": "string"
+    },
+    "max_perc": {
+     "type": "integer"
+    },
+    "megszolitas": {
+     "type": "string"
+    },
+    "muvelet": {
+     "enum": [
+      "terv",
+      "jovahagy",
+      "lista",
+      "allapot",
+      "torol"
+     ],
+     "type": "string"
+    },
+    "pontok": {
+     "description": "2–6 konkrét pont",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "szolgaltato": {
+     "enum": [
+      "signal",
+      "viber",
+      "whatsapp"
+     ],
+     "type": "string"
+    },
+    "tegezo": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "muvelet"
+   ],
+   "type": "object"
+  },
+  "name": "hivas"
+ },
+ {
+  "defer_loading": true,
   "description": "Egy ```openui blokk (diagram, táblázat, kártya, idővonal) a Kommandant Studiójába: tiszta, nagy felbontású kép (PNG + SVG) és mellé az adatai. Diasorhoz, dokumentumhoz. Előtte gépi minőségkapu (kirajzolódott, nincs kilógó felirat, olvasható, a diagramnak címe és egysége van); ha bukik, egyszer javít, és ha így sem jó, a válasz megmondja, mi a baj — akkor javítsd a blokkot. A válasz `file_id`-je és `edit_url`-je a Studio-eszközöknek (insert_image, pptx_build) megy tovább.",
   "input_schema": {
    "properties": {

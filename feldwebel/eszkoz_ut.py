@@ -646,6 +646,9 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 12-05 (csalad_hasznalat.py): Réka, Anna, Bella használata tartalom nélkül — „Réka használta a rendszert?”; a
     # név + használat szavára a kód tölti elő (`csalad_hasznalat.szandek`). Csak Claude-körben van az eszköz a készletben.
     "csalad": __import__("csalad_hasznalat").REJTETT_KATEGORIA,
+    # 12-06 (hivas_utemezo.py): az időzített hívás — „holnap 3-kor hívd fel Zolit …”; a hívás szavára a kód tölti elő
+    # (`hivas_utemezo.szandek`). Csak Claude-körben van az eszköz a készletben.
+    "hivas": __import__("hivas_utemezo").REJTETT_KATEGORIA,
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

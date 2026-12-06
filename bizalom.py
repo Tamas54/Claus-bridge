@@ -362,6 +362,10 @@ _ARG_FUGGO: dict[str, Callable[[dict], str]] = {
     "munkasor": lambda a: __import__("munkasor_bekotes").bizalom_osztaly(a),
     # a teendőlista a kör saját munkajegyzete (ügy / beszélgetés állapotában, tábla sincs) → tervezet
     "teendo": lambda a: "tervezet",
+    # 12-06 (hivas_utemezo.py): az időzített hívás terve belső munkatermék (a Kommandant elé kerül); a lista és az
+    # állapot olvas; a jóváhagyás KIFELÉ HAT (a gép a megadott időben felhívja az embert) → küldés; a törlés írás
+    "hivas": lambda a: {"terv": "tervezet", "lista": "olvas", "allapot": "olvas", "jovahagy": "kuld",
+                        "torol": "ir"}.get(str(a.get("muvelet") or "terv"), ISMERETLEN_OSZTALY),
 }
 
 
@@ -1065,6 +1069,7 @@ MUVELET_NEV = {
     "export_task": "export e-mailben", "agora": "Agora-komment", "story_comments": "sztori-komment",
     SZABALY_ESZKOZ: "bizalmi szabály", "vita": "vita-parancs", "utasit": "utasítás másik ügynöknek",
     "family_chat": "családi üzenet", "bongeszo": "böngésző-lépés", "signal_kuldes": "Signal-üzenet",
+    "hivas": "időzített hívás jóváhagyása",
 }
 
 
