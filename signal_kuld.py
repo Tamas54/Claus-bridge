@@ -836,9 +836,28 @@ def _uzenetek(lista) -> list[dict]:
     return sorted(ki, key=lambda u: u["ido"])
 
 
-def _olvas_valasz(eredmeny: str, kitol: str, ora: int, uz: list[dict], jeloltek: list[dict], hiba: str) -> str:
-    """Egy kijelentő mondat a Kommandantnak — számmal, a csatorna megnevezésével."""
+def figyel_ora(ertek) -> float | None:
+    """12-06: a gép nyugtája megmondja, hány órája figyel (a tára csak a memóriában él, újraindításkor üres)."""
+    try:
+        v = float(ertek)
+    except (TypeError, ValueError):
+        return None
+    return v if v >= 0 else None
+
+
+def _olvas_valasz(eredmeny: str, kitol: str, ora: int, uz: list[dict], jeloltek: list[dict], hiba: str,
+                  figyel: float | None = None) -> str:
+    """Egy kijelentő mondat a Kommandantnak — számmal, a csatorna megnevezésével. 12-06: ha a gép rövidebb ideje
+    figyel, mint a kért ablak, a mondat csak annyit állít, amennyit a gép láthatott."""
     nev = kitol or "a névjegy"
+    if figyel is not None and figyel < ora:
+        lat = max(1, int(figyel)) if figyel >= 1 else None
+        kezd = (f"A gép csak {lat} órája figyeli a Signalt (újraindult), ezért korábbra nem lát. "
+                if lat else "A gép most indult újra, a korábbi Signal-üzeneteket nem látja. ")
+        ora = lat or 0
+        if eredmeny in ("van", "csend"):
+            return kezd + (_olvas_valasz(eredmeny, kitol, ora, uz, jeloltek, hiba) if ora else
+                           (f"Azóta {nev} nem írt." if eredmeny == "csend" else ""))
     if eredmeny == "van":
         tole = [u for u in uz if not u["sajat"]]
         if not tole:
@@ -913,7 +932,9 @@ async def olvas(args: dict, *, modell: str = "") -> str:
     import bizalom
     return _olvas_json({
         "eredmeny": eredmeny, "nev": nev, "kitol": kitol, "ora": ora,
-        "valasz": _olvas_valasz(eredmeny, kitol, ora, uz, jeloltek, str(s.get("hiba") or "")),
+        "valasz": _olvas_valasz(eredmeny, kitol, ora, uz, jeloltek, str(s.get("hiba") or ""),
+                                figyel_ora(e.get("figyel_ora"))),
+        "gep_figyel_ora": figyel_ora(e.get("figyel_ora")),
         "jeloltek": [j.get("cimke", "") for j in jeloltek],
         "uzenetek": [{"ido": _ido(u["ido"]), "ki": "Kommandant" if u["sajat"] else (kitol or nev),
                       "szoveg": bizalom.adatblokk(f"signal:{kitol or nev}", u["szoveg"])} for u in uz]})
@@ -1359,7 +1380,8 @@ async def _olvas_nyugta(kid: int, d: dict, eredmeny: str):
     """Az olvasás nyugtája: csak a nyitott (`kiadva`) sorra; a tervezet-út (`eredmeny_kezel`) itt nem fut — nincs
     tervezet, az eszköz maga olvassa ki és törli. A szöveg naplóba nem kerül."""
     adat = {"eredmeny": eredmeny, "jeloltek": _jeloltek(d.get("jeloltek")),
-            "cimke": _SZAMSOR.sub("…", _egysor(d.get("cimke")))[:120], "uzenetek": _uzenetek(d.get("uzenetek"))}
+            "cimke": _SZAMSOR.sub("…", _egysor(d.get("cimke")))[:120], "uzenetek": _uzenetek(d.get("uzenetek")),
+            "figyel_ora": figyel_ora(d.get("figyel_ora"))}
     try:
         s = await asyncio.to_thread(tar().nyugta, kid, allapot="kesz" if eredmeny != "hiba" else "bukott",
                                     eredmeny=adat, hiba=_SZAMSOR.sub("…", _egysor(d.get("hiba")))[:300])

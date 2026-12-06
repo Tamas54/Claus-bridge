@@ -204,3 +204,16 @@ def test_irt_vissza_szandek_a_signalt_is_elotolti():
     assert "signal_uzenet" in eszkoz_ut.szandek("válaszolt már Kovács Zoltán?")
     kat = eszkoz_ut.szandek("írt vissza Zoli e-mailben vagy Signalon?")
     assert "signal_uzenet" in kat
+
+
+def test_olvas_valasz_csak_annyit_allit_amennyit_a_gep_lathatott():
+    """12-06: a gépi tár csak a memóriában él — újraindítás után a „72 órája nem írt” hamis lenne."""
+    import signal_kuld as sk
+    s = sk._olvas_valasz("csend", "Mányai Zoltán (…07)", 72, [], [], "", 2.5)
+    assert s.startswith("A gép csak 2 órája figyeli a Signalt") and "az elmúlt 2 órában nem írt" in s
+    assert "72" not in s
+    s = sk._olvas_valasz("csend", "Mányai Zoltán (…07)", 72, [], [], "", 0.1)
+    assert "most indult újra" in s and "Azóta Mányai Zoltán (…07) nem írt." in s
+    assert sk._olvas_valasz("csend", "X", 72, [], [], "", 200) == "X az elmúlt 72 órában nem írt Signalon."
+    assert sk._olvas_valasz("csend", "X", 72, [], [], "") == "X az elmúlt 72 órában nem írt Signalon."
+    assert sk.figyel_ora("3.5") == 3.5 and sk.figyel_ora(None) is None and sk.figyel_ora(-1) is None
