@@ -468,6 +468,32 @@ def _sor(conn, rid):
     return r if r is not None and ugynok_e(r["name"]) and _meta(r) else None
 
 
+_NEV_CACHE: dict = {"t": 0.0, "nevek": ()}
+
+
+def nev_szerepel(get_db, szoveg: str) -> bool:
+    """12-06: egy élő feladat-ügynök NEVE szerepel-e a szövegben (ékezet és kisbetű nélkül) — a Feldwebel ilyenkor az
+    `ugynok` eszközt tölti elő („A Fontos levelek figyelője: …” a levélküldést hozta). 60 mp-es gyorsítótár; sosem dob."""
+    import unicodedata
+
+    def _h(s: str) -> str:
+        return " ".join("".join(c for c in unicodedata.normalize("NFKD", str(s or "").lower())
+                                if not unicodedata.combining(c)).split())
+    try:
+        if time.time() - _NEV_CACHE["t"] > 60:
+            conn = get_db()
+            try:
+                _NEV_CACHE["nevek"] = tuple(n for n in (_h(v) for v in _nevek(conn).values()) if len(n) >= 4)
+            finally:
+                conn.close()
+            _NEV_CACHE["t"] = time.time()
+        s = _h(szoveg)
+        return any(n in s for n in _NEV_CACHE["nevek"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("feladat-ügynök: a név-felismerés nem futott: %s", e)
+        return False
+
+
 def _nevek(conn) -> dict:
     """azonosító → név, minden élő feladat-ügynökre (a partner-listák kiírásához)."""
     return {azonosito(r["id"]): _meta(r).get("nev") or r["name"] for r in _sorok(conn) if _meta(r)}
