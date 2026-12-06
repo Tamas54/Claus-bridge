@@ -7539,6 +7539,16 @@ async def kulso_eszkoz(szerver: str, eszkoz: str = "sugo", parameterek: dict | N
     return await kulso_mcp.hiv(szerver, eszkoz, parameterek if isinstance(parameterek, dict) else {})
 
 
+def _idegen_a_valaszban(szoveg: str) -> str:
+    """12-06: idegen írás vagy (magyar szövegben) kisbetűs idegen szó a név szerinti ügynök válaszában — a kódblokkon
+    kívül (`plugins.agora_duty.idegen_szoveg`, az Agora mércéje). Üres, ha nincs; sosem dob."""
+    try:
+        from plugins.agora_duty import idegen_szoveg
+        return idegen_szoveg(_re_module.sub(r"```.*?```|`[^`\n]*`", " ", szoveg or "", flags=_re_module.S), "hu")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 # ══ BELSŐ ESZKÖZ az MCP-n (web-Claus #3883, a Kommandant 12-05: „Minden eszközt látnod kell.”) ══════════════
 # Egy bejárat (a `kulso_eszkoz` mintájára): leltár, séma, hívás a Feldwebel diszpécserén és a bizalmi kapun át
 # (háttérkörként, `web-claus` szereppel: olvasás és tervezet fut, a kifelé ható lépés nem), és a Faber kártyái.
@@ -13051,6 +13061,20 @@ async def _handle_telegram_message(text: str, chat_id: str, csatorna: str = "tel
                 if not content or not content.strip():
                     await _telegram_push(f"{cimzett.fejlec(agent_id)} — üres válasz")
                     continue
+                # 12-06: IDEGEN SZÓ (élesben, az Ergo bemutatkozásában: „복잡한 problémák”) — egyszer újraíratva, a
+                # kódblokkon és a linken kívül nézve (az Agora `content_guard`-jának mércéje)
+                _idegen = _idegen_a_valaszban(content)
+                if _idegen:
+                    logger.warning("telegram/chat/%s: idegen szó a válaszban (%s) — egyszer újraíratva", agent_id, _idegen)
+                    _ujra, _d2, _e2, _n2, _ = await _rizs_eszkozhurok(model_id, [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": f"Kommandant üzenete {_forras}:\n\n{text}"},
+                        {"role": "assistant", "content": content},
+                        {"role": "user", "content": (f"RENDSZER-JEGYZET: a válaszodban idegen írású vagy idegen nyelvű szó "
+                                                     f"van ({_idegen}). Írd meg újra ugyanezt tisztán magyarul.")},
+                    ], purpose=f"telegram/chat/{agent_id}")
+                    if _e2 is None and _ujra and _ujra.strip() and not _idegen_a_valaszban(_ujra):
+                        content, data, _t_notes = _ujra, _d2, list(_t_notes or []) + list(_n2 or [])
                 _kor_valasz(content)
                 content = _with_sf_notes(content, _t_notes)
                 # KI VÁLASZOLT VALÓJÁBAN (`served_by`): a kapu mögött a kért SiliconFlow-modell helyett Anthropic is

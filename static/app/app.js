@@ -32,7 +32,7 @@ const UGYNOK = {
   leutnant: { betu: 'L', szin: '#a9d36b', rovid: 'Leutnant' },
   kimi: { betu: 'K', szin: '#b3a2f2', rovid: 'Kimi' },
   deepseek: { betu: 'D', szin: '#86acf5', rovid: 'DeepSeek' },
-  glm5: { betu: 'G', szin: '#66cfa2', rovid: 'GLM' },
+  glm5: { betu: 'E', szin: '#66cfa2', rovid: 'Ergo' },   // 12-06: a GLM-5.3 helyén az Amazon Ergo 1.0
   faber: { betu: 'F', szin: '#e2905c', rovid: 'Faber' },
 };
 // nem ablak, csak beszélő: a gépi Claus (Claude Code a Kommandant gépén) válasza a Claus-beszélgetésben (11-25)
@@ -44,7 +44,7 @@ const HELYKITOLTO = {
   leutnant: 'Adj feladatot a Leutnantnak…',
   kimi: 'Kérdezd Kimit…',
   deepseek: 'Kérdezd DeepSeeket…',
-  glm5: 'Kérdezd GLM-et…',
+  glm5: 'Kérdezd az Ergót…',
   faber: 'Mit tanuljon meg a Faber?',
   vita: 'Hozzászólás a vitához…',
 };
@@ -298,7 +298,7 @@ function kabinEpit() {
     el('div', { class: 'bal-gorgo' },
       el('div', { class: 'szakasz-cim' }, 'Ügynökök'), R.ugynokok,
       el('div', { class: 'szakasz-cim' }, el('span', {}, 'Beszélgetések'),
-        el('button', { class: 'gomb gomb-kicsi', title: 'Új Pyramid-vita: Kimi, DeepSeek és GLM megvitatja, te parancsot adsz', onclick: () => ujVitaUrlap() }, '+ Új vita')),
+        el('button', { class: 'gomb gomb-kicsi', title: 'Új Pyramid-vita: Kimi, DeepSeek és Ergo megvitatja, te parancsot adsz', onclick: () => ujVitaUrlap() }, '+ Új vita')),
       R.beszelgetesek),
     el('div', { class: 'bal-lab' },
       el('a', { class: 'gomb gomb-kicsi', href: '/dashboard' }, 'Régi műszerfal'),
@@ -593,7 +593,7 @@ function vitaPanel() {
     if (!v.pyramid_elerheto) return null;
     return el('div', { class: 'vita-panel' }, el('div', { class: 'vita-sor' },
       el('span', { class: 'halk' }, 'Régi, egykörös vita. Ha hozzászólsz, Pyramid-vita lesz belőle.'),
-      el('button', { class: 'gomb gomb-fo gomb-kicsi', title: 'Kimi, DeepSeek és GLM több körben, ütköző álláspontokkal vitatja meg; a végrehajtás csak a parancsodra indul', onclick: () => vitaMuvelet('pyramid') }, 'Pyramid-vitává alakítom')));
+      el('button', { class: 'gomb gomb-fo gomb-kicsi', title: 'Kimi, DeepSeek és Ergo több körben, ütköző álláspontokkal vitatja meg; a végrehajtás csak a parancsodra indul', onclick: () => vitaMuvelet('pyramid') }, 'Pyramid-vitává alakítom')));
   }
   const gombok = el('div', { class: 'vita-gombok' });
   if (p.allapot === 'fut') gombok.append(el('button', { class: 'gomb gomb-kicsi gomb-vesz', title: 'Költségvédelem: a motor megáll (a futó hozzászólás is); a Tovább onnan folytatja', onclick: () => vitaMuvelet('leallit') }, 'Leállítom'));
@@ -702,7 +702,7 @@ function ujVitaUrlap() {
   const urlap = el('form', { class: 'urlap' }, mezo('Téma — a kérdés', tema), mezo('Kontextus', kontextus, 'Amit a vitázóknak tudniuk kell. A tudásbázisodból semmi nem megy hozzájuk.'),
     mezo('Körök', korok, '1: ötletek · 2: ütköztetés · utolsó: összefésülés (top 3, első lépés, szavazás)'),
     el('label', { class: 'pipa' }, varj, ' Várj rám a körök között (minden kör után megáll)'),
-    el('div', { class: 'halk' }, 'Kimi, DeepSeek és GLM egymás után szól, kiosztott, ütköző álláspontokkal (egyikük ördögügyvéd). A végrehajtás csak a parancsodra indul.'),
+    el('div', { class: 'halk' }, 'Kimi, DeepSeek és Ergo egymás után szól, kiosztott, ütköző álláspontokkal (egyikük ördögügyvéd). A végrehajtás csak a parancsodra indul.'),
     hiba, el('div', { class: 'kartya-gombok' }, indit, el('button', { class: 'gomb', type: 'button', onclick: () => d.close() }, 'Mégse')));
   const d = el('dialog', { class: 'modal' },
     el('div', { class: 'modal-fej' }, el('b', {}, 'Új Pyramid-vita'), el('button', { class: 'ikon-gomb', type: 'button', 'aria-label': 'Bezár', onclick: () => d.close() }, '✕')),
@@ -1680,7 +1680,7 @@ function ujUgynokUrlap(f = null) {
     return { doboz: el('div', { class: 'pipak' }, dobozok.length ? dobozok : el('span', { class: 'halk' }, 'nincs kit')),
       ertek: () => dobozok.map((d) => d.firstChild).filter((i) => i.checked).map((i) => i.value) };
   };
-  const vita = pipak([{ id: 'kimi', nev: 'Kimi' }, { id: 'deepseek', nev: 'DeepSeek' }, { id: 'glm5', nev: 'GLM-5.3' }, { id: 'feldwebel', nev: 'Feldwebel' }, ...tobbi], f?.vitapartnerek);
+  const vita = pipak([{ id: 'kimi', nev: 'Kimi' }, { id: 'deepseek', nev: 'DeepSeek' }, { id: 'glm5', nev: 'Ergo' }, { id: 'feldwebel', nev: 'Feldwebel' }, ...tobbi], f?.vitapartnerek);
   const utasit = pipak([...tobbi, { id: 'faber', nev: 'Faber (csak kívánság)' }], f?.utasithat);
   const oraMezo = mezo('Időpont', ora), napMezo = mezo('Nap', nap), ekkorMezo = mezo('Mikor', ekkor), cronMezo = mezo('Cron', cron, 'perc óra nap hónap hétnap, Budapest-idő; legsűrűbb 15 perc');
   const igazit = () => {
@@ -1783,7 +1783,7 @@ function munkapadRajzol() {
     el('div', { class: 'szakasz-cim' }, el('span', {}, 'Közös feladatok'),
       futo ? el('span', { class: 'szamlalo', title: 'ennyin dolgoznak most' }, futo) : null),
     kozos.length ? kozos.map(kozosFeladatSor)
-      : el('div', { class: 'ures' }, 'Még nincs közös feladat. Mondd Clausnak: „add ki Kiminek, DeepSeeknek és GLM-nek: …”'),
+      : el('div', { class: 'ures' }, 'Még nincs közös feladat. Mondd Clausnak: „add ki Kiminek, DeepSeeknek és Ergónak: …”'),
     kozos.length ? el('a', { class: 'halk tovabb-link', href: '/dashboard' }, 'Régebbiek: a régi műszerfal „AI feladatok” fülén') : null);
 
   // KÖZLÉSEK (a Kommandant, 11-30: „szeretném látni a dashboardon is”): a közlés-figyelő észlelt közlései — szám,

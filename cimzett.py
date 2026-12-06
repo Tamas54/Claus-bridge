@@ -22,7 +22,7 @@ UGYNOKOK = {
     "coordinator": {"nev": "COORDINATOR", "ikon": "🧭"},
     "kimi": {"nev": "KIMI", "ikon": "🔭"},
     "deepseek": {"nev": "DEEPSEEK", "ikon": "⚡"},
-    "glm5": {"nev": "GLM", "ikon": "🧩"},
+    "glm5": {"nev": "ERGO" if __import__("szolgaltato").glm53_nev() != "GLM-5.3" else "GLM", "ikon": "🧩"},  # 12-06
     "faber": {"nev": "FABER", "ikon": "🔧"},
     "claus": {"nev": "CLAUS · a gépen", "ikon": "🖥"},
 }
@@ -34,7 +34,7 @@ CLAUDE_UGYNOKOK = ("leutnant", "coordinator")
 _NEVEK = (
     (r"kimi", "kimi"),
     (r"deep[\s-]?seek|d[ií]psz[ií]k", "deepseek"),
-    (r"glm(?:[\s-]?5(?:[.,]\d)?)?|dzsíelem", "glm5"),
+    (r"glm(?:[\s-]?5(?:[.,]\d)?)?|dzsíelem|ergo", "glm5"),       # 12-06: a GLM helyén az Ergo — mindkét néven
     (r"feldwebel|feldvébel|feldvebel", "feldwebel"),
     # a Leutnant (11-30): a Kommandant hadnagya — „Leutnant, …”, „Hadnagy, …”, „@leutnant …” (a kiejtés szerint is)
     (r"leutnant|leutnánt|l[őö]jtnant|lájtnant|hadnagy", "leutnant"),

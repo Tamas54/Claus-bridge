@@ -458,6 +458,10 @@ FABER[hiany]: <what is missing> || <what to build> || <ladder: eszkoz|szolgaltat
 conversation, one sentence, no personal data> || <measure: how we will see it solved>
 Use FABER[tanulsag] instead when the work succeeded but should be done differently and that needs code. Only when the \
 skill rung is not enough.
+• BEFORE FABER[hiany], check the round log: if a tool that covers it was loaded or available in this round (its name \
+or parameters name the capability — e.g. `ugynok` with `modosit`, `utemezes`, `elofeltetel`, `elotszuro`), nothing is \
+missing: the failure was in USING it. Then write no FABER[hiany]; write a skill, or FABER[tanulsag] naming the tool. \
+(12-06: a false FABER[hiany] — „no tool to change the watcher's schedule” — started a Faber run for a tool that existed.)
 • End with a short summary of what you changed, or 'Nothing to save.'"""
 
 #: a kör naplójának fejléce (a visszajátszás mögött, a prompt előtt)

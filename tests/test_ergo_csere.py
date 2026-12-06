@@ -85,3 +85,20 @@ def test_content_guard_visszadobja_az_idegen_szot():
     ok, _, _ = content_guard("A 13 forrás nem 13 független megerősítés, a HVG és a Blikk is kétszer szerepel a "
                              "listában, eltérő platformon, ezért a forrásszám önmagában nem bizonyítéksúly.", "hu")
     assert ok
+
+
+def test_az_ergo_ergokent_mutatkozik_be(venice):
+    """12-06 11:21, élesben: „GLM-5 vagyok … 200K kontextus” — a Venice szerint az amazon-ergo-1-0 válaszolt."""
+    from pyramid.agents import get_agent_personality
+    p = get_agent_personality("glm5")
+    assert "ERGO" in p and "Amazon Ergo 1.0" in p and "ne azt, hogy GLM vagy" in p and "200K" not in p
+    assert "Kimi" not in get_agent_personality("glm5")
+    import cimzett
+    assert cimzett.cimzett("Ergo, mondj egy viccet") == "glm5" and cimzett.cimzett("GLM, mondj egy viccet") == "glm5"
+
+
+def test_idegen_szo_a_nev_szerinti_valaszban():
+    import server
+    assert server._idegen_a_valaszban("Elemzés és reasoning: 복잡한 problémák bontása") == "복잡한"
+    assert server._idegen_a_valaszban("Kódolás: ```python\nprint('ñandú')\n``` és kész.") == ""
+    assert server._idegen_a_valaszban("Erdoğan és Vučić tárgyalt.") == ""

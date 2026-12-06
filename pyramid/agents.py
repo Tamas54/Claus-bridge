@@ -208,6 +208,15 @@ def get_agent_personality(agent_id: str) -> str:
         strengths = ", ".join(strengths)
 
     parts = [f"Te a '{agent_id}' agent vagy a Pyramid rendszerben."]
+    import szolgaltato as _sz
+    if agent_id in ("glm5", "glm53") and _sz.glm53_nev() != "GLM-5.3":
+        # 12-06: a GLM-5.3 helyén az Amazon Ergo 1.0 fut (a Kommandant döntése) — élesben „GLM-5 vagyok … 200K
+        # kontextus”-sal mutatkozott be; a régi profil erősségei a GLM-éi
+        parts = [f"Te az ERGO vagy a Pyramid rendszerben (a régi „glm5” ügynök helyén): alattad az {_sz.glm53_nev()} "
+                 "modell fut (Amazon, nyílt súlyú, 1M token kontextus) — a Kommandant döntése, 2026-12-06. Ha kérdeznek, "
+                 "ezt mondd magadról, ne azt, hogy GLM vagy. Mindig tisztán magyarul írj: idegen nyelvű szó, más írás "
+                 "(kínai, koreai, cirill) a mondatba nem kerülhet."]
+        strengths = "1M token kontextus, kódolás, agentic munka, eszközhasználat, elemzés"
     if persona:
         parts.append(f"Személyiséged: {persona}")
     parts.append(f"Szereped: {role}")
