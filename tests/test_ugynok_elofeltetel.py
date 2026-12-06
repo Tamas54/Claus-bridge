@@ -128,3 +128,19 @@ def test_hat_ora_csend_utan_uj_level_nelkul_is_fut(db, figyelo, monkeypatch):
     hivasok = _hamis_egy(monkeypatch, [{"allapot": "kesz", "jelzes": False}])
     e = asyncio.run(F.futas(figyelo, trigger="cron", get_db=db))
     assert e["allapot"] == "kesz" and [h["modell"] for h in hivasok] == ["haiku"]   # fut, az előszűrővel
+
+
+def test_a_csendes_eloszuro_futas_nem_elozmeny(db, figyelo):
+    """12-06 13:00: a Haiku csendben „jelzés: igen”-t írt; a Sonnet az előzményben ezt látta, és „ma már jeleztem”-mel
+    hallgatott — a Kommandant semmit nem kapott."""
+    c = db()
+    try:
+        F.naplo(c, figyelo, F.TARGY_FUTAS, {"esemeny": "futas", "allapot": "kesz", "jelzes": True,
+                                            "osszegzes": "Az Anthropic API-kulcs ma lejár.", "elotszuro_kor": True})
+        F.naplo(c, figyelo, F.TARGY_FUTAS, {"esemeny": "futas", "allapot": "kesz", "jelzes": False,
+                                            "osszegzes": "Nincs új levél."})
+        c.commit()
+        elozo = F.korabbi_futasok(c, figyelo)
+    finally:
+        c.close()
+    assert [f["osszegzes"] for f in elozo] == ["Nincs új levél."]

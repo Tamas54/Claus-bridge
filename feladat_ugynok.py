@@ -527,6 +527,10 @@ def korabbi_futasok(conn, rid: int, n: int = ELOZMENY_FUTAS) -> list[dict]:
             d = json.loads(r["message"])
         except (TypeError, ValueError):
             continue
+        if d.get("elotszuro_kor"):
+            # 12-06 13:00: a csendes előszűrő-futás „jelzés: igen”-je az előzményben azt hitette el a saját modellel, hogy
+            # már szólt („ma már jeleztem”) — és nem szólt. A Kommandant semmit nem kapott belőle: nem előzmény.
+            continue
         out.append({"ido": r["timestamp"], **{k: d.get(k) for k in ("allapot", "jelzes", "osszegzes", "hiba")}})
     return out[::-1]
 
