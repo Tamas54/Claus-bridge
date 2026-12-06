@@ -7539,6 +7539,28 @@ async def kulso_eszkoz(szerver: str, eszkoz: str = "sugo", parameterek: dict | N
     return await kulso_mcp.hiv(szerver, eszkoz, parameterek if isinstance(parameterek, dict) else {})
 
 
+def szalbiztos_google(api: str, verzio: str, creds):
+    """12-06: a Google-szolgáltatás (Gmail, naptár) SZÁLBIZTOSAN — minden kérés SAJÁT `httplib2.Http`-t kap
+    (`requestBuilder`, a google-api-python-client dokumentált mintája: „httplib2.Http objects are not thread-safe”).
+
+    MIÉRT: 11-30 óta négyszer zuhant össze a Bridge szegmentációs hibával (12-02 23:00 és 12-03 00:01, 12-03 14:00,
+    12-06 12:00), mind a „Fontos levelek figyelője” futása közben, a vermekben `googleapiclient → httplib2 → http.client`,
+    egyszer „malloc(): unsorted double linked list corrupted”. Egy Gmail-szolgáltatást (egy Http-t) használt egyszerre
+    az ügynök eszköze (`asyncio.to_thread`), a capture-szál 5 percenkénti lekérdezése és az új-levél előfeltétel."""
+    import google_auth_httplib2
+    import httplib2
+    from googleapiclient.discovery import build
+    from googleapiclient.http import HttpRequest
+
+    def _sajat_http():
+        return google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=60))
+
+    def _keres(_http, *args, **kwargs):
+        return HttpRequest(_sajat_http(), *args, **kwargs)
+
+    return build(api, verzio, http=_sajat_http(), requestBuilder=_keres, cache_discovery=False)
+
+
 def _idegen_a_valaszban(szoveg: str) -> str:
     """12-06: idegen írás vagy (magyar szövegben) kisbetűs idegen szó a név szerinti ügynök válaszában — a kódblokkon
     kívül (`plugins.agora_duty.idegen_szoveg`, az Agora mércéje). Üres, ha nincs; sosem dob."""
@@ -11497,8 +11519,8 @@ def _init_google_services():
             creds.refresh(Request())
             logger.info("Google token refreshed successfully")
 
-        _capture_state["gmail_service"] = build("gmail", "v1", credentials=creds, cache_discovery=False)
-        _capture_state["calendar_service"] = build("calendar", "v3", credentials=creds, cache_discovery=False)
+        _capture_state["gmail_service"] = szalbiztos_google("gmail", "v1", creds)
+        _capture_state["calendar_service"] = szalbiztos_google("calendar", "v3", creds)
 
         profile = _capture_state["gmail_service"].users().getProfile(userId="me").execute()
         logger.info("Google services initialized: %s", profile.get("emailAddress"))
@@ -12587,8 +12609,8 @@ def _diagnose_google_init() -> dict:
             result["new_expiry"] = creds.expiry.isoformat() if creds.expiry else "none"
             # Actually init the services now!
             from googleapiclient.discovery import build
-            _capture_state["gmail_service"] = build("gmail", "v1", credentials=creds, cache_discovery=False)
-            _capture_state["calendar_service"] = build("calendar", "v3", credentials=creds, cache_discovery=False)
+            _capture_state["gmail_service"] = szalbiztos_google("gmail", "v1", creds)
+            _capture_state["calendar_service"] = szalbiztos_google("calendar", "v3", creds)
             profile = _capture_state["gmail_service"].users().getProfile(userId="me").execute()
             result["reinit_success"] = True
             result["email"] = profile.get("emailAddress")
