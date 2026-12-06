@@ -79,8 +79,25 @@ def _kell_toled(mondatok: list[str], i: int) -> bool:
     return not utana or not all(_kerdes(m) for m in utana)
 
 
+#: ÜRES VISSZAKÉRDEZÉS (12-06, háromszor egymás után, a Kommandant: „na jó, ezt még egyszer nem írom be. Intézd.”):
+#: „Az ügynök-, vita-… eszközök betöltődtek. Mit intézzek?” — a modell a betöltést vette feladatnak, a Kommandant
+#: mondatát nem. A válasz csak a betöltést jelenti, és általános „mit tegyek” kérdéssel zár: ez nem tisztázás (az egy
+#: konkrét hiányra kérdez), hanem visszadobás.
+_BETOLTES = re.compile(r"\b(betoltod(tek|ott)|betoltve|betoltottem|elerhetoek?\s+(az\s+)?eszkoz)")
+_ALTALANOS_KERDES = re.compile(r"\bmit\s+(intezzek|csinaljak|tegyek|kell\s+(tennem|intezni|csinalni|kuldeni)|"
+                               r"szeretnel|kersz)\b|\bmiben\s+segithetek\b|\bmit\s+kell\s+kuldeni\b")
+
+
+def ures_visszakerdezes(szoveg: str) -> bool:
+    """A válasz csak az eszközök betöltését jelenti, és általánosan visszakérdez („Mit intézzek?”)."""
+    t = ekezet_nelkul(szoveg)
+    return bool(_BETOLTES.search(t) and _ALTALANOS_KERDES.search(t))
+
+
 def visszadob(szoveg: str) -> str | None:
     """A válasz visszadobja-e a feladatot a Kommandantnak → az első illeszkedő minta neve, vagy None."""
+    if ures_visszakerdezes(szoveg):
+        return "ures_visszakerdezes"
     mondatok = _mondatok(szoveg)
     for i, m in enumerate(mondatok):
         if _kerdes(m):

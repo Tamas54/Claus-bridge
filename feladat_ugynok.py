@@ -1036,7 +1036,8 @@ ESZKOZ_DEF = {"type": "function", "function": {
         "mezők változnak), leallit, ujraindit, futtat (most egyszer, opcionális bemenet), megszuntet, dokumentum (a "
         "legutóbbi jelentés Word-dokumentumként, szerkesztő-linkkel: „kéne ez nekem dokumentumban”). Belső munkára "
         "(a Kommandant kérésének végrehajtásához) engedély nélkül indíthatsz, futtathatsz és leállíthatsz ügynököt; a "
-        "Kommandant meglévő ügynökét az ő kérésére módosítsd vagy szüntesd meg. A kérdezés és a munkaadás (vitapartner, "
+        "Kommandant meglévő ügynökét az ő kérésére módosítsd vagy szüntesd meg — ha egy meglévő ügynök NEVÉVEL beállítást mond "
+        "(ütemezés, előfeltétel, előszűrő, modell, értesítés), az azonnal `modosit`, visszakérdezés nélkül. A kérdezés és a munkaadás (vitapartner, "
         "utasítás) minden ügynöknek alapjog. Az ügynök kifelé nem lép (levél, naptár, publikálás, fizetés): legfeljebb tervezetet "
         "készít. A válasz `uzenet` mezőjét add tovább."),
     "parameters": {"type": "object", "properties": {

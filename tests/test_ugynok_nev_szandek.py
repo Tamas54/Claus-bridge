@@ -38,3 +38,15 @@ def test_az_ugynok_a_targy_a_levelezes_nem_toltodik_elo():
         k = eszkoz_ut.szandek(s)
         assert "levelezes" in k and "feladat_ugynokok" in k, s
     assert "levelezes" in eszkoz_ut.szandek("írj levelet Bélának")
+
+
+def test_az_ures_visszakerdezes_visszadobas():
+    """12-06 10:37, 10:59, 11:13 — mindháromszor ez jött vissza a Kommandant mondatára."""
+    from feldwebel import visszadobas as v
+    for valasz in ("A levelezés eszközök betöltődtek. Mit kell küldeni, kinek, és mi legyen a tárgya?",
+                   "Rendben, az eszközök betöltődtek. Mit intézzek, és kinek?",
+                   "Az ügynök-, vita-, bizalmi-szabály-, feladat- és eljárás-eszközök betöltődtek. Mit intézzek?"):
+        assert v.visszadob(valasz) == "ures_visszakerdezes", valasz
+    # a konkrét tisztázó kérdés továbbra sem visszadobás
+    assert v.visszadob("Két Fontos levelek figyelője van: melyikre gondolsz, a 31-esre vagy a 34-esre?") is None
+    assert v.visszadob("Beállítottam: óránként 7 és 22 között fut, előfeltétel új levél, előszűrő Haiku.") is None
