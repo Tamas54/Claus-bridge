@@ -65,6 +65,8 @@ def _hamis_egy(monkeypatch, eredmenyek):
 
     async def _egy(rid, *, trigger="kezi", get_db, modell_felulir=None, csendes=False, **kw):
         hivasok.append({"modell": modell_felulir, "csendes": csendes, "trigger": trigger})
+        if kw.get("bemenet"):
+            hivasok[-1]["bemenet"] = kw["bemenet"]
         return eredmenyek.pop(0)
     monkeypatch.setattr(F, "_futas_egy", _egy)
     return hivasok
@@ -95,6 +97,7 @@ def test_eloszuro_jelzendot_talal_a_sajat_modell_jelent(db, figyelo, monkeypatch
     e = asyncio.run(F.futas(figyelo, trigger="cron", get_db=db))
     assert [h["modell"] for h in hivasok] == ["haiku", None] and hivasok[1]["csendes"] is False
     assert e["koltes_usd"] == 0.11
+    assert "bemenet" not in hivasok[0]
 
 
 def test_bukott_eloszuro_utan_is_a_sajat_modell_fut(db, figyelo, monkeypatch):
@@ -144,3 +147,14 @@ def test_a_csendes_eloszuro_futas_nem_elozmeny(db, figyelo):
     finally:
         c.close()
     assert [f["osszegzes"] for f in elozo] == ["Nincs új levél."]
+
+
+def test_a_sajat_modell_megkapja_amit_az_eloszuro_talalt(db, figyelo, monkeypatch):
+    """12-06: ne fésülje át újra az egészet, és biztosan jelentse, amit a Haiku talált."""
+    F._DEPS["uj_level_szam"] = lambda ota: 1
+    hivasok = _hamis_egy(monkeypatch, [{"allapot": "kesz", "jelzes": True, "osszegzes": "A Google Cloud fizetési "
+                                         "figyelmeztetése még nyitott."},
+                                       {"allapot": "kesz", "jelzes": True}])
+    asyncio.run(F.futas(figyelo, trigger="cron", get_db=db))
+    assert "A Google Cloud fizetési figyelmeztetése még nyitott." in hivasok[1]["bemenet"]
+    assert "még NEM kapta meg" in hivasok[1]["bemenet"]

@@ -2605,6 +2605,12 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, **kw) -> dict:
                 return e1
             logger.info("feladat-ügynök #%d %s: az előszűrő (%s) jelzendőt talált (vagy nem végzett) — a saját modell "
                         "jelent", rid, u["nev"], elo)
+            talalt = " ".join(str(e1.get("osszegzes") or "").split())
+            if e1.get("allapot") == "kesz" and talalt and not kw.get("bemenet"):
+                # 12-06: a saját modell megkapja, mit talált az előszűrő — ellenőrzi és jelenti, nem fésüli át újra az egészet
+                kw = {**kw, "bemenet": ("AZ OLCSÓ ELŐSZŰRŐ (" + modell_nev(elo) + ") EZT TALÁLTA, a Kommandant még NEM kapta "
+                                        "meg: " + talalt[:1200] + " — Ellenőrizd a saját eszközeiddel, és ha a mérce "
+                                        "szerint jelzendő, jelentsd. A feladatod többi része változatlan.")}
     return await _futas_egy(rid, trigger=trigger, get_db=get_db, **kw)
 
 
