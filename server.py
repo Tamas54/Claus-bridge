@@ -1429,7 +1429,8 @@ def _generate_xlsx(task, results) -> "BytesIO":
     ws["A3"] = f'Kiadta: {task["assigned_by"]} | Dátum: {task["created_at"][:10]}'
 
     row = 5
-    agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro", "glm5": "GLM-5.3", "szintézis": "Szintézis"}
+    agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro", "glm5": __import__("szolgaltato").glm53_nev(),
+                   "szintézis": "Szintézis"}
     for col, header_text in enumerate(["Agent", "Tartalom", "Időpont"], 1):
         cell = ws.cell(row=row, column=col, value=header_text)
         cell.font = header_font

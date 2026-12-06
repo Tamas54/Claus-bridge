@@ -3044,7 +3044,8 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
                 doc = DocxDocument()
                 doc.add_heading(task["title"], level=1)
                 doc.add_paragraph(f'Kiadta: {task["assigned_by"]} | Dátum: {task["created_at"][:10]}')
-                agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro", "glm5": "GLM-5.3", "szintézis": "Szintézis"}
+                agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro",
+                               "glm5": __import__("szolgaltato").glm53_nev(), "szintézis": "Szintézis"}
                 for r in results:
                     doc.add_heading(agent_names.get(r["agent"], r["agent"]), level=2)
                     for line in (r["content"] or "").split("\n"):

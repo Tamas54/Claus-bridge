@@ -17,6 +17,10 @@ TRAINING_CUTOFFS = {
     "glm53f":   "2026 első negyedéve (GLM-5.3-Flash)",
     "glm53":    "2026 első negyedéve (GLM-5.3)",
 }
+# 12-06: a GLM-5.3 helyén (Venice, `szolgaltato.VENICE_CSERE`) az Amazon Ergo 1.0 válaszol — a cutoffja nem
+# nyilvános (a modell 2026-12-i), ezért óvatosan: a dátumot a prompt mondja meg, nem a modell emléke.
+if __import__("szolgaltato").glm53_nev() != "GLM-5.3":
+    TRAINING_CUTOFFS["glm5"] = TRAINING_CUTOFFS["glm53"] = "nem nyilvános (Amazon Ergo 1.0, 2026 végi modell)"
 
 WEEKDAYS_HU = ["hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap"]
 

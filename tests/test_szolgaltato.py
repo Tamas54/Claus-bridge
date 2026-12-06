@@ -53,7 +53,7 @@ def test_venice_cim_es_kulcs_a_hivo_sf_kulcsa_nem_szamit(venice):
     ("deepseek-ai/DeepSeek-V4-Pro-0813", "deepseek-v4-pro-0813"),
     ("deepseek-ai/DeepSeek-V4-Pro", "deepseek-v4-pro"),
     ("deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-v4-1-flash"),
-    ("zai-org/GLM-5.3", "z-ai-glm-5-3"),
+    ("zai-org/GLM-5.3", "amazon-ergo-1-0"),                  # 12-06: a Kommandant döntése (test_ergo_csere)
     ("zai-org/GLM-5.3-Flash", "z-ai-glm-5-3-flash"),
     ("tencent/Hy3", "deepseek-v4-1-flash"),                   # helyettes: a Hy3 nincs a Venice-en
     ("kimi-k3-1-pro", "kimi-k3-1-pro"),                       # a Venice-név átmegy
@@ -86,11 +86,11 @@ def test_gondolkodas_ki_a_venice_kapcsolojara(venice, mezo):
 
 
 def test_bekapcsolt_gondolkodas_a_mezo_lekerul_a_reasoning_effort_marad(venice):
-    out = szolgaltato.keres({"model": "zai-org/GLM-5.3", "messages": [], "thinking": {"type": "enabled"},
+    out = szolgaltato.keres({"model": "zai-org/GLM-5.3-Flash", "messages": [], "thinking": {"type": "enabled"},
                              "reasoning_effort": "low", "temperature": 0.2, "tools": [{"type": "function"}]})
     assert "thinking" not in out and out["reasoning_effort"] == "low" and out["temperature"] == 0.2
     assert out["venice_parameters"] == {"include_venice_system_prompt": False}
-    assert out["tools"] == [{"type": "function"}] and out["model"] == "z-ai-glm-5-3"
+    assert out["tools"] == [{"type": "function"}] and out["model"] == "z-ai-glm-5-3-flash"   # 12-06: a GLM-5.3 cserélve
 
 
 def test_hivo_venice_parametere_megmarad(venice):
@@ -220,7 +220,7 @@ def test_level_besorolo_alapbol_a_regi(siliconflow):
 
 def test_valodi_modell_a_naplonak(venice):
     assert szolgaltato.valodi_modell("tencent/Hy3") == "deepseek-ai/DeepSeek-V4.1-Flash"
-    assert szolgaltato.valodi_modell("zai-org/GLM-5.3") == "zai-org/GLM-5.3"
+    assert szolgaltato.valodi_modell("zai-org/GLM-5.3-Flash") == "zai-org/GLM-5.3-Flash"   # 12-06: GLM-5.3 → Ergo
 
 
 def test_valodi_modell_siliconflow_modban_onmaga(siliconflow):

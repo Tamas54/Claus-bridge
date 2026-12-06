@@ -46,6 +46,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 
 import llm_kapu
+import szolgaltato
 
 logger = logging.getLogger("plugins.agora_duty")
 
@@ -491,7 +492,10 @@ async def _sf_chat(deps: dict, agent_id: str, system: str, user: str,
                     f"empty completion (finish_reason={choice.get('finish_reason')})")
             valodi = llm_kapu.helyettesitett(data, model_id)
             _kiszolgalo_jegyez(agent_id, valodi)
-            if valodi:
+            if valodi and szolgaltato.dontott_csere(model_id, valodi):
+                # 12-06: a Kommandant döntése szerinti csere (GLM-5.3 → Ergo) — a jelvény kimondja, riasztás nincs
+                logger.info("agora (%s, %s): a döntés szerinti modell írt — %s", agent_id, feladat, valodi)
+            elif valodi:
                 logger.warning("agora (%s, %s): HELYETTESÍTŐ modell írt — %s (%s)", agent_id, feladat, valodi,
                                "; ".join(dict.fromkeys(notes))[:300])
                 await _helyettesites_jelzes(deps, agent_id, valodi, notes)
@@ -589,9 +593,32 @@ def _scrub_internal_ids(text: str) -> str:
     return out.strip()
 
 
+#: IDEGEN ÍRÁS (12-06, az Ergo-mérésből: 18 magyar kommentből 2-be „同一”, „açıdan” csúszott a mondat közepére): a
+#: magyar/angol szövegben nem latin írásjel (cirill, görög, kínai, japán, koreai, arab, héber, thai) nem állhat.
+_IDEGEN_IRAS_RE = re.compile(r"[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0e00-\u0e7f\u3040-\u30ff"
+                             r"\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+")
+#: A magyar szövegben a KISBETŰS (tehát nem tulajdonnév) szóban nem magyar ékezet: „açıdan”, „näkyne”. A nagybetűs
+#: név (Erdoğan, Vučić, Gdańsk) marad.
+_IDEGEN_SZO_HU_RE = re.compile(r"(?<![\w])[a-záéíóöőúüű]*[àâäãåāăąçćčďđèêëēėęěğìîïīįıłľĺñńňòôõøōœŕřśşšţťùûūůųýÿźżžßæ]"
+                               r"[^\W\d_]*")
+
+
+def idegen_szoveg(body: str, target_lang: str) -> str:
+    """Az első idegen írású részlet vagy (magyarnál) kisbetűs idegen szó — üres, ha nincs."""
+    no_url = re.sub(r"https?://\S+", " ", body or "")
+    m = _IDEGEN_IRAS_RE.search(no_url)
+    if m:
+        return m.group(0)[:20]
+    if target_lang == "hu":
+        m = _IDEGEN_SZO_HU_RE.search(no_url)
+        if m:
+            return m.group(0)[:30]
+    return ""
+
+
 def content_guard(body: str, target_lang: str, maxlen: int = COMMENT_MAXLEN) -> tuple[bool, str, str]:
     """(ok, reason, cleaned_body). Hossz, nyelv, személyes adat, szitkozódás,
-    kiszökött belső azonosító (underscore/backtick/T-tier)."""
+    kiszökött belső azonosító (underscore/backtick/T-tier), idegen írás vagy szó."""
     body = (body or "").strip()
     if not body:
         return False, "empty", ""
@@ -624,6 +651,10 @@ def content_guard(body: str, target_lang: str, maxlen: int = COMMENT_MAXLEN) -> 
     # valódi telefon-minták (nemzetközi +XX... vagy magyar 06-XX), nem számsor/adat
     if re.search(r"(?<![\d,.%])(\+\d{2}[ \-]?\d{1,2}[ \-]?\d{3}[ \-]?\d{3,4}|06[ \-]?\d{1,2}[ \-/]?\d{3}[ \-]?\d{3,4})(?![\d%])", body):
         return False, "personal_data_phone", ""
+    if target_lang in ("hu", "en"):
+        idegen = idegen_szoveg(body, target_lang)
+        if idegen:
+            return False, f"foreign_text({idegen}) — a szövegben idegen írás vagy szó van: írd újra tisztán", ""
     detected = detect_lang(body)
     if target_lang in ("hu", "en") and detected != target_lang:
         return False, f"lang_mismatch({detected}!={target_lang})", ""

@@ -160,7 +160,7 @@ MODELLEK = {
     "kimi": ("Kimi K3.1 Pro", "siliconflow", "kimi"),
     "deepseek": ("DeepSeek V4-Pro", "siliconflow", "deepseek"),
     "dsflash": ("DeepSeek V4.1-Flash", "siliconflow", "dsflash"),
-    "glm5": ("GLM-5.3", "siliconflow", "glm5"),
+    "glm5": (__import__("szolgaltato").glm53_nev(), "siliconflow", "glm5"),     # 12-06: a GLM-5.3 helyén az Ergo
 }
 MODELL_ALAP = "sonnet"
 #: A SiliconFlow-azonosítók, ha a Bridge nem adta át a sajátját (`beallit(sf_modellek=server.SILICONFLOW_MODELS)`).
@@ -491,7 +491,7 @@ def korabbi_futasok(conn, rid: int, n: int = ELOZMENY_FUTAS) -> list[dict]:
 
 #: A fix partnerek: a vitához az Opus (11-24: a legerősebb második vélemény), a SiliconFlow-ügynökök és a Feldwebel,
 #: az utasításhoz a Faber.
-VITA_FIX = {"opus": "Claude Opus (második vélemény)", "kimi": "Kimi", "deepseek": "DeepSeek", "glm5": "GLM-5.3",
+VITA_FIX = {"opus": "Claude Opus (második vélemény)", "kimi": "Kimi", "deepseek": "DeepSeek", "glm5": __import__("szolgaltato").glm53_nev(),
             "feldwebel": "Feldwebel (Claus)"}
 SF_PARTNEREK = ("kimi", "deepseek", "glm5")
 UTASIT_FIX = {"faber": "Faber (kívánság)"}
