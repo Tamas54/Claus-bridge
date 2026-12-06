@@ -175,7 +175,7 @@ UGYNOKOK = {
     "coordinator": ("Coordinator", "ügygazda: végigviszi, egyszer jelent · Sonnet"),
     "kimi": ("Kimi", "kutató, elemző · 256k"),
     "deepseek": ("DeepSeek", "gyors gondolkodás, kritikus"),
-    "glm5": ("GLM-5.3", "kódoló, eszközhasználó"),
+    "glm5": (__import__("szolgaltato").glm53_nev(), "kódoló, eszközhasználó"),     # 12-06: a GLM-5.3 helyén az Ergo
     "faber": ("Faber", "tanít: új képesség a saját alkalmazásainkba"),
 }
 LLM_UGYNOKOK = ("kimi", "deepseek", "glm5")

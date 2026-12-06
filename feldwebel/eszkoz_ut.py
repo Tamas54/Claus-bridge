@@ -329,7 +329,10 @@ KATEGORIAK: dict[str, dict] = {
         # 12-02 (H2, teendolista.py): + a hosszú munka teendőlistája — csak a modell kérésére (az előtöltés kihagyja)
         "eszkozok": ("ugynok", "vita", "bizalmi_szabaly", "feladat", "teendo"),
         "elotoltes_nelkul": ("teendolista",),
-        "minta": r"ugynok|figyelo\b|figyeld|szolj,?\s+ha|"
+        # 12-06: a „figyelője / figyelőt” toldalékos alak is, és az ügynök beállításának szavai (előfeltétel, előszűrő) —
+        # „A Fontos levelek figyelője: óránként 7 és 22 között, előfeltétel új levél, előszűrő haiku” a levélküldést
+        # töltötte be, az `ugynok`-ot nem
+        "minta": r"ugynok|figyelo(je|jet|t|k|ket|nek|re|n)?\b|figyeld|szolj,?\s+ha|elofeltetel|eloszuro|"
                  # 11-30 (08/B): a feladat-főkönyv — kifejezett jel (#F12), a több lépéses munka kimondott formái
                  r"#\s?f-?\d|feladat(ot|ok|okat|om|aim)?\s+(allitsd|all\b|hol\s+tart|allapota)|"
                  r"allitsd\s+le\s+(a|az\s+osszes)\s+feladat|osszes\s+feladat|hogy\s+all\s+a\s+feladat|"

@@ -1150,6 +1150,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         kategoriak = list(kategoriak) + [_munkasor.KATEGORIA]
     if _csalad.ESZKOZ in elerheto and _csalad.szandek(text):         # CSALÁD: „Réka használta a rendszert?”
         kategoriak = list(kategoriak) + [_csalad.KATEGORIA]
+    if "ugynok" in elerheto and "feladat_ugynokok" not in kategoriak:  # 12-06: egy élő ügynök NEVE → az `ugynok`
+        import feladat_ugynok as _fu
+        if _fu.nev_szerepel(ctx.get_db, text):
+            kategoriak = list(kategoriak) + ["feladat_ugynokok"]
     # OPENUI (12-02): táblázat, diagram, összevetés, idővonal, űrlap — és a válasz a kabinba megy (vagy háttérkör, vagy
     # diasor/dokumentum készül) → a rejtett `felulet` kategória (az OpenUI Lang útmutatója + a Studio-eszköz). LLM nélkül;
     # Telegram-körben nem töltődik (ott a szöveg a válasz). A rendszerszöveg és az eszközlista bájtra ugyanaz marad.
@@ -3044,7 +3048,8 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
                 doc = DocxDocument()
                 doc.add_heading(task["title"], level=1)
                 doc.add_paragraph(f'Kiadta: {task["assigned_by"]} | Dátum: {task["created_at"][:10]}')
-                agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro", "glm5": "GLM-5.3", "szintézis": "Szintézis"}
+                agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro",
+                               "glm5": __import__("szolgaltato").glm53_nev(), "szintézis": "Szintézis"}
                 for r in results:
                     doc.add_heading(agent_names.get(r["agent"], r["agent"]), level=2)
                     for line in (r["content"] or "").split("\n"):

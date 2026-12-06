@@ -1429,7 +1429,8 @@ def _generate_xlsx(task, results) -> "BytesIO":
     ws["A3"] = f'Kiadta: {task["assigned_by"]} | Dátum: {task["created_at"][:10]}'
 
     row = 5
-    agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro", "glm5": "GLM-5.3", "szintézis": "Szintézis"}
+    agent_names = {"kimi": "Kimi K3.1 Pro", "deepseek": "DeepSeek V4-Pro", "glm5": __import__("szolgaltato").glm53_nev(),
+                   "szintézis": "Szintézis"}
     for col, header_text in enumerate(["Agent", "Tartalom", "Időpont"], 1):
         cell = ws.cell(row=row, column=col, value=header_text)
         cell.font = header_font
@@ -7538,6 +7539,46 @@ async def kulso_eszkoz(szerver: str, eszkoz: str = "sugo", parameterek: dict | N
     return await kulso_mcp.hiv(szerver, eszkoz, parameterek if isinstance(parameterek, dict) else {})
 
 
+# ══ BELSŐ ESZKÖZ az MCP-n (web-Claus #3883, a Kommandant 12-05: „Minden eszközt látnod kell.”) ══════════════
+# Egy bejárat (a `kulso_eszkoz` mintájára): leltár, séma, hívás a Feldwebel diszpécserén és a bizalmi kapun át
+# (háttérkörként, `web-claus` szereppel: olvasás és tervezet fut, a kifelé ható lépés nem), és a Faber kártyái.
+@mcp.tool()
+async def belso_eszkoz(eszkoz: str = "leltar", parameterek: dict | None = None, caller: str = "") -> str:
+    """A Bridge MINDEN eszköze egy bejáraton — a Feldwebel belső és halasztott eszközei is (skill-tár, memória,
+    munkasor, Kassza, Irattár, Mérleg, Emberek, Fül, Pult, Ügyvivő, CégTár, család-használat…).
+
+    eszkoz="leltar" (alap): minden eszköz egy sorban — név, leírás, hol él (mcp / feldwebel / kulso), ki hívhatja, a
+    web-claus hívhatja-e és hogyan; a darabszám és az összevetés a bizalmi kapu nyilvántartásával. Új eszköz magától
+    megjelenik. eszkoz="sugo", parameterek={"nev": …}: egy belső eszköz sémája. eszkoz="faber_kartyak": a Faber
+    kérelmei és állapotuk (olvasásra; a döntés a Kommandanté). Bármely más név: a belső eszköz hívása — olvasás és
+    tervezet fut; írás, küldés, fizetés, belépés a bizalmi kapu élesítéséig csak a Kommandant saját körében.
+
+    Args:
+        eszkoz: "leltar" | "sugo" | "faber_kartyak" | egy belső eszköz neve a leltárból.
+        parameterek: a belső eszköz paraméterei (a sémája szerint), vagy a sugo-nál {"nev": "<eszköz>"}.
+        caller: Instance ID (core példány).
+    """
+    import api_kapu
+    import belso_eszkoz as be
+    if not api_kapu.mcp_zarva():
+        return json.dumps({"hiba": "a belso_eszkoz a Bridge MCP-ajtajának zárása után kapcsol be (BRIDGE_MCP_ZARVA=1)"},
+                          ensure_ascii=False)
+    if caller and not is_core_instance(caller):
+        return json.dumps({"hiba": "a belso_eszkoz csak a Kommandant saját példányainak érhető el"}, ensure_ascii=False)
+    p = parameterek if isinstance(parameterek, dict) else {}
+    try:
+        if eszkoz in ("", "leltar"):
+            return json.dumps(await be.leltar(mcp), ensure_ascii=False, default=str)
+        if eszkoz == "sugo":
+            return json.dumps(await be.sugo(str(p.get("nev") or "")), ensure_ascii=False, default=str)
+        if eszkoz == "faber_kartyak":
+            return json.dumps(be.faber_kartyak(get_db, TELEGRAM_BOT_TOKEN), ensure_ascii=False, default=str)
+        return await be.hiv(eszkoz, p)
+    except Exception as e:  # noqa: BLE001 — a bejárat kimondott hibát ad, nem dob
+        logger.exception("belso_eszkoz (%s)", eszkoz)
+        return json.dumps({"hiba": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
+
+
 # ══ UTAZÁS az MCP-n (web-Claus #3308, 2026-12-01: „az `utazas` nincs kivezetve az MCP-re”) ══════════════════
 # Eddig csak a Bridge ügynökei (Feldwebel, feladat-ügynök, Pyramid) érték el; a webes Claude nem. A teljes `ut` 2–4
 # perc, a claude.ai MCP-hívás ~230 mp-nél elvágódik — ezért minden művelet háttérfutásként indul: ha UTAZAS_MCP_VAR_S
@@ -11364,12 +11405,9 @@ def _probe_brave_scrape() -> selfdiag.ProbeResult:
     ok = r.status_code == 200 and ("Example Domain" in r.text or _LP_PROBA_JEL in r.text)
     if ok:
         return selfdiag.ProbeResult("scrape", True, f"render rendben ({mp:.0f} s)")
-    try:
-        hiba = str(((r.json() or {}).get("error") or {}).get("message") or "")[:120]
-    except Exception:  # noqa: BLE001
-        hiba = ""
-    return selfdiag.ProbeResult("scrape", False, f"a böngésző nem renderelt (HTTP {r.status_code}, {mp:.0f} s"
-                                + (f": {hiba}" if hiba else "") + ")" + _botlas_utoirat(botlasok))
+    import brave_proba  # 12-04 (Faber #27): a brave-mcp saját indoka (megszakító, kimenő-szűrő), nem csak „HTTP 200”
+    return selfdiag.ProbeResult("scrape", False, brave_proba.nem_renderelt(
+        r, mp, mcp_url=os.environ.get("BRAVE_MCP_URL", ""), keres=_proba_keres, utoirat=_botlas_utoirat(botlasok)))
 
 
 selfdiag.register_probe("brave_mcp", "scrape", _probe_brave_scrape)
@@ -14431,8 +14469,17 @@ def _feladat_ugynok_bekot() -> None:
         return {"file_id": fid, "letoltes_url": f"{alap}/api/uploads/{fid}/download"}
 
     # a modellválasztás (11-23): a SiliconFlow-azonosítók és -paraméterek a Bridge-é; a Faber-kívánság a bot-tokenből
+    def _uj_level_szam(ota: float) -> int | None:
+        """12-06 (a feladat-ügynök előfeltétele): jött-e levél a beérkezőbe `ota` (Unix-idő) óta — modell nélkül, egy
+        Gmail-kereséssel. 0 / 1, vagy None, ha a Gmail nincs bekötve vagy hibát ad (akkor a futás megy)."""
+        svc = _capture_state.get("gmail_service")
+        if not svc:
+            return None
+        r = svc.users().messages().list(userId="me", q=f"in:inbox after:{int(ota)}", maxResults=1).execute()
+        return len(r.get("messages") or [])
+
     feladat_ugynok.beallit(get_db=get_db, forras=_forras, telegram=_telegram_push, telegram_kepek=_telegram_kepek,
-                           elozmeny=_elozmeny,
+                           elozmeny=_elozmeny, uj_level_szam=_uj_level_szam,
                            sf_modellek=SILICONFLOW_MODELS, sf_extra=_model_extra, bot_token=lambda: TELEGRAM_BOT_TOKEN,
                            docx_tarol=_docx_tarol, letolt_tarol=_fajl_tarol)
 

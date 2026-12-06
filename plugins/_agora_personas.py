@@ -169,7 +169,7 @@ AGORA_AGENTS: dict[str, dict] = {
     "frau_lupe": {
         "label": "Frau Lupe",
         "agent_id": "glm53",                   # 11-22: GLM-5.2 → GLM-5.3, a legújabb
-        "model_badge": "glm-5.3",
+        "model_badge": "glm-5.3",              # 12-06: a jelvényen a válaszoló (ergo-1.0) látszik (_jelveny)
         "env_key": "AGORA_OP_KEY_FRAU_LUPE",
         "memory_key": "agora_op_key_frau_lupe",
         "essay_weekday": 4,                    # péntek

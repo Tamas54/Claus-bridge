@@ -106,7 +106,7 @@ def test_feladat_ugynok_a_kepeket_a_telegramra_kuldi():
 
     import feladat_ugynok
     import server
-    assert "telegram_kepek" in inspect.signature(feladat_ugynok.futas).parameters
+    assert "telegram_kepek" in inspect.signature(feladat_ugynok._futas_egy).parameters   # 12-06: a futás törzse
     forras = inspect.getsource(server._feladat_ugynok_bekot)
     assert "telegram_kepek=_telegram_kepek" in forras
     assert "[![" in feladat_ugynok.SZABALYOK and "Telegram" in feladat_ugynok.SZABALYOK

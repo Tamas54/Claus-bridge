@@ -196,6 +196,9 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     "pult": "olvas",
     # 12-05 (csalad_hasznalat.py): a család használata (üzenetszám, időpont, költés) tartalom nélkül — csak olvas
     "csalad_hasznalat": "olvas",
+    # 12-06 (belso_eszkoz.py, web-Claus #3883): a bejárat maga olvas (leltár, séma, Faber-kártyák); a rajta át hívott
+    # belső eszközt a kapu EGYENKÉNT ítéli meg, háttérkörként (`web-claus`) — kifelé ható lépés ott nem fut
+    "belso_eszkoz": "olvas",
     # 12-02 (OpenUI, openui_bekotes.py): a blokk képe és adata a Kommandant SAJÁT Studiójába — tervezet
     "felulet_studio": "tervezet",
     # ── a Nachtschicht saját eszközei ──

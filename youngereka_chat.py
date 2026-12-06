@@ -1080,9 +1080,10 @@ async def _stream_answer(instance: str, session_id: str, text: str,
         # Nem streamelő elő-kör: ha a modell eszközt hív, végrehajtjuk, az
         # eredményt visszatesszük a beszélgetésbe, és UTÁNA streamelünk.
         # Így a tool-hívás nem töri meg a folyamot, és a hiba is kezelhető.
+        eszkoz_koltes: list[float] = []      # 12-06: az eszközkörök ára is a keretbe (eddig csak a záró hívásé ment)
         if hq.tools_for(instance):
             for _kor in range(3):
-                hivasok, kozbenso = await _tool_kor(instance, alias, model_id, messages)
+                hivasok, kozbenso = await _tool_kor(instance, alias, model_id, messages, koltes=eszkoz_koltes)
                 if not hivasok:
                     break
                 messages.append(kozbenso)
@@ -1162,6 +1163,7 @@ async def _stream_answer(instance: str, session_id: str, text: str,
         # a tartalék (Anthropic) VALÓDI ára a kapu könyveléséből jön; a SiliconFlow-é a becslőből
         cost = (float(usage["koltes_usd"]) if usage.get("koltes_usd") is not None
                 else budget.estimate_cost(model_id, tin, tout))
+        cost += sum(eszkoz_koltes)
         conn.execute(
             "INSERT INTO yr_chat_messages (id, session_id, role, content, model, "
             "tokens_in, tokens_out, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -1196,8 +1198,20 @@ async def _stream_answer(instance: str, session_id: str, text: str,
             pass
 
 
-async def _tool_kor(instance: str, alias: str, model_id: str, messages: list):
-    """Egy nem-streamelő kör eszközökkel. (tool_calls, asszisztens-üzenet).
+def _hivas_ara(data: dict, model_id: str) -> float:
+    """Egy kapun át ment hívás ára: a kapu könyvelte (Anthropic-tartalék) → a szolgáltató mondta (Venice `cost.usd`)
+    → becslés a tokenekből. 12-06: a 12-03-i 197 ezer tokenes eszközkör 0,47 $ volt, a keretbe 0 került."""
+    if data.get("koltes_usd") is not None:
+        return float(data["koltes_usd"])
+    c = szolgaltato.koltes_usd(data)
+    if c is not None:
+        return float(c)
+    u = data.get("usage") or {}
+    return budget.estimate_cost(model_id, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+
+
+async def _tool_kor(instance: str, alias: str, model_id: str, messages: list, koltes: list | None = None):
+    """Egy nem-streamelő kör eszközökkel. (tool_calls, asszisztens-üzenet). A kör ára a `koltes` listába kerül.
 
     Ha a modell nem hív eszközt, üres listát ad — a hívó ilyenkor
     továbbmegy a normál streamelésre.
@@ -1218,6 +1232,11 @@ async def _tool_kor(instance: str, alias: str, model_id: str, messages: list):
         if err is not None:
             logger.warning("tool-kör: %s: %s", err.get("code"), str(err.get("message", ""))[:200])
             return [], None
+        if koltes is not None:
+            try:
+                koltes.append(_hivas_ara(data, model_id))
+            except Exception as e:  # noqa: BLE001 — a könyvelés hibája nem viheti a választ
+                logger.warning("tool-kör: az ár nem könyvelhető: %s", e)
         uz = (data.get("choices") or [{}])[0].get("message") or {}
         hivasok = uz.get("tool_calls") or []
         tartalom = uz.get("content") or ""
@@ -1382,7 +1401,11 @@ async def _call_model(alias: str, model_id: str, messages: list):
                         except json.JSONDecodeError:
                             continue
                         if d.get("usage"):
-                            yield "usage", d["usage"]
+                            u = dict(d["usage"])
+                            c = szolgaltato.koltes_usd(d)     # 12-06: a Venice a stream végén megmondja az árat
+                            if c is not None:
+                                u["koltes_usd"] = c
+                            yield "usage", u
                         for ch in d.get("choices") or []:
                             piece = (ch.get("delta") or {}).get("content")
                             if not piece:

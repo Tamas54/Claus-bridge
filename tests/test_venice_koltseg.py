@@ -328,6 +328,7 @@ def test_csak_gondolkodo_kiszolgalo_400_utan_a_kapcsolo_lekerul_a_kulcs_marad(ve
         return None
     monkeypatch.setattr(asyncio, "sleep", _azonnal)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("GLM53_CSERE", "0")      # 12-06: a GLM-5.3 helyén az Ergo — ez a teszt a GLM saját útját őrzi
     llm_kapu.sf_megszakito.alaphelyzet()
     fake = FakeSF([FakeResp(400, '{"error":"GLM-5.3 is a thinking-only model; disabling thinking '
                                  '(reasoning_effort=\'none\') is not supported."}'),

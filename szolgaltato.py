@@ -63,6 +63,8 @@ VENICE_MODELLEK = {
     "zai-org/glm-5.2": "zai-org-glm-5-2",
     "zai-org/glm-5.1": "zai-org-glm-5-1",
     "zai-org/glm-5": "zai-org-glm-5",
+    # Amazon — 12-06: a GLM-5.3 helyén (lásd `VENICE_CSERE`)
+    "amazon/ergo-1.0": "amazon-ergo-1-0",
     # Beágyazás
     "baai/bge-m3": "text-embedding-bge-m3",
     "qwen/qwen3-embedding-8b": "text-embedding-qwen3-8b",
@@ -75,6 +77,22 @@ VENICE_MODELLEK = {
 VENICE_HELYETTES = {
     "tencent/hy3": "deepseek-v4-1-flash",
 }
+
+#: A Kommandant DÖNTÉSE szerinti csere (a modell a Venice-en megvan, de helyette más válaszol) — KIMONDVA, mint a
+#: helyettesnél: a válasz `model`-je a válaszoló Bridge-neve, a jelvény, a napló és a nyom azt mutatja.
+#: 12-06, a Kommandant: „ha olcsóbb a GLM-nél, annál BIZTOSAN okosabb, mert sokkal újabb, ráadásul gyorsabb is, a
+#: Kimit ugyan megtartjuk”. MÉRVE 12-06 (a valódi Agora-feladaton, 2 sztori × 2 perszóna): a GLM-5.3 mindkét
+#: próbán a teljes 8000-es keretet gondolkodásra égette, és üres választ adott (élesben kommentenként 9–32 ezer
+#: kimeneti token, 6–18 cent); az Ergo (közepes gondolkodás) 0,5–1,6 cent, 12–28 s, a Kimi K3.1 Pro szintjén.
+#: Gyenge pontja: 18 magyar kommentből 2-be idegen szót kevert (kínai, török) — ezt az Agora `content_guard`-ja
+#: visszadobja és újraíratja. A Kimi és a GLM-5.3-Flash marad. Visszakapcsolás redeploy nélkül: `GLM53_CSERE=0`.
+VENICE_CSERE = {
+    "zai-org/glm-5.3": "amazon-ergo-1-0",
+}
+#: Az Ergo gondolkodása: a „low” 18-ból több kommentbe kevert idegen szót, mint a „medium” — ennél lejjebb nem megy
+#: (a kért „none”/„low”, és a gondolkodás kikapcsolása is „medium” lesz; a „high” és fölötte marad).
+ERGO = "amazon-ergo-1-0"
+ERGO_MIN_GONDOLKODAS = "medium"
 
 #: Venice-árak (USD / millió token: bemenet, kimenet) — a `/models` lista szerint, 11-30. Csak BECSLÉSHEZ (keret
 #: előre): a tényleges árat a Venice minden válaszban megmondja (`cost.usd`), a könyvelés azt használja.
@@ -90,6 +108,7 @@ VENICE_ARAK = {
     "z-ai-glm-5-3": (1.75, 5.50),
     "z-ai-glm-5-3-flash": (0.15, 0.50),
     "zai-org-glm-5-2": (1.40, 4.40),
+    "amazon-ergo-1-0": (1.00, 3.00),
 }
 
 #: A gondolkodás SiliconFlow-kapcsolói — a Venice egyiket sem fogadja (400, „Unrecognized key(s)”, mérve 11-30).
@@ -157,6 +176,12 @@ def venice_modell(modell: str) -> str:
     és javaslattal felel rá („Did you mean …”), és ez hibaként visszajut a hívóhoz — a `sf_chat` tartalékra vált."""
     m = (modell or "").strip()
     k = m.lower()
+    if k in VENICE_CSERE and csere_be():
+        c = VENICE_CSERE[k]
+        if "csere:" + k not in _figyelmeztetve:
+            _figyelmeztetve.add("csere:" + k)
+            logger.warning("szolgaltato: a(z) `%s` helyén `%s` válaszol (a Kommandant döntése, 12-06; kimondva)", m, c)
+        return c
     if k in VENICE_MODELLEK:
         return VENICE_MODELLEK[k]
     if k in VENICE_HELYETTES:
@@ -171,9 +196,37 @@ def venice_modell(modell: str) -> str:
 def valodi_modell(modell: str) -> str:
     """A Bridge-azonosító, amelyik VALÓBAN válaszolni fog: Venice-módban a helyettes (Hy3 → V4.1 Flash) Bridge-neve,
     egyébként önmaga. A naplóba, nyomba, kalibrációs kulcsba ez kerül — ne a kért, de nem elérhető modell neve."""
-    if venice() and (modell or "").strip().lower() in VENICE_HELYETTES:
+    k = (modell or "").strip().lower()
+    if venice() and (k in VENICE_HELYETTES or (k in VENICE_CSERE and csere_be())):
         return bridge_modell(venice_modell(modell))
     return modell
+
+
+def csere_be() -> bool:
+    """A `VENICE_CSERE` él-e (alapból igen; `GLM53_CSERE=0` a Railway-en: a GLM-5.3 válaszol, redeploy nélkül)."""
+    return _env("GLM53_CSERE") != "0"
+
+
+def dontott_csere(kert: str, valodi: str) -> bool:
+    """A válaszoló a Kommandant döntése szerinti csere-e (nem kiesés): a hívó a jelvényen kimondja, de riasztást nem
+    küld („a szolgáltató nem szolgált ki”), mert nem az történt."""
+    k = (kert or "").strip().lower()
+    return (venice() and csere_be() and k in VENICE_CSERE
+            and bridge_modell(VENICE_CSERE[k]).lower() == (valodi or "").strip().lower())
+
+
+def glm53_nev(alap: str = "GLM-5.3") -> str:
+    """A GLM-5.3 helyén VALÓBAN válaszoló modell kiírható neve (felület, prompt, export): csere idején az Ergo."""
+    return "Amazon Ergo 1.0" if venice() and csere_be() else alap
+
+
+def _ergo_gondolkodas(b: dict) -> None:
+    """Az Ergo legalább közepes gondolkodással megy (a kikapcsolás és a „low” is „medium” lesz)."""
+    vp = dict(b.get("venice_parameters") or {})
+    vp.pop("disable_thinking", None)
+    b["venice_parameters"] = vp
+    if str(b.get("reasoning_effort") or "").lower() not in ("medium", "high", "xhigh", "max"):
+        b["reasoning_effort"] = ERGO_MIN_GONDOLKODAS
 
 
 def bridge_modell(venice_nev: str) -> str:
@@ -201,6 +254,7 @@ _EREDETI_ALAK = {
     "zai-org/glm-5.2": "zai-org/GLM-5.2",
     "zai-org/glm-5.1": "zai-org/GLM-5.1",
     "zai-org/glm-5": "zai-org/GLM-5",
+    "amazon/ergo-1.0": "amazon/Ergo-1.0",
     "baai/bge-m3": "BAAI/bge-m3",
     "qwen/qwen3-embedding-8b": "Qwen/Qwen3-Embedding-8B",
     "qwen/qwen3-embedding-0.6b": "Qwen/Qwen3-Embedding-0.6B",
@@ -242,6 +296,8 @@ def keres(body: dict) -> dict:
     if "input" in b and "messages" not in b:
         return {k: v for k, v in b.items() if k != "venice_parameters"}   # beágyazás: a Venice-paraméter ott nem kell
     b["venice_parameters"] = vp
+    if b.get("model") == ERGO:
+        _ergo_gondolkodas(b)
     try:        # 12-02: `prompt_cache_key` — az azonos előtag ugyanahhoz a kiszolgálóhoz megy (venice_koltseg.py)
         import venice_koltseg
         b = venice_koltseg.keres_kiegeszit(b)
@@ -295,7 +351,8 @@ def hibakod(status: int, szoveg: str) -> str | None:
 def jelentes() -> dict:
     """A `/api/status` blokkja — kulcs nélkül, csak tény."""
     d = {"szolgaltato": nev(), "alap_url": alap_url(), "kulcs_megvan": bool(kulcs()),
-         "helyettesek": dict(VENICE_HELYETTES) if venice() else {}}
+         "helyettesek": dict(VENICE_HELYETTES) if venice() else {},
+         "csere": dict(VENICE_CSERE) if venice() and csere_be() else {}}
     if venice():
         try:    # 12-02: a mai Venice-költés célcsaládonként, cache-aránnyal (venice_koltseg.py)
             import venice_koltseg

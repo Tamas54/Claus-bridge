@@ -413,7 +413,7 @@ def test_a_horgok_be_vannak_kotve():
     import nachtschicht
     from feldwebel import responder
     assert "_tanulokor.kor_utan(" in inspect.getsource(responder._eljaras_kor)
-    assert "tanulokor.ugynok_utan(" in inspect.getsource(feladat_ugynok.futas)
+    assert "tanulokor.ugynok_utan(" in inspect.getsource(feladat_ugynok._futas_egy)   # 12-06: a futás törzse
     assert ".faber_utan(f, sor=_sor())" in inspect.getsource(faber_api)
     assert "tanult=" in inspect.getsource(nachtschicht.ejszaka)
     assert "tanulokor/" in llm_kapu.SZEMELYES_CELOK and llm_kapu.szint_valaszt({}, "tanulokor/feldwebel")[1] == \
