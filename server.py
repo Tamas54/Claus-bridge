@@ -7539,6 +7539,46 @@ async def kulso_eszkoz(szerver: str, eszkoz: str = "sugo", parameterek: dict | N
     return await kulso_mcp.hiv(szerver, eszkoz, parameterek if isinstance(parameterek, dict) else {})
 
 
+# ══ BELSŐ ESZKÖZ az MCP-n (web-Claus #3883, a Kommandant 12-05: „Minden eszközt látnod kell.”) ══════════════
+# Egy bejárat (a `kulso_eszkoz` mintájára): leltár, séma, hívás a Feldwebel diszpécserén és a bizalmi kapun át
+# (háttérkörként, `web-claus` szereppel: olvasás és tervezet fut, a kifelé ható lépés nem), és a Faber kártyái.
+@mcp.tool()
+async def belso_eszkoz(eszkoz: str = "leltar", parameterek: dict | None = None, caller: str = "") -> str:
+    """A Bridge MINDEN eszköze egy bejáraton — a Feldwebel belső és halasztott eszközei is (skill-tár, memória,
+    munkasor, Kassza, Irattár, Mérleg, Emberek, Fül, Pult, Ügyvivő, CégTár, család-használat…).
+
+    eszkoz="leltar" (alap): minden eszköz egy sorban — név, leírás, hol él (mcp / feldwebel / kulso), ki hívhatja, a
+    web-claus hívhatja-e és hogyan; a darabszám és az összevetés a bizalmi kapu nyilvántartásával. Új eszköz magától
+    megjelenik. eszkoz="sugo", parameterek={"nev": …}: egy belső eszköz sémája. eszkoz="faber_kartyak": a Faber
+    kérelmei és állapotuk (olvasásra; a döntés a Kommandanté). Bármely más név: a belső eszköz hívása — olvasás és
+    tervezet fut; írás, küldés, fizetés, belépés a bizalmi kapu élesítéséig csak a Kommandant saját körében.
+
+    Args:
+        eszkoz: "leltar" | "sugo" | "faber_kartyak" | egy belső eszköz neve a leltárból.
+        parameterek: a belső eszköz paraméterei (a sémája szerint), vagy a sugo-nál {"nev": "<eszköz>"}.
+        caller: Instance ID (core példány).
+    """
+    import api_kapu
+    import belso_eszkoz as be
+    if not api_kapu.mcp_zarva():
+        return json.dumps({"hiba": "a belso_eszkoz a Bridge MCP-ajtajának zárása után kapcsol be (BRIDGE_MCP_ZARVA=1)"},
+                          ensure_ascii=False)
+    if caller and not is_core_instance(caller):
+        return json.dumps({"hiba": "a belso_eszkoz csak a Kommandant saját példányainak érhető el"}, ensure_ascii=False)
+    p = parameterek if isinstance(parameterek, dict) else {}
+    try:
+        if eszkoz in ("", "leltar"):
+            return json.dumps(await be.leltar(mcp), ensure_ascii=False, default=str)
+        if eszkoz == "sugo":
+            return json.dumps(await be.sugo(str(p.get("nev") or "")), ensure_ascii=False, default=str)
+        if eszkoz == "faber_kartyak":
+            return json.dumps(be.faber_kartyak(get_db, TELEGRAM_BOT_TOKEN), ensure_ascii=False, default=str)
+        return await be.hiv(eszkoz, p)
+    except Exception as e:  # noqa: BLE001 — a bejárat kimondott hibát ad, nem dob
+        logger.exception("belso_eszkoz (%s)", eszkoz)
+        return json.dumps({"hiba": f"{type(e).__name__}: {str(e)[:300]}"}, ensure_ascii=False)
+
+
 # ══ UTAZÁS az MCP-n (web-Claus #3308, 2026-12-01: „az `utazas` nincs kivezetve az MCP-re”) ══════════════════
 # Eddig csak a Bridge ügynökei (Feldwebel, feladat-ügynök, Pyramid) érték el; a webes Claude nem. A teljes `ut` 2–4
 # perc, a claude.ai MCP-hívás ~230 mp-nél elvágódik — ezért minden művelet háttérfutásként indul: ha UTAZAS_MCP_VAR_S
