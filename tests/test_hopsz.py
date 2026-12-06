@@ -8,6 +8,8 @@
 4. TITOK nem szivárog (bot-token, kulcsok, DSN-jelszó, a környezet titka), tudásbázis-körben az argumentum és a válasz sem.
 5. KAPCSOLÓ: HOPSZ_AUTO=0 → semmi; alapból BE.
 6. BEKÖTÉS: a feladat-ügynök futása és a Feldwebel köre a hopsz-on át megy.
+7. ADAT-HIÁNY (12-06): a Feldwebel bitcoin–arany válaszai („idősort nem kaptam”, „a döntés dátumát nem kaptam meg”)
+   kérelmet tesznek, a SIA-sorrenddel; a „Zolitól nem kaptam választ” és a még meg nem jelent adat nem.
 
 Futtatás: ../../../.venv/bin/python -m pytest -q tests/test_hopsz.py"""
 from __future__ import annotations
@@ -422,3 +424,150 @@ def test_kulso_szolgaltatas_hibaja_a_sajat_repojaba_megy():
         assert hopsz.repo_eszkozhoz(e) == "bridge"
     import faber_relay
     assert set(hopsz.ESZKOZ_REPO.values()) <= set(faber_relay.REPOK)
+
+
+# ══ 7. ADAT-HIÁNY (12-06) ════════════════════════════════════════════════════
+# A Kommandant (12-06): „ha van egy eszközünk, legalább tudjunk róla, meg használjuk”, és a SIA másik alapeleme: „KÉPES
+# új képességet és eszközt csinálni magának, ha kell”. A Feldwebel két válasza szó szerint (Telegram, 17:07 és 17:13): a
+# hiányt becsülettel kimondta, de a HOPSZ csak a „nincs eszközöm” alakot ismerte — a Faber nem kapott semmit.
+
+BTC_KERDES = "Hogy áll a bitcoin árfolyam ? Mik a tendenciák? Van összefüggésben az arannyal?"
+BTC_1707 = """Bitcoin: 46 514 USD (CCC, 2026-12-06 16:07 UTC, élő adat)
+
+- Mai mozgás: az előző záráshoz (43 020) képest +8,1%. A napi sáv 42 935–47 126, ez erős kilengés.
+- 52 hetes sáv: 40 864 és 97 861 között mozgott. A csúcstól −52,5%-on áll, a mélypont fölött 13,8%-kal.
+- Piaci kapitalizáció: kb. 934 milliárd USD.
+
+Arany: 3 783 USD/uncia (februári határidős, utolsó kötés péntek 21:59 UTC, hétvége miatt 1 napos adat)
+
+- Napi mozgás: +0,3%, de a napi sáv széles (3 654–3 822).
+- 52 hetes sáv: 3 425 és 5 586 között mozgott. A csúcstól −32,3%-on áll, a mélypont fölött 10,5%-kal.
+
+Tendencia: mindkettő a csúcsához képest mélyen lent van, a bitcoin jobban. Mindkettő a 52 hetes mélypont közelében jár, és ma a bitcoin erősen pattant. Ez egyetlen napi pillanatkép. Heti vagy havi trendet az eszköz nem adott, ezért azt nem állítok.
+
+Összefüggés az arannyal: a számított korrelációm nincs, mert csak árfolyam-pillanatképet kaptam, idősort nem. Annyi látszik, hogy a 52 hetes csúcsoktól mindkettő nagyot esett. Ma viszont eltértek: a bitcoin +8%, az arany +0,3%. Ez rövid távon gyenge együttmozgásra utal, de egy napból nem lehet következtetést levonni. Az arány most kb. 12,3 uncia arany/BTC.
+
+Ha kéred, lekérem a napi idősort és kiszámolom a gördülő korrelációt, vagy rákeresek friss elemzésekre. Azt nem tudom, mi hajtotta a mai bitcoin-emelkedést, mert az adatban ok nem szerepel."""
+BTC_1713 = """Bitcoin és arany, 2026-12-06 (vasárnap)
+
+Bitcoin: 46 693 USD (CCC, 16:13 UTC)
+- A mai nyitáshoz (43 020) képest +8,5%. A napi sáv 42 935–47 126.
+- A 52 hetes csúcstól (97 861) −52,3%, a mélypont (40 864) fölött +14,3%.
+- Piaci kapitalizáció kb. 937 milliárd USD.
+- A Pluang szerint dec. 4-én 13:00-kor még 51 894 volt, dec. 3-án pedig −10,3%-ot esett. A két adat együtt azt jelenti, hogy az emelkedés egy gyors esés utáni visszapattanás. Ez másodlagos forrás, a dec. 4. és mai ár közti mozgást saját adattal nem ellenőriztem.
+
+Arany: 3 783 USD/uncia (februári határidős, utolsó kötés péntek 21:59 UTC)
+- Az előző záráshoz (3 771) képest +0,3%, a napi sáv 3 654–3 822.
+- A 52 hetes csúcstól (5 586) −32,3%, a mélypont (3 425) fölött +10,5%.
+- Az arany hétvégén nem kereskedik, a bitcoin igen. A mai +8,5% és +0,3% ezért nem azonos időszakot mér.
+
+Tendencia
+- Mindkettő mélyen a csúcsa alatt jár. A bitcoin jobban esett, ahogy kockázatosabb eszközhöz illik.
+- A kereső szerint 2026-ban a bitcoin −32%, az arany −16% (Motley Fool, kb. 6 napos cikk). Ezt nem tudtam saját adattal ellenőrizni.
+- A cikk szerint a Fed decemberi kamatdöntése lehet a meghatározó tényező. A döntés dátumát nem kaptam meg, ezért nem állítok róla semmit.
+
+Összefüggés az arannyal (Datawallet, 2026-12-05, napi hozamokon számolva)
+- A 90 napos korreláció 0,14, vagyis gyenge.
+- A 2026-os éves érték 0,43, ez a legmagasabb 2020 óta. 2014–2019 között szinte nem volt kapcsolat.
+- A BlackRock 0,10-et közölt 2022 és 2026 márciusa között.
+- A korreláció tehát pozitív, de nem stabil. Az arany nem megbízható előrejelzője a bitcoinnak, és fordítva sem.
+- A Fidelity (Timmer) szerint mindkettő novemberig pozitívan mozgott együtt az amerikai részvényekkel. A 50 napos korreláció az S&P 500-zal bitcoinnál kb. 65%, aranynál kb. 50%. Az igazi közös tényező tehát inkább a makrokörnyezet, mint egymás mozgása.
+
+Makrohát (péntek záráson, 1 napos adat)
+
+| Mutató | Érték | Megjegyzés |
+|---|---|---|
+| USA 10 éves hozam | 5,02% | előző záráskor 5,08%, 52 hetes csúcs 5,36% |
+| Dollárindex | 104,9 | a 105,3-es 52 hetes csúcs közelében |
+| S&P 500 | 7 297 | a napon −1,5%, a csúcstól −7,0% |
+
+Magas reálhozam és erős dollár egyaránt nyomja az aranyat és a bitcoint. Ez összhangban van azzal, hogy mindkettő a mélypont közelében jár. Ez értelmezés, nem mért ok.
+
+Nem tudom
+- A mai bitcoin-pattanás okát: az adatban nincs ilyen.
+- A saját korrelációmat: idősort nem kaptam. A fenti számok harmadik fél (Datawallet) adatai.
+- Az Echolot-hírek lekérése időtúllépéssel elbukott, ezért ebben a körben hírt nem hoztam.
+
+Következő lépés: ha kéred, újra lekérem az Echolotot, és megkeresem a Fed-döntés dátumát. Ez a két dolog dönti el, hogy a mai pattanás tartós-e."""
+
+
+def _btc_kor(kerdes=BTC_KERDES):
+    k = H.Kor("a Feldwebel", kerdes)
+    k.eszkoz("market_quote", {"symbol": "BTC-USD"}, json.dumps({"symbol": "BTC-USD", "price": 46514}))
+    k.eszkoz("market_quote", {"symbol": "GC=F"}, json.dumps({"symbol": "GC=F", "price": 3783}))
+    return k
+
+
+def test_7_a_1707_es_valasz_kerelmet_tesz_a_sia_sorrenddel(bridge):
+    assert _btc_kor().vege(BTC_1707, most=T0)
+    [k] = _kerelmek(bridge)
+    assert k["eszkoz"] == "a Feldwebel („trendet”)" and k["repo"] == "bridge"
+    sz = k["szoveg"]
+    assert "Heti vagy havi trendet az eszköz nem adott" in sz and "idősort nem" in sz
+    assert "Amit az ügynök próbált: market_quote(symbol=BTC-USD); market_quote(symbol=GC=F)" in sz
+    assert "Sorrend (SIA" in sz and "MEGVAN-E MÁR" in sz and "útválasztás" in sz and "paramétereként" in sz
+    assert "mi hajtotta" not in sz                                         # az ismeretlen ok nem eszköz-ügy
+
+
+def test_7_a_1713_as_valasz_harom_mondata_egy_kerelemben(bridge):
+    assert _btc_kor("Ennél bővebb választ kerek").vege(BTC_1713, most=T0)
+    [k] = _kerelmek(bridge)
+    sz = k["szoveg"]
+    assert k["eszkoz"] == "a Feldwebel („dátumát”)"                       # a hiányzó dolog, nem a határozó
+    assert "A döntés dátumát nem kaptam meg" in sz and "idősort nem kaptam" in sz
+    assert "nem tudtam saját adattal ellenőrizni" in sz
+    assert "időtúllépés" not in sz                                         # az Echolot időtúllépése zaj
+
+
+@pytest.mark.parametrize("valasz", [
+    "Zolitól nem kaptam választ.",
+    "Még nem kaptam meg tőled, melyik időszakra gondolsz.",                    # visszakérdezés
+    "A novemberi inflációs adatot nem kaptam meg, mert a KSH még nem jelentette meg.",   # a világ: még nincs adat
+    "Az arany hétvégén nem kereskedik, ezért mai záróárat nem kaptam.",
+    "Az adatot nem tudtam lekérni, mert az Echolot nem érhető el.",             # zaj
+    "Azt nem tudom, mi hajtotta a mai bitcoin-emelkedést, mert az adatban ok nem szerepel.",
+    "Ha kéred, lekérem a napi idősort és kiszámolom a gördülő korrelációt.",
+    "A KSH szerint „a negyedéves adatot nem kaptam meg időben”, írta a cég.",     # idézet
+    "Laci levelében az adatokat nem kaptam meg.",
+    "A számlát nem kaptam meg.",                                               # nincs adat-szó
+])
+def test_7_nem_adat_hiany(bridge, valasz):
+    assert H.Kor("a Feldwebel", "mi a helyzet?").vege(valasz, most=T0) is None
+    assert _kerelmek(bridge) == []
+
+
+@pytest.mark.parametrize("valasz,mi", [
+    ("Az EKB-kamatdöntés időpontját nem kaptam meg.", "időpontját"),
+    ("Nem kaptam meg a forint napi idősorát, ezért trendet nem mondok.", "idősorát"),
+    ("Nincs saját számításom a korrelációra.", "számításom"),
+    ("A tavalyi GDP-értéket nem tudtam lekérni.", ""),
+    ("I couldn't fetch the price history.", "price"),
+    # a visszamérés (a Bridge-mentés, 10-01 óta 862 ügynök-válasz: 3 találat, mind valódi hiány) két mondata
+    ("Az EKB betéti kamatára vonatkozóan a rendelkezésre álló adatforrás nem adott friss értéket, a BIS-adat 2025 "
+     "júniusából származik és elavult.", "értéket"),
+    ("Az ETI, a Vista, az Invia és a Booking oldalán nem kaptam dátumos ajánlati árat.", "árat"),
+])
+def test_7_adat_hiany_alakjai(valasz, mi):
+    lel = H.kimenet_itelet(valasz, "x", "a Feldwebel")
+    assert lel is not None and lel.tipus == "hiany" and lel.hibatipus == "adat_hiany", valasz
+    assert lel.eszkoz == (f"a Feldwebel („{mi}”)" if mi else "a Feldwebel")
+
+
+def test_7_ugyanaz_az_adat_hiany_mas_mondattal_is_egyszer(bridge):
+    assert H.Kor("a Feldwebel", "bitcoin trend?").vege("A saját korrelációmat: idősort nem kaptam.", most=T0)
+    assert H.Kor("a Feldwebel", "arany trend?").vege("Idősort nem kaptam, ezért trendet nem mondok.",
+                                                     most=T0 + 3600) is None
+    assert len(_kerelmek(bridge)) == 1
+
+
+def test_7_tudasbazis_korben_a_valasz_szovege_nem_megy(bridge):
+    assert _btc_kor().vege(BTC_1713, vedett=True, most=T0)
+    [k] = _kerelmek(bridge)
+    assert k["eszkoz"] == "a Feldwebel" and "dátumát" not in k["szoveg"] and "Sorrend (SIA" in k["szoveg"]
+
+
+def test_7_a_sia_sorrend_a_nincs_eszkozom_kerelemben_is_ott_van_a_python_hibaban_nem(bridge):
+    assert H.Kor("a Feldwebel", "készíts diasort").vege(DIASOR_VALASZ, most=T0)
+    assert _docx_kor().vege(most=T0 + 60)
+    nincs, docx = _kerelmek(bridge)
+    assert "Sorrend (SIA" in nincs["szoveg"] and "Sorrend (SIA" not in docx["szoveg"]

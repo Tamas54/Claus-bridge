@@ -14,7 +14,11 @@ FELISMERÉS — determinisztikus, LLM nélkül (`eszkoz_itelet`, `kimenet_itelet
     * eszköz-elutasítás, ami NEM a Kommandant kimondott szabálya — pl. a saját Studiónk tiltása tudásbázis-körben (a
       szabály csak a kínai ÜGYNÖKHÖZ adást tiltja, 061c713), vagy egy saját eszköz, amit az ügynök nem kapott meg;
     * az ügynök válasza: „nem tudom, mi a <X>” (X név, és a kérésben is szerepel), „nincs … eszközöm”,
-      „nem tudok … készíteni”, „csak szöveges … tudok”.
+      „nem tudok … készíteni”, „csak szöveges … tudok”;
+    * 12-06: a becsületes ADAT-HIÁNY a válaszban: „idősort nem kaptam”, „a döntés dátumát nem kaptam meg”, „trendet az
+      eszköz nem adott”, „a számított korrelációm nincs”, „nem tudtam saját adattal ellenőrizni” — csak adat-,
+      számítás- vagy dátum-szóval egy mondatban; a „Zolitól nem kaptam választ” és a még meg nem jelent adat nem az.
+      A kérelem a SIA-sorrendet is viszi: megvan-e már (→ útválasztás) → paraméter → új eszköz (`SIA_SORREND`).
   ZAJ → nem megy: hálózat, időtúllépés, DNS; HTTP 401–404, 402, 429, 5xx (az X API 403-a is); a kínai-ügynök
     adatvédelmi tiltás; kifelé ható művelet jóváhagyása; a keret. Ez a Kommandant szabálya vagy a külvilág.
   BIZONYTALAN → nem megy (a csend az alapállapot), csak a naplóba.
@@ -309,6 +313,82 @@ _KIMENET_ZAJ = re.compile(r"fizetős|paywall|előfizet|bejelentkez|captcha|blokk
 #: idézet (legalább három szó) vagy idézett sor — a rövid, idézőjeles név („HOG”) marad
 _IDEZET = re.compile(r"„[^”\n]{0,600}”|»[^«\n]{0,600}«|\"[^\"\n]{0,600}\"|“[^”\n]{0,600}”|^\s*>.*$", re.M)
 
+# ── 12-06: a becsületes adat-hiány („idősort nem kaptam”, „nem tudtam kiszámolni”) ─────────────────────────────────
+# A Feldwebel bitcoin–arany válasza (12-06 17:07, 17:13): „a számított korrelációm nincs, mert csak árfolyam-
+# pillanatképet kaptam, idősort nem”, „A döntés dátumát nem kaptam meg”, „Heti vagy havi trendet az eszköz nem adott”.
+# A meglévő eszköz (Makronóm yfinance history + compare, econ_calendar) megadta volna, csak be sem töltődött. A HOPSZ
+# ezt nem ismerte fel (csak a „nincs eszközöm” alakot), így a Faber nem kapott semmit — kézzel javítottuk (ba05238).
+_ADAT_HIANY = (
+    re.compile(r"(?P<x>[\w-]{3,30})\s+(?:sem\s+|viszont\s+|pedig\s+)?nem\s+kaptam(?:\s+meg)?\b", re.I),
+    re.compile(r"\bnem\s+kaptam(?:\s+meg)?\s+(?:az?\s+)?(?:[\w-]+\s+){0,2}(?P<x>[\w-]{2,29}t)\b", re.I),  # tárgyeset
+    re.compile(r"\bkaptam,\s+(?P<x>[\w-]{3,30})\s+(?:pedig\s+|viszont\s+)?nem\b", re.I),
+    re.compile(r"(?P<x>[\w-]{3,30})\s+(?:az?\s+)?(?:eszköz|adat|lekérdezés|forrás|találat)\w*\s+nem\s+(?:adott|adta|hozta"
+               r"|tartalmazta|tartalmaz|ad)\b", re.I),
+    re.compile(r"\bnem\s+tudtam\s+(?P<x>(?:\S+\s+){0,3}?)(?:ki)?(?:számolni|számítani|lekérni|lekérdezni|megszerezni"
+               r"|letölteni|ellenőrizni|előállítani)\b", re.I),
+    re.compile(r"\b(?:saját|számított)\s+(?P<x>[\w-]{3,30})\s+nincs\b", re.I),
+    re.compile(r"\bnincs\s+(?:saját|számított)\s+(?P<x>[\w-]{3,30})", re.I),
+    re.compile(r"\b(?:i\s+)?(?:did\s+not|didn'?t|could\s+not|couldn'?t)\s+(?:get|receive|obtain|fetch|compute"
+               r"|calculate)\s+(?:the\s+|any\s+)?(?P<x>[\w-]{3,30})", re.I),
+    re.compile(r"(?:eszköz|adat|lekérdezés|forrás|találat)\w*\s+nem\s+(?:adott|adta|hozta|tartalmazta)\s+"
+               r"(?:[\w-]+\s+){0,2}(?P<x>[\w-]{2,29}t)\b", re.I),                       # „… nem adott friss értéket”
+)
+#: a mondat adatról, számításról vagy dátumról szól — e nélkül a „nem kaptam” nem eszköz-ügy
+_ADAT_KORNYEZET = re.compile(r"idősor|adat|dátum|időpont|korrel|árfolyam|\bár(?:a|at|ak|ait|ának)?\b|záró|hozam|trend"
+                             r"|tendenci|statiszt|számít|számol|érték|mutató|index|kamat|inflác|pillanatkép|grafikon"
+                             r"|előrejelz|forgalm|volumen|history|series|\bdata\b|chart|price|correlation", re.I)
+#: nem eszköz-ügy: ember válasza, levél, a Kommandant hiányzó adata (visszakérdezés), vagy a világ (még nincs ilyen adat)
+_ADAT_NEM = re.compile(r"válasz|\blevel|levél|üzenet|visszajelz|visszaigazol|hívás|meghívó|csatolmány|engedély|utasítás"
+                       r"|feladato|tőled|tőletek|kérdés|kérés|adtad|írtad|mondtad|küldted|megadnád|melyik|mire gondol"
+                       r"|még nem (?:jelent|közöl|tett|publik|hozt)|nem tették közzé|nem közöl|hétvég|nem kereskedik"
+                       r"|ünnepnap|zárva", re.I)
+_ADAT_TOLTELEK = {"ezt", "azt", "ezért", "mert", "még", "csak", "pedig", "viszont", "sem", "is", "meg", "the", "any",
+                  "ilyet", "semmit", "semmilyen", "egyet", "ezeket", "azokat", "és", "de", "így", "ami", "amit"}
+#: a SIA-sorrend (Kommandant 12-06: „ha van egy eszközünk, legalább tudjunk róla, meg használjuk… ha már van”, és „KÉPES
+#: új képességet és eszközt csinálni magának, ha kell”) — az ügynök válaszából jött kérelem a Fabernek ezzel megy
+SIA_SORREND = (" Sorrend (SIA, a Kommandant 12-06): 1. MEGVAN-E MÁR — nézd meg, adja-e ezt a Bridge, a Makronóm, az "
+               "Echolot, a Földgömb vagy az Engine valamelyik eszköze; ha igen, az a hiba, hogy nem töltődött be, vagy a "
+               "leírásából nem derült ki: útválasztás és leírás (feldwebel/eszkoz_ut.py), teszt erre a kérdésre; 2. ha "
+               "egyik sem adja, a legközelebbi meglévő eszköz új paramétereként építsd meg; 3. új eszköz csak, ha egyik "
+               "sem illik.")
+
+
+def _ado_to(x: str) -> str:
+    """Az aláíráshoz a hiányzó dolog töve („dátumát”, „dátumot” → „dátum”; „idősort” → „idősor”)."""
+    x = x.lower().strip(" -")
+    return re.sub(r"(?:ját|jét|át|ét|ot|et|öt|at|om|em|öm|am|t|m)$", "", x) if len(x) > 4 else x
+
+
+#: a „nem tudtam … ellenőrizni” mintában az X határozó („saját adattal”), nem a hiányzó dolog — címkének csak végső eset
+_ADAT_GYENGE_X = {4}
+#: a „… nem kaptam”, „… nem adott” mintákban a hiányzó dolog tárgyesetben áll („idősort”, „árat”); ha az X nem az
+#: („oldalán nem kaptam”, „a rendelkezésre álló adatforrás nem adott”), nem címke
+_ADAT_TARGYESET = {0, 1, 2, 3, 8}
+
+
+def _adat_hiany(k: str) -> list[tuple[str, str]]:
+    """A válasz adat-hiányt valló mondatai, sorrendben, mondatonként egyszer: [(mondat, a hiányzó dolog)]. Az első
+    elem X-e a címke: a hiányzó dolog neve, ha van ilyen mondat („idősort”), különben a határozó."""
+    talalt: dict[str, tuple[int, str, bool]] = {}
+    for i, minta in enumerate(_ADAT_HIANY):
+        for m in minta.finditer(k):
+            mondat = _mondat(k, m).lstrip("-–•* ").strip()
+            if (mondat in talalt and talalt[mondat][1]) or not _ADAT_KORNYEZET.search(mondat) \
+                    or _ADAT_NEM.search(mondat):
+                continue
+            if _KIMENET_ZAJ.search(mondat):
+                continue
+            x = (m.groupdict().get("x") or "").strip(" -,")
+            x = "" if not x or x.lower() in _ADAT_TOLTELEK or x.lower() in _X_TOLTELEK else x
+            if i in _ADAT_TARGYESET and not x.lower().endswith("t"):
+                x = ""
+            if mondat in talalt and (talalt[mondat][1] or not x):
+                continue
+            talalt[mondat] = (min(m.start(), talalt.get(mondat, (m.start(),))[0]), x, i in _ADAT_GYENGE_X)
+    sor = sorted(talalt.items(), key=lambda t: t[1][0])
+    cimke = next((x for _, (_, x, gy) in sor if x and not gy), "") or next((x for _, (_, x, _g) in sor if x), "")
+    return [(md, cimke if j == 0 else x) for j, (md, (_, x, _g)) in enumerate(sor)]
+
 
 def _idezet_ki(m: re.Match) -> str:
     return " " if m.group(0).lstrip().startswith(">") or m.group(0).count(" ") >= 2 else m.group(0)
@@ -358,6 +438,16 @@ def kimenet_itelet(kimenet: str, kerdes: str, forras: str, *, vedett: bool = Fal
             return Lelet("hiany", cimke, "kepesseg_hiany", _vag(kitakar(hiba), HIBA_MAX),
                          "az ügynök szerint nincs eszköze a kért dologra",
                          kulcs=f"kimenet|nincs-eszkoz|{(x or forras).lower()}")
+    adat = _adat_hiany(k)
+    if adat:
+        x = next((x for _, x in adat if x), "")
+        cimke = f"{forras} („{x}”)" if x and not vedett else forras
+        hiba = ("a válasza szerint egy kért adatot nem kapott meg, vagy nem tudott kiszámolni — hiányzó képesség"
+                if vedett else "a válasza: " + " · ".join(f"„{_vag(md, 200)}”" for md, _ in adat[:3])
+                + " — a kért adat vagy számítás hiányzott")
+        return Lelet("hiany", cimke, "adat_hiany", _vag(kitakar(hiba), HIBA_MAX),
+                     "az ügynök szerint egy kért adatot nem kapott meg, vagy nem tudott kiszámolni",
+                     kulcs=f"kimenet|adat-hiany|{_ado_to(x) if x else _norm(adat[0][0])[:80]}")
     return None
 
 
@@ -599,8 +689,10 @@ def _allapot_ir(get_db, memoria_ir, d: dict) -> None:
 def kivansag(lelet: Lelet, *, feladat: str, probalt: str) -> str:
     """A Faber kívánsága (a Kommandant mintája, 11-23). Elutasításnál az is benne van, miért nem a Kommandant szabálya."""
     hiba = lelet.hiba + (f" [a HOPSZ szerint: {lelet.ok}]" if lelet.hibatipus == "elutasitas" else "")
+    sia = SIA_SORREND if lelet.hibatipus in ("kepesseg_hiany", "adat_hiany") else ""
     return kitakar(f"HOPSZ (automatikus): {lelet.eszkoz} nem ment: {hiba}. A feladat: {feladat}. "
-                   f"Amit az ügynök próbált: {probalt}. Javítsd meg úgy, hogy legközelebb menjen; teszt a hibára.")
+                   f"Amit az ügynök próbált: {probalt}. Javítsd meg úgy, hogy legközelebb menjen; teszt a hibára."
+                   + sia)
 
 
 #: 11-25, a Kommandant: „a Bridge rendszerünk gyakorlatilag egy összetett rendszer — az echo, a lexo, statdata stb mind
