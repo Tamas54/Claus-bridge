@@ -138,6 +138,10 @@ KASZKAD_GYUJTO = "haiku"
 #    jelezni, kész; ha van (vagy bukott), a saját modell is lefut, és az jelent. Csak „ha van mit jelezni” értesítésnél.
 ELOFELTETELEK = ("", "uj_level")
 UJ_LEVEL_RAHAGYAS_S = 15 * 60
+#: 12-06, a Kommandant: „Azért nem baj, ha szól a levélfigyelő, ha valamit elfelejtek” — az előfeltétel legfeljebb ennyi
+#: ideig hallgattathatja el az ügynököt: ha az utolsó VALÓDI futás régebbi, új levél nélkül is fut (az emlékeztető miatt;
+#: az előszűrő ettől még olcsóvá teszi)
+ELOFELTETEL_MAX_CSEND_S = 6 * 3600
 ELOTSZUROK = ("", "haiku")
 
 # HIÁNY-ŐR (11-23, a 28-as futás: két utókör, mindkettő a TELJES jelentést írta újra — 0,153 $, a költség ~65%-a, és a
@@ -2578,7 +2582,9 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, **kw) -> dict:
             u = nezet(row) if row is not None else None
         finally:
             conn.close()
-        if u is not None and u.get("elofeltetel") == "uj_level" and not kw.get("bemenet"):
+        utolso_valodi = _ido_epoch(((u or {}).get("utolso_futas") or {}).get("ido"))
+        regota_csend = utolso_valodi is None or time.time() - utolso_valodi > ELOFELTETEL_MAX_CSEND_S
+        if u is not None and u.get("elofeltetel") == "uj_level" and not kw.get("bemenet") and not regota_csend:
             n = uj_level_ota(u)
             if n == 0:
                 await asyncio.to_thread(_ellenorzes_jegyez, get_db, rid)

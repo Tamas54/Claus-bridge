@@ -119,3 +119,12 @@ def test_rossz_ertek_nem_megy_be(db, figyelo):
     out = _modosit(db, figyelo, elofeltetel="valami", elotszuro="gpt")
     assert "error" in out                                   # nincs mit módosítani: a rossz érték kimarad
     assert F.nezet(_sor(db, figyelo))["elofeltetel"] == "uj_level"
+
+
+def test_hat_ora_csend_utan_uj_level_nelkul_is_fut(db, figyelo, monkeypatch):
+    """12-06, a Kommandant: „nem baj, ha szól, ha valamit elfelejtek” — az emlékeztető ne némuljon el új levél híján."""
+    _utolso(db, figyelo, datetime.now(timezone.utc) - timedelta(hours=7))
+    F._DEPS["uj_level_szam"] = lambda ota: 0
+    hivasok = _hamis_egy(monkeypatch, [{"allapot": "kesz", "jelzes": False}])
+    e = asyncio.run(F.futas(figyelo, trigger="cron", get_db=db))
+    assert e["allapot"] == "kesz" and [h["modell"] for h in hivasok] == ["haiku"]   # fut, az előszűrővel
