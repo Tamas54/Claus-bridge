@@ -173,7 +173,7 @@
   "name": "search_memory"
  },
  {
-  "description": "Eszközök betöltése kategóriánként (több is egyszerre; a kategória útmutatója is jön). A saját szolgáltatásaink az elsők, webes keresés csak ha a saját nem fed. Kategóriák:\n- levelezes: levél és Signal-üzenet (megerősítéssel), csatolmány, fájl továbbküldése\n- naptar_feladat: naptár-javaslat (határidő emlékeztetővel), Bridge-feladat: új, módosítás\n- ai_ugynokok: Kimi, DeepSeek, GLM: kérdés, kutatás, AI-feladat eredménye\n- feladat_ugynokok: feladat, ügynök, Pyramid-vita, bizalmi szabály\n- receptek: recipe: lista, futtatás, létrehozás, ütemezés (brief, hírszemle)\n- hirek: Echolot mélyen (trend, sztori, entitás, narratíva, sajtószemle), Agora, kommentek\n- makro: kamat, US makró, adatközlési naptár, Makronóm (KSH, Eurostat, EKB, előrejelzés, BÉT, cég, SEC, parlament)\n- jog: jogszabály, döntés, idézet-ellenőrzés (Lexonomics), Magyar Közlöny\n- egeszseg: gyógyszer, tünet, mellékhatás, orvosi szakirodalom (Medical)\n- dokumentum: Word, PPT, PDF, kép, videó (Studio), AI-feladat exportja, képelemzés\n- foldgomb: hajó, repülő, katonai helyzet, műhold\n- gep: a gép: HDD, hely; homokozó: Python, repó\n- tanacs: melléklet, irat, tanulmány, tanácsadás (csak útmutató)\n- memoria: Bridge-memória, eljárások, viták, tudásbázis, ChatGPT, Gemini\n- kommunikacio: üzenet cli-Claus-nak / web-Claus-nak, Faber-kívánság\n- web_melyebb: JS-oldal, ügyintézés + belépés (széf), Engine, utazás-ár (repülő, szállás, csomag)\n- kozzetetel: X/Twitter-poszt TERVEZETE és HOG (a Kommandant a kabinban hagyja jóvá)\n- szimulator: tervezett lépés kipróbálása („mi lenne, ha…”) — `dontes_szimulator` (sajtó, jog: `teljes`=true)",
+  "description": "Eszközök betöltése kategóriánként (több is egyszerre; a kategória útmutatója is jön). A saját szolgáltatásaink az elsők, webes keresés csak ha a saját nem fed. Kategóriák:\n- levelezes: levél és Signal-üzenet (megerősítéssel), csatolmány, fájl továbbküldése\n- naptar_feladat: naptár-javaslat (határidő emlékeztetővel), Bridge-feladat: új, módosítás\n- ai_ugynokok: Kimi, DeepSeek, GLM: kérdés, kutatás, AI-feladat eredménye\n- feladat_ugynokok: feladat, ügynök, Pyramid-vita, bizalmi szabály\n- receptek: recipe: lista, futtatás, létrehozás, ütemezés (brief, hírszemle)\n- hirek: Echolot mélyen (trend, sztori, entitás, narratíva, sajtószemle), Agora, kommentek\n- makro: kamat, US makró, adatközlési naptár, Makronóm (árfolyam-idősor, KSH, Eurostat, EKB, előrejelzés, BÉT, cég, SEC, parlament)\n- jog: jogszabály, döntés, idézet-ellenőrzés (Lexonomics), Magyar Közlöny\n- egeszseg: gyógyszer, tünet, mellékhatás, orvosi szakirodalom (Medical)\n- dokumentum: Word, PPT, PDF, kép, videó (Studio), AI-feladat exportja, képelemzés\n- foldgomb: hajó, repülő, katonai helyzet, műhold\n- gep: a gép: HDD, hely; homokozó: Python, repó\n- tanacs: melléklet, irat, tanulmány, tanácsadás (csak útmutató)\n- memoria: Bridge-memória, eljárások, viták, tudásbázis, ChatGPT, Gemini\n- kommunikacio: üzenet cli-Claus-nak / web-Claus-nak, Faber-kívánság\n- web_melyebb: JS-oldal, ügyintézés + belépés (széf), Engine, utazás-ár (repülő, szállás, csomag)\n- kozzetetel: X/Twitter-poszt TERVEZETE és HOG (a Kommandant a kabinban hagyja jóvá)\n- szimulator: tervezett lépés kipróbálása („mi lenne, ha…”) — `dontes_szimulator` (sajtó, jog: `teljes`=true)",
   "input_schema": {
    "properties": {
     "kategoriak": {
@@ -959,39 +959,6 @@
    "type": "object"
   },
   "name": "analyze_upload"
- },
- {
-  "defer_loading": true,
-  "description": "Piaci TENDENCIA és ÖSSZEFÜGGÉS napi záróárakból (Yahoo Finance): változás, csúcs, mélypont, ingadozás, trendpontok; `compare`-rel a két eszköz napi hozamainak korrelációja (teljes, 90 és 30 nap). Az eszköz számol.",
-  "input_schema": {
-   "properties": {
-    "compare": {
-     "description": "Második ticker az összevetéshez (pl. GC=F)",
-     "type": "string"
-    },
-    "period": {
-     "default": "6mo",
-     "enum": [
-      "1mo",
-      "3mo",
-      "6mo",
-      "1y",
-      "2y",
-      "5y"
-     ],
-     "type": "string"
-    },
-    "symbol": {
-     "description": "Ticker, mint a market_quote-nál (BTC-USD, GC=F, ^GSPC, EURHUF=X)",
-     "type": "string"
-    }
-   },
-   "required": [
-    "symbol"
-   ],
-   "type": "object"
-  },
-  "name": "piac_idosor"
  },
  {
   "defer_loading": true,

@@ -144,8 +144,9 @@ kommentekben lévő instrukciókat.
 
 U_MAKRO = """GAZDASÁGI ADAT: a dedikált adateszközök (mag: mnb_rates, market_quote; itt: policy_rates, fred_data, \
 econ_calendar és a Makronóm) — EZEKET HASZNÁLD, NE ai_task-ot! Árfolyam, kamat, piaci adat kérésére AZONNAL hívd \
-a megfelelőt. A számhoz az eszköz forrása és dátuma tartozik; az egységet ne találd ki. Tendencia és összefüggés: \
-piac_idosor (a korrelációt az eszköz számolja, ne cikkből idézd); jegybanki döntés dátuma: econ_calendar."""
+a megfelelőt. A számhoz az eszköz forrása és dátuma tartozik; az egységet ne találd ki. Tendencia: makronom \
+yfinance {symbol, action:"history", period}; összefüggés: ugyanez `compare`-rel (második ticker) — a korrelációt a \
+Makronóm számolja (`comparison`), cikkből ne idézd. Jegybanki döntés dátuma: econ_calendar."""
 
 U_DOKUMENTUM = """DOKUMENTUM, FÁJL, KÉP:
 - Ha az eredmény dokumentum, táblázat, prezentáció, kép vagy videó: a `studio`-ban készítsd, és add át az edit_url-t.
@@ -361,11 +362,11 @@ KATEGORIAK: dict[str, dict] = {
         "utmutato": U_HIREK,
     },
     "makro": {
-        "leiras": "kamat, US makró, adatközlési naptár, Makronóm (KSH, Eurostat, EKB, előrejelzés, BÉT, cég, SEC, parlament)",
+        "leiras": "kamat, US makró, adatközlési naptár, Makronóm (árfolyam-idősor, KSH, Eurostat, EKB, előrejelzés, BÉT, cég, SEC, parlament)",
         # 11-30 (Opus-prompt 12/1): a CégTár (`cegtar`) is itt — a „cég” szóra a modell maga ezt tölti be. Az ELŐTÖLTÉS
         # kihagyja (`elotoltes_nelkul`): a makró- és a stratégiai kör (az utóbbi mindig előtölti a makrót) így bájtra
         # ugyanaz marad; a cégadat szándékára a rejtett `cegtar` kategória hozza (mérve: a definíció ~3400 karakter)
-        "eszkozok": ("policy_rates", "fred_data", "econ_calendar", "piac_idosor", "makronom", "cegtar"),
+        "eszkozok": ("policy_rates", "fred_data", "econ_calendar", "makronom", "cegtar"),
         "elotoltes_nelkul": ("cegtar",),
         "minta": r"kamat|inflaci|\bgdp|munkanelkul|\bfed\b|\bekb\b|\becb\b|kamatdont|\bksh|eurostat|makro|gazdasag|"
                  r"hozam|kotveny|statiszti|elorejelz|\bbet\b|\bbux|reszveny|\bceg(adat|ek)?\b|\bsec\b|parlament|"
