@@ -808,9 +808,68 @@ async def booking_ellenoriz(nev: str, hely: str, checkin: str, checkout: str, fe
             "ellatas": t["ellatas"], "lemondas": t["lemondas"]}
 
 
+# ══ ÁRSZINTEK (12-07) ═════════════════════════════════════════════════════
+# A Kommandant (12-07, a 6 úti célos próba után): „azért túlzásba se kell esni az olcsó szállásoknál — lehet, hogy
+# alternatívákat kellene adnia”. A legolcsóbbak közt hostel-jellegű is volt (Casa Verdi „House of Travelers”, Athens
+# Hawks — Hostelworldön is). Ezért a jelöltek éjszakai ár szerinti harmadokra oszlanak: TAKARÉKOS (alsó), KÖZÉP,
+# KÉNYELMES (felső; a 4–5* vagy a 9,2 fölötti előre) — szintenként a legjobban értékelt SZINT_DB darab, a Bookingon
+# ellenőrizve. A hostel-jellegű egyik szintbe sem kerül, csak külön listán, kimondva.
+SZINTEK = ("takarekos", "kozep", "kenyelmes")
+SZINT_NEV = {"takarekos": "takarékos", "kozep": "közép", "kenyelmes": "kényelmes"}
+SZINT_DB = 2
+_HOSTEL_RE = re.compile(r"hostel|backpack|dormitor|youth hostel|house of travel", re.I)
+
+
+def hostel_jellegu(acc: dict) -> bool:
+    """Hostel-jellegű-e a Trivago-szállás: a neve, vagy a Hostelworld árulja, vagy a Trivago-link típusa hostel."""
+    if _HOSTEL_RE.search(str(acc.get("accommodation_name") or "")):
+        return True
+    for d in acc.get("deals") or []:
+        if "hostelworld" in str(d.get("advertiser") or "").lower() or "/lm/hostel" in str(d.get("deal_url") or ""):
+            return True
+    return False
+
+
+#: ÁR/ÉRTÉK (12-07, a Kommandant: „Mit keresünk: legyen jó szállás, lehet apartman vagy hotel, tehát itt ár/érték arány
+#: dönt. Aztán jön a második kérdés, honnan keressük: … az olcsóbb helyről érdemes lefoglalni.”) A minőség az értékelés,
+#: a kevés értékelésű a 8,0-hoz húzva (bayesi átlag, 50 értékelés súllyal); a pontszám a 7,5 fölötti rész 10 000 Ft
+#: éjszakai áranként — így egy 9,5-ös kétszeres áron ugyanannyit ér, mint egy 8,5-ös: a jobb szállást a minőség viszi
+#: előre, nem a puszta olcsóság. A „honnan” a piaconkénti ár (arbitrazs_szallas), ugyanarra a szállásra.
+AE_PRIOR, AE_SULY, AE_ALJ = 8.0, 50, 7.5
+
+
+def ar_ertek(ertekeles: float, db: int, ar_huf: int, ej: int = 1) -> float:
+    """Ár/érték pontszám: (a súlyozott minőség − 7,5) / (az éjszakai ár / 10 000 Ft). Nagyobb = jobb."""
+    n, r = max(0, int(db or 0)), float(ertekeles or 0)
+    q = (n * r + AE_SULY * AE_PRIOR) / (n + AE_SULY)
+    ejar = max(1.0, float(ar_huf or 0) / max(1, int(ej or 1)))
+    return round(max(0.0, q - AE_ALJ) / (ejar / 10_000), 3)
+
+
+def szint_jeloltek(jeloltek: list[dict], db: int = SZINT_DB) -> dict[str, list[dict]]:
+    """A (nem hostel) jelöltek ár szerinti harmadai (takarékos, közép, kényelmes), szintenként a `db` legjobb
+    ÁR/ÉRTÉK szerint (`ar_ertek`)."""
+    alap = sorted((j for j in jeloltek if not j.get("hostel")), key=lambda j: j["trivago_ar_huf"])
+    n = len(alap)
+    if not n:
+        return {}
+    h1, h2 = n // 3, (2 * n) // 3
+    savok = {"takarekos": alap[:max(1, h1)], "kozep": alap[h1:max(h1 + 1, h2)], "kenyelmes": alap[max(h1 + 1, h2):]}
+    ae = lambda j: -ar_ertek(j["ertekeles"], j["ertekelesek_szama"], j["trivago_ar_huf"])  # noqa: E731
+    kulcs = {sz: ae for sz in SZINTEK}           # 12-07: minden szinten az ár/érték dönt
+    ki, volt = {}, set()
+    for sz in SZINTEK:
+        lista = [j for j in sorted(savok[sz], key=kulcs[sz]) if j["nev"] not in volt]
+        ki[sz] = lista
+        volt.update(j["nev"] for j in lista[:db])
+    return ki
+
+
 async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, min_ertekeles: float = 8.5,
-                    max_ar_ej: int = 0, ellenoriz: int = 4) -> dict:
-    """Jól értékelt, olcsó szállások egy helyen (Trivago), a legolcsóbb `ellenoriz` darab a Bookingon ellenőrizve."""
+                    max_ar_ej: int = 0, ellenoriz: int = 4, szintek: bool = False) -> dict:
+    """Jól értékelt, olcsó szállások egy helyen (Trivago), a legolcsóbb `ellenoriz` darab a Bookingon ellenőrizve.
+    `szintek=True` (12-07): árszintenként (takarékos, közép, kényelmes) a legjobb SZINT_DB, a Bookingon ellenőrizve;
+    a hostel-jellegű külön (`hostel_jellegu`)."""
     import datetime as dt
     ci, co = _datum(checkin), _datum(checkout)
     ej = (dt.date.fromisoformat(co) - dt.date.fromisoformat(ci)).days
@@ -849,12 +908,14 @@ async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, mi
         if not d or ert < min_ertekeles or db < MIN_ERTEKELES_DB:
             continue
         jeloltek.append({"nev": a.get("accommodation_name"), "trivago_id": a.get("accommodation_id"),
-                         "ertekeles": ert, "ertekelesek_szama": db,
+                         "hostel": hostel_jellegu(a), "ertekeles": ert, "ertekelesek_szama": db,
                          "csillag": a.get("hotel_rating") or None, "fekves": a.get("distance"),
                          "kep": str(a.get("main_image") or "").replace("h_267,q_40,w_400", "h_533,q_70,w_800") or None,
                          "trivago_ar_huf": d["ar_huf"], "trivago_elado": d["elado"],
                          "trivago_feltetelek": d["feltetelek"], "trivago_link": d["link"]})
     jeloltek.sort(key=lambda j: j["trivago_ar_huf"])
+    if szintek:
+        return await _szallas_szintek(hely, ci, co, ej, felnott, jeloltek)
     # ár szerint, körönként `ellenoriz` darab, amíg CEL_FOGLALHATO foglalható nincs (legfeljebb MAX_ELLENORIZ_OSSZES)
     nezett = 0
     while ellenoriz and nezett < min(len(jeloltek), MAX_ELLENORIZ_OSSZES):
@@ -880,6 +941,45 @@ async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, mi
                           "ellenőrzés nélkül: így is mondd ki. A `kiesett_nem_foglalhato` a Bookingon nem "
                           "foglalható: NE ajánld. A szállás képpel menjen a jelentésbe: [![név · értékelés (db) · "
                           "ár](kep)](booking vagy trivago_link)."}
+
+
+async def _szallas_szintek(hely: str, ci: str, co: str, ej: int, felnott: int, jeloltek: list[dict]) -> dict:
+    """Szintenként a legjobb SZINT_DB a Bookingon ellenőrizve (párhuzamosan); ami ott nem foglalható, kiesik, és a
+    szint következő jelöltje jön (egy pótkör)."""
+    savok = szint_jeloltek(jeloltek)
+    valasztott: dict[str, list] = {sz: list(savok.get(sz, [])[:SZINT_DB]) for sz in SZINTEK}
+    tartalek: dict[str, list] = {sz: list(savok.get(sz, [])[SZINT_DB:]) for sz in SZINTEK}
+    kiesett: list[str] = []
+
+    async def ellenoriz(lista):
+        ell = await asyncio.gather(*(booking_ellenoriz(j["nev"], hely, ci, co, felnott) for j in lista))
+        for j, e in zip(lista, ell):
+            j["booking_ellenorzes"] = e
+
+    await ellenoriz([j for sz in SZINTEK for j in valasztott[sz]])
+    potlas = []
+    for sz in SZINTEK:
+        jo = [j for j in valasztott[sz] if j["booking_ellenorzes"]["allapot"] != "nem_foglalhato"]
+        kiesett += [j["nev"] for j in valasztott[sz] if j not in jo]
+        hiany = SZINT_DB - len(jo)
+        uj = tartalek[sz][:max(0, hiany)]
+        valasztott[sz] = jo + uj
+        potlas += uj
+    if potlas:
+        await ellenoriz(potlas)
+        for sz in SZINTEK:
+            kiesett += [j["nev"] for j in valasztott[sz] if j["booking_ellenorzes"]["allapot"] == "nem_foglalhato"]
+            valasztott[sz] = [j for j in valasztott[sz] if j["booking_ellenorzes"]["allapot"] != "nem_foglalhato"]
+    for sz in SZINTEK:
+        for j in valasztott[sz]:
+            j["szint"] = SZINT_NEV[sz]
+            j["ej_ar_huf"] = round((j["booking_ellenorzes"].get("booking_ar_huf") or j["trivago_ar_huf"]) / ej)
+    return {"muvelet": "szallasok", "hely": hely, "checkin": ci, "checkout": co, "ejszaka": ej, "felnott": felnott,
+            "lekerdezve": _most(), "forras_neve": "Trivago (jelöltek, árszintenként) + Booking.com (ellenőrzés)",
+            "szintek": {SZINT_NEV[sz]: valasztott[sz] for sz in SZINTEK},
+            "hostel_jellegu": [{"nev": j["nev"], "ertekeles": j["ertekeles"], "trivago_ar_huf": j["trivago_ar_huf"],
+                                "trivago_link": j["trivago_link"]} for j in jeloltek if j.get("hostel")][:4],
+            "kiesett_nem_foglalhato": kiesett}
 
 
 # ══ ÚT-TERV EGY HÍVÁSBAN: REPÜLŐ + SZÁLLÁS + FÖLDRAJZI ARBITRÁZS ═══════════
@@ -956,13 +1056,18 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
             "megtakaritas_osszes_huf": (a1["ar_fo_huf"] - s1["ar_fo_huf"]) * felnott,
             "megjegyzes": f"A(z) {s1['honnan']} repülőtérre jutás ideje és költsége NINCS benne — azt add hozzá, "
                           f"mielőtt ajánlod."}
-    sz = await szallasok(hely, a1["oda"], a1["vissza"], felnott, min_ertekeles, 0, 4)
-    jeloltek = (sz.get("foglalhato") or []) + sorted(sz.get("nem_ellenorizheto") or [],
-                                                      key=lambda j: j["trivago_ar_huf"])
-    jeloltek = jeloltek[:UT_ARBITRAZS_DB]
+    sz = await szallasok(hely, a1["oda"], a1["vissza"], felnott, min_ertekeles, 0, 4, szintek=True)
+    if sz.get("szintek"):
+        # 12-07: árszintenként (takarékos, közép, kényelmes), nem csak a legolcsóbbak
+        jeloltek = [j for lista in sz["szintek"].values() for j in lista]
+    else:
+        jeloltek = (sz.get("foglalhato") or []) + sorted(sz.get("nem_ellenorizheto") or [],
+                                                          key=lambda j: j["trivago_ar_huf"])
+        jeloltek = jeloltek[:UT_ARBITRAZS_DB]
     arb = await asyncio.gather(*(arbitrazs_szallas(j["nev"], a1["oda"], a1["vissza"], felnott,
                                                    piacok or SZELES_SZALLAS_PIACOK, trivago_id=j.get("trivago_id"))
                                  for j in jeloltek))
+    ej_szam = max(1, (dt.date.fromisoformat(a1["vissza"]) - dt.date.fromisoformat(a1["oda"])).days)
     csomagok = []
     for j, ab in zip(jeloltek, arb):
         e = j.get("booking_ellenorzes") or {}
@@ -981,6 +1086,7 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
         arak.sort(key=lambda x: x["ar_huf"])
         legjobb = arak[0]
         csomagok.append({
+            **({"szint": j["szint"]} if j.get("szint") else {}),
             "szallas": j["nev"], "ertekeles": j["ertekeles"], "ertekelesek_szama": j["ertekelesek_szama"],
             "csillag": j.get("csillag"), "fekves": j.get("fekves"), "kep": j.get("kep"),
             "booking_foglalhato": e.get("allapot") == "foglalhato",
@@ -988,15 +1094,34 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
             "megtakaritas_a_magyar_piachoz_huf": ab.get("megtakaritas_a_magyar_piachoz_huf"),
             "repulo": {k: a1.get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf", "ar_osszes_huf",
                                                "indul", "atszallas", "menetido", "foglalas")},
-            "osszesen_huf": a1["ar_osszes_huf"] + legjobb["ar_huf"]})
+            "osszesen_huf": a1["ar_osszes_huf"] + legjobb["ar_huf"],
+            "ej_ar_huf": round(legjobb["ar_huf"] / ej_szam),
+            "ar_ertek": ar_ertek(j["ertekeles"], j["ertekelesek_szama"], legjobb["ar_huf"], ej_szam)})
     csomagok.sort(key=lambda c: c["osszesen_huf"])
+    szintenkent = {}
+    for c in sorted(csomagok, key=lambda c: -c["ar_ertek"]):
+        if c.get("szint"):
+            szintenkent.setdefault(c["szint"], []).append(c)
+    ae_legjobb = max(csomagok, key=lambda c: c["ar_ertek"]) if csomagok else None
     return {"muvelet": "ut", "hova": hova, "hely": hely, "tol": _datum(tol), "ig": _datum(ig), "felnott": felnott,
             "lekerdezve": _most(), "ido_mp": round(asyncio.get_running_loop().time() - t0),
-            "csomagok": csomagok, "repulo_ablakok": (hazai[:5] + szomszed[:3]) if szomszed else ablakok[:5],
+            "csomagok": csomagok,
+            **({"csomagok_szintenkent": {SZINT_NEV[sz]: szintenkent[SZINT_NEV[sz]] for sz in SZINTEK
+                                         if SZINT_NEV[sz] in szintenkent}} if szintenkent else {}),
+            **({"legjobb_ar_ertek": {k: ae_legjobb.get(k) for k in ("szallas", "szint", "ertekeles",
+                                                                  "ertekelesek_szama", "ej_ar_huf", "osszesen_huf",
+                                                                  "ar_ertek")}} if ae_legjobb else {}),
+            **({"hostel_jellegu_kihagyva": sz["hostel_jellegu"]} if sz.get("hostel_jellegu") else {}),
+            "repulo_ablakok": (hazai[:5] + szomszed[:3]) if szomszed else ablakok[:5],
             "unnep": kep,
             "repulo_mod": (r.get("minden_legitarsasag") or {}).get("mod"),
             "szallas_kiesett_nem_foglalhato": [j["nev"] for j in sz.get("kiesett_nem_foglalhato") or []],
-            "megjegyzes": "A csomagok végösszeg szerint (repülő a létszámra + a szállás legjobb ára a teljes "
+            "megjegyzes": "KÉT KÉRDÉS (a Kommandant, 12-07): MIT — jó szállás, apartman vagy hotel, az ÁR/ÉRTÉK dönt "
+                          "(`ar_ertek`, a `legjobb_ar_ertek` az ajánlás), nem a puszta olcsóság; HONNAN — ugyanaz a "
+                          "szállás azon a piacon, ahol a legolcsóbb (`szallas_legjobb_ar.piac`). ÁRSZINTEK: a "
+                          "`csomagok_szintenkent` takarékos / közép / kényelmes, szintenként ár/érték szerint — "
+                          "mutasd mindhármat alternatívaként; a `hostel_jellegu_kihagyva` csak kérésre. "
+                          "A csomagok végösszeg szerint (repülő a létszámra + a szállás legjobb ára a teljes "
                           "tartózkodásra). A szállás legjobb ára lehet MÁS ORSZÁG PIACÁN (Trivago): a foglaláshoz az "
                           "ottani link kell, a pénznemváltás és a kártyadíj külön; ahol `figyelem` áll (pl. US), az ár "
                           "adó nélküli lehet — ezt mondd ki. A Booking-ár ellenőrzött; a többi "
@@ -1247,7 +1372,8 @@ UTAZAS_DEF = {"type": "function", "function": {
         "üzlet gépileg (2–4 perc, LLM-token nélkül): `hova` (a cél IATA-kódja), `hely` (város a szálláshoz, pl. "
         "\"Paris\"), az indulás `tol`–`ig` napja, `min_ej`–`max_ej` éjszaka, `felnott`, `honnan` (alap BUD): a "
         "legolcsóbb repülőablak minden légitársasággal, a jól értékelt, a Bookingon foglalható szállások, és azok ára "
-        "20 ország piacán (a legolcsóbb piac, pl. török vagy indiai ár) → csomagok végösszeg szerint, képpel, linkkel. "
+        "20 ország piacán (a legolcsóbb piac, pl. török vagy indiai ár) → csomagok ÁRSZINTENKÉNT (takarékos, közép, "
+        "kényelmes; a hostel-jellegű külön), végösszeg szerint, képpel, linkkel. "
         "A többi művelet ennek a részei, külön kérdéshez. "
         "muvelet=repulo: Google Flights — minden légitársaság és jegyiroda; `honnan` több repülőtér is lehet vesszővel "
         "(Budapest mellett nézd meg Bécset és Pozsonyt is: \"BUD,VIE,BTS\"), `hova` IATA-kód, `oda`/`vissza` "

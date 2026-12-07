@@ -102,7 +102,7 @@ def test_az_ut_unnepen_a_szomszed_repteret_is_nezi_es_kimondja(mem_tar, monkeypa
             {"honnan": "BUD", "oda": "2027-03-04", "vissza": "2027-03-08", "forras": "https://gf/b2",
              "legolcsobb": {"ar_fo_huf": 26_000, "legitarsasag": "Wizz Air", "atszallas": 0}}]}}
 
-    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell):
+    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell, szintek=False):
         kapott["szallas_nap"] = (ci, co)
         return {"foglalhato": [], "nem_ellenorizheto": [], "kiesett_nem_foglalhato": []}
 

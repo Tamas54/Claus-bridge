@@ -650,7 +650,7 @@ def test_ut_egy_hivasban_repulo_szallas_es_piac_csomagok(monkeypatch):
              "legolcsobb": {"ar_fo_huf": 25_000, "legitarsasag": "Ryanair", "atszallas": 0}}]}}
     kapott = {}
 
-    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell):
+    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell, szintek=False):
         kapott["szallasok"] = (hely, ci, co)
         alap = {"ertekeles": 9.1, "ertekelesek_szama": 300, "fekves": "0,4 km", "kep": "https://imgcy.trivago.com/k",
                 "trivago_elado": "Booking.com", "trivago_feltetelek": [], "trivago_link": "https://trivago/x"}
@@ -906,3 +906,88 @@ def test_a_co2_mondat_nem_ragad_a_legitarsasaghoz():
          "**csökkenti** a CO2e-kibocsátást, mint amennyit **548 fa egy nap alatt elnyel**")
     [j] = U.jaratok_elemez(U.gf_md_szoveg(t))["jaratok"]
     assert j["legitarsasag"] == "Wizz Air" and j["ar_fo_huf"] == 25160
+
+
+# ══ 12-07: ÁRSZINTEK — „TÚLZÁSBA SE KELL ESNI AZ OLCSÓ SZÁLLÁSOKNÁL” ════════
+
+def _jelolt(nev, ar, ert=8.8, db=300, csillag=None, hostel=False):
+    return {"nev": nev, "trivago_id": f"100-{nev}", "hostel": hostel, "ertekeles": ert, "ertekelesek_szama": db,
+            "csillag": csillag, "fekves": "1 km", "kep": None, "trivago_ar_huf": ar, "trivago_elado": "Booking.com",
+            "trivago_feltetelek": [], "trivago_link": f"https://trivago/{nev}"}
+
+
+def test_hostel_jellegu_a_nev_vagy_a_hostelworld_szerint():
+    assert U.hostel_jellegu({"accommodation_name": "Casa Verdi - House of Travelers"})          # Catania, 12-07
+    assert U.hostel_jellegu({"accommodation_name": "Athens Hawks Urban",
+                             "deals": [{"advertiser": "Hostelworld", "deal_url": "https://t/"}]})   # Athén, 12-07
+    assert not U.hostel_jellegu({"accommodation_name": "Barirooms Piccinni",
+                                 "deals": [{"advertiser": "Booking.com", "deal_url": "https://t/lm/bed-breakfast-x"}]})
+
+
+def test_harom_arszint_a_hostel_egyikben_sincs():
+    j = [_jelolt("Hostel", 30_000, 9.1, hostel=True), _jelolt("A", 50_000, 8.6), _jelolt("B", 55_000, 9.0),
+         _jelolt("C", 70_000, 8.7), _jelolt("D", 80_000, 9.3), _jelolt("E", 110_000, 8.9, csillag=4),
+         _jelolt("F", 120_000, 9.0)]
+    sz = U.szint_jeloltek(j)
+    nevek = {k: [x["nev"] for x in v[:2]] for k, v in sz.items()}
+    assert nevek["takarekos"] == ["B", "A"]                       # az alsó harmad legjobban értékeltje előre
+    assert nevek["kozep"] == ["D", "C"]
+    assert nevek["kenyelmes"] == ["E", "F"]                       # a 4* előre a felső harmadban
+    assert "Hostel" not in {n for v in nevek.values() for n in v}
+
+
+def test_szintenkent_ellenorzes_a_nem_foglalhato_helyett_a_kovetkezo(monkeypatch):
+    j = [_jelolt(n, a, e) for n, a, e in (("A", 50_000, 9.0), ("B", 52_000, 8.6), ("C", 54_000, 8.7),
+                                           ("D", 70_000, 9.2), ("E", 72_000, 8.9), ("F", 74_000, 8.7),
+                                           ("G", 100_000, 9.4), ("H", 110_000, 9.0), ("I", 120_000, 8.8))]
+    nezett = []
+
+    async def booking(nev, hely, ci, co, felnott):
+        nezett.append(nev)
+        if nev == "D":
+            return {"allapot": "nem_foglalhato"}
+        return {"allapot": "foglalhato", "booking_ar_huf": 1000 * len(nev) + 60_000, "booking": f"https://b/{nev}"}
+    monkeypatch.setattr(U, "booking_ellenoriz", booking)
+    d = asyncio.run(U._szallas_szintek("Bari", "2027-03-20", "2027-03-24", 4, 2, j))
+    kozep = [x["nev"] for x in d["szintek"]["közép"]]
+    assert "D" not in kozep and len(kozep) == 2 and d["kiesett_nem_foglalhato"] == ["D"]
+    assert set(d["szintek"]) == {"takarékos", "közép", "kényelmes"} and all(
+        x["szint"] and x["ej_ar_huf"] for v in d["szintek"].values() for x in v)
+
+
+def test_az_ut_szintenkent_adja_a_csomagokat(monkeypatch):
+    async def rugalmas(honnan, hova, tol, ig, min_ej, max_ej, felnott, mind):
+        return {"legjobb": [], "minden_legitarsasag": {"mod": "minta", "ablakok": [
+            {"honnan": "BUD", "oda": "2027-03-20", "vissza": "2027-03-24", "forras": "https://gf/1",
+             "legolcsobb": {"ar_fo_huf": 20_000, "legitarsasag": "Ryanair", "atszallas": 0}}]}}
+
+    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell, szintek=False):
+        assert szintek
+        def x(nev, ar, szint):
+            return {**_jelolt(nev, ar), "szint": szint,
+                    "booking_ellenorzes": {"allapot": "foglalhato", "booking_ar_huf": ar, "booking": f"https://b/{nev}"}}
+        return {"szintek": {"takarékos": [x("A", 60_000, "takarékos")], "közép": [x("B", 95_000, "közép")],
+                            "kényelmes": [x("C", 160_000, "kényelmes")]},
+                "hostel_jellegu": [{"nev": "Hostel X", "ertekeles": 9.1, "trivago_ar_huf": 30_000, "trivago_link": "t"}]}
+
+    async def arbitrazs(nev, ci, co, felnott, piacok, trivago_id=None):
+        return {"piacok": [], "megtakaritas_a_magyar_piachoz_huf": None}
+    monkeypatch.setattr(U, "rugalmas", rugalmas)
+    monkeypatch.setattr(U, "szallasok", szallasok)
+    monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "ut", "hova": "BRI", "hely": "Bari", "tol": "2027-03-20",
+                                            "ig": "2027-04-30", "min_ej": 4, "max_ej": 7, "felnott": 2})))
+    assert list(v["csomagok_szintenkent"]) == ["takarékos", "közép", "kényelmes"]
+    assert v["csomagok_szintenkent"]["kényelmes"][0]["osszesen_huf"] == 40_000 + 160_000
+    assert v["hostel_jellegu_kihagyva"][0]["nev"] == "Hostel X" and "ÁRSZINTEK" in v["megjegyzes"]
+    assert v["legjobb_ar_ertek"]["szallas"] in {"A", "B", "C"} and v["legjobb_ar_ertek"]["ar_ertek"] > 0
+    assert "HONNAN" in v["megjegyzes"] and all(c["ej_ar_huf"] for c in v["csomagok"])
+
+
+def test_ar_ertek_a_minoseg_es_az_ar_egyutt_dont():
+    """A Kommandant (12-07): „ár/érték arány dönt” — a 9,5-ös kétszeres áron annyit ér, mint a 8,5-ös."""
+    assert U.ar_ertek(9.0, 500, 80_000, 4) > U.ar_ertek(8.6, 500, 80_000, 4)           # jobb értékelés, azonos ár
+    assert U.ar_ertek(9.0, 500, 60_000, 4) > U.ar_ertek(9.0, 500, 80_000, 4)           # azonos értékelés, olcsóbb
+    assert U.ar_ertek(9.8, 3, 60_000, 4) < U.ar_ertek(9.3, 900, 60_000, 4)             # 3 értékelés: a 8,0 felé húz
+    assert abs(U.ar_ertek(9.5, 10**6, 200_000) - U.ar_ertek(8.5, 10**6, 100_000)) < 1e-6
+    assert U.ar_ertek(7.0, 500, 50_000) == 0.0
