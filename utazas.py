@@ -151,32 +151,52 @@ def gf_md_szoveg(md: str) -> str:
     return "\n".join(x for x in ki if x)
 
 
+#: az utolsó Engine-próbák kimenete URL-enként (a válaszba és a naplóba: miért jött mégis a böngésző)
+_GF_ENGINE_OK: dict = {}
+
+
 async def _gf_engine(url: str) -> str:
     """A Google Flights lap az Echolot Engine sima http-útján (SOCS-sütivel), a JARAT-nak való szövegként; "" ha az
-    Engine nincs bekötve, hibázott, vagy a lap nem adott járatot. Sosem dob."""
+    Engine nincs bekötve, hibázott, vagy a lap nem adott járatot (az ok: `_GF_ENGINE_OK[url]`). Sosem dob."""
+    ok = ""
     try:
         import engine_client as E
         if not E.enabled():
+            ok = "nincs bekötve"
             return ""
         d = await asyncio.wait_for(E.hivas("scrape", {"url": url, "formats": ["markdown"], "onlyMainContent": False,
                                                       "proxy": "basic", "headers": dict(GF_ENGINE_FEJLEC)},
                                            max_chars=300_000), GF_ENGINE_TIMEOUT_S)
         if not isinstance(d, dict) or d.get("error"):
-            logger.info("utazas: Engine-GF hiba (%s) — a böngésző jön", (d or {}).get("error") if isinstance(d, dict) else "?")
+            ok = f"hiba: {(d or {}).get('error') if isinstance(d, dict) else '?'}"
             return ""
-        return gf_md_szoveg(((d.get("data") or {}).get("markdown")) or "")
+        md = ((d.get("data") or {}).get("markdown")) or ""
+        szoveg = gf_md_szoveg(md)
+        if not jaratok_elemez(szoveg)["jaratok"]:
+            meta = (d.get("data") or {}).get("metadata") or {}
+            ok = (f"nincs járat a lapon ({len(md)} jel, {meta.get('servedBy') or '?'}, "
+                  f"{'hibaoldal' if GF_HIBALAP.search(md) else 'cache ' + str(meta.get('cacheState') or '?')})")
+        return szoveg
     except Exception as e:  # noqa: BLE001
-        logger.info("utazas: Engine-GF kivétel (%s) — a böngésző jön", type(e).__name__)
+        ok = f"kivétel: {type(e).__name__}"
         return ""
+    finally:
+        _GF_ENGINE_OK[url] = ok
+        if ok and ok != "nincs bekötve":
+            logger.warning("utazas: Engine-GF %s — a böngésző jön (%s)", ok, url[-80:])
 
 
 async def _gf_lap(url: str, varakozas_ms: int = VARAKOZAS_MS) -> tuple[str, str]:
     """A Google Flights lap szövege két kijáraton: előbb az Engine (http, Hostman), ha az nem adott járatot, a brave-
-    böngésző (Railway; a hibaoldalnál dob, lásd _render). → (szöveg, kijárat: "engine" | "bongeszo")."""
+    böngésző (Railway; a hibaoldalnál dob, lásd _render — a hibában az Engine-út oka is). → (szöveg, kijárat)."""
     szoveg = await _gf_engine(url)
     if szoveg and jaratok_elemez(szoveg)["jaratok"]:
         return szoveg, "engine"
-    return (await _render(url, varakozas_ms, hibalap=GF_HIBALAP))[0], "bongeszo"
+    try:
+        return (await _render(url, varakozas_ms, hibalap=GF_HIBALAP))[0], "bongeszo"
+    except RuntimeError as e:
+        ok = _GF_ENGINE_OK.get(url)
+        raise RuntimeError(f"{e}" + (f" [Engine-út: {ok}]" if ok and ok != "nincs bekötve" else "")) from None
 
 
 GF_ENGINE_MEGJEGYZES = ("a Google Flights gyors (böngésző nélküli) útján a kézipoggyász-jelzés nem látszik — "
@@ -328,7 +348,7 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
         lap, ryan = await asyncio.gather(_gf_lap(url), ryanair(h, hova, oda, vissza), return_exceptions=True)
         jaratok, hiba, legolcsobb, kijarat = [], "", None, ""
         if isinstance(lap, BaseException):
-            hiba = f"{type(lap).__name__}: {str(lap)[:150]}"
+            hiba = f"{type(lap).__name__}: {str(lap)[:320]}"                # 12-07: az Engine-út oka is beleférjen
         else:
             kijarat = lap[1]
             e = jaratok_elemez(lap[0])
@@ -365,10 +385,13 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
           "megjegyzes": "Az ár 1 felnőttre, adóval, a feladott poggyász nélkül; ahol `kezipoggyasz_nincs_benne`, a "
                         "fedélzeti bőrönd is külön díj. A pontos ár a foglalásnál változhat.",
           "legolcsobb": mind[0] if mind else None, "repterenkent": reszek}
-    if any("Google Flights a hibaoldalát" in str(r.get("hiba") or r.get("megjegyzes") or "") for r in reszek):
-        # 12-07: a blokk nem „nincs járat” — kimondva, a Kommandant saját böngészőjében működő linkekkel
-        ki["google_flights"] = {"allapot": "blokkolva", "miert": GF_BLOKK,
-                                "nyisd_meg_magad": [r["forras"] for r in reszek],
+    blokk = [r for r in reszek if "Google Flights a hibaoldalát" in str(r.get("hiba") or r.get("megjegyzes") or "")]
+    if blokk:
+        # 12-07: a blokk nem „nincs járat” — kimondva, CSAK a blokkolt reptereknél, a Kommandant saját böngészőjében
+        # működő linkekkel; ha más reptérnél a Google-adat megjött (Engine-út), „részben”
+        ki["google_flights"] = {"allapot": "részben blokkolva" if len(blokk) < len(reszek) else "blokkolva",
+                                "miert": GF_BLOKK, "blokkolt_repterek": [r["honnan"] for r in blokk],
+                                "nyisd_meg_magad": [r["forras"] for r in blokk],
                                 "addig": "a Ryanair saját árkeresője fut; rugalmas dátumhoz muvelet=rugalmas"}
     return ki
 

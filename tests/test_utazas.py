@@ -849,3 +849,21 @@ def test_a_repulo_valasz_megmondja_a_kijaratot_es_a_poggyasz_korlatot(monkeypatc
     r = d["repterenkent"][0]
     assert d["legolcsobb"]["ar_fo_huf"] == 18091 and "Engine" in r["google_flights_ut"] and "kézipoggyász" in r["poggyasz"]
     assert "google_flights" not in d                                       # nem blokk
+
+
+def test_reszleges_blokk_csak_a_blokkolt_repteret_nevezi_meg(hamis_server, monkeypatch):
+    hamis_server([SORRY_LAP] * 4)
+
+    async def engine(url):
+        U._GF_ENGINE_OK[url] = "nincs járat a lapon (67 jel, http@direct, cache miss)" if "BUD" in url else ""
+        return "" if "BUD" in url else U.gf_md_szoveg(_olvas("gflights_engine_bri_1207.md")).replace("BUD", "VIE")
+
+    async def ryan(*a, **k):
+        return None
+    monkeypatch.setattr(U, "_gf_engine", engine)
+    monkeypatch.setattr(U, "ryanair", ryan)
+    d = asyncio.run(U.repulo("BUD,VIE", "BRI", "2027-03-05", "2027-03-09"))
+    g = d["google_flights"]
+    assert g["allapot"] == "részben blokkolva" and g["blokkolt_repterek"] == ["BUD"] and len(g["nyisd_meg_magad"]) == 1
+    bud = d["repterenkent"][0]
+    assert "Engine-út: nincs járat a lapon" in bud["hiba"]                 # kimondva, miért jött a böngésző
