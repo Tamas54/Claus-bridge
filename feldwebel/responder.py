@@ -397,11 +397,11 @@ TOOLS = [
         }, "required": ["file_id", "to"]}}},
     # ── Kép elemzés ──
     {"type": "function", "function": {
-        "name": "analyze_upload", "description": "Feltöltött kép elemzése a Kimi (K3.1 Pro) vision modellel. Upload #ID szükséges.",
+        "name": "analyze_upload", "description": "Feltöltött kép elemzése a Kimi (K3.1 Pro) vision modellel. A szám a [Melléklet #ID] blokkból; ha nincs meg, hagyd üresen: a legutóbbi feltöltött kép (ne találgass számot).",
         "parameters": {"type": "object", "properties": {
-            "file_id": {"type": "integer", "description": "Upload fájl ID (pl. #2)"},
+            "file_id": {"type": "integer", "description": "A [Melléklet #ID] száma (pl. 13); üresen a legutóbbi kép"},
             "prompt": {"type": "string", "description": "Kérdés a képről", "default": "Mit latsz a kepen? Ird le reszletesen, magyarul."},
-        }, "required": ["file_id"]}}},
+        }, "required": []}}},
     # ── Közgazdasági adatok (Makronóm) ──
     {"type": "function", "function": {
         "name": "mnb_rates", "description": "ECB napi árfolyamok (EUR/HUF, USD/HUF, CHF/HUF stb.) + HUF keresztárfolyamok. Friss, mai adat.",
@@ -1675,6 +1675,38 @@ _ECON_STATDATA_MAP = {
 #: 12-01: a `policy_rates` ELSŐ útja a StatData `get_macro_indicator(policy_rate)`-je országonként (az MNB-nél a saját
 #: honlapja, hivatalos, másodpercek alatt). A `get_policy_rates` (BIS) 60 s után transport-hibát adott, a tükör 14 hónapot
 #: késik — a #26-os ügynök Raiffeisen-portfóliójából így maradt ki az MNB-alapkamat (élőben 5,50%, 11-17-i döntés).
+#: 12-07 (Faber #32): a feltöltött kép azonosítója — szám, „#13”, „Melléklet #13”, a Studio file_id-je (a melléklet-
+#: blokkból visszakeresve), vagy semmi: a legutóbbi kép. → (id vagy None, jegyzet a válaszba, ha nem szó szerinti szám volt)
+_STUDIO_FID = _re.compile(r"[0-9a-f]{16,}(?:\.\w{2,5})?", _re.I)
+
+
+def upload_azonosito(conn, ertek) -> tuple[int | None, str]:
+    if isinstance(ertek, bool):
+        ertek = None
+    if isinstance(ertek, (int, float)) and int(ertek) > 0:
+        return int(ertek), ""
+    s = str(ertek or "").strip()
+    if s and _STUDIO_FID.fullmatch(s):
+        r = conn.execute("SELECT message FROM messages WHERE message LIKE ? ORDER BY id DESC LIMIT 1",
+                         (f"%Studio file_id={s}%",)).fetchone()
+        m = _re.search(r"Melléklet #(\d+):[^\]\n]*Studio file_id=" + _re.escape(s), r[0] if r else "")
+        return (int(m.group(1)), f"a Studio file_id ({s}) a #{m.group(1)} melléklet") if m else (None, "")
+    m = _re.search(r"\d+", s)
+    if m:
+        return int(m.group(0)), ""
+    r = conn.execute("SELECT id, filename, uploaded_at FROM uploads WHERE mime_type LIKE 'image/%' AND "
+                     "COALESCE(content_base64, '') != '' ORDER BY id DESC LIMIT 1").fetchone()
+    if not r:
+        return None, ""
+    return int(r[0]), f"szám nélkül: a legutóbbi feltöltött kép (#{r[0]}, {r[1]}, {str(r[2] or '')[:16]})"
+
+
+def legutobbi_kepek(conn, db: int = 5) -> list[dict]:
+    return [{"id": r[0], "fajl": r[1], "feltoltve": str(r[2] or "")[:16], "eleje": str(r[3] or "")[:80]}
+            for r in conn.execute("SELECT id, filename, uploaded_at, content_text FROM uploads WHERE mime_type LIKE "
+                                  "'image/%' AND COALESCE(content_base64, '') != '' ORDER BY id DESC LIMIT ?", (db,))]
+
+
 _BIS_ISO = {"XM": "EA"}
 POLICY_MACRO_TIMEOUT_S = 30.0
 
@@ -2965,20 +2997,29 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
 
     # ── Analyze uploaded image ──
     if name == "analyze_upload":
-        fid = args.get("file_id", 0)
-        prompt = args.get("prompt", "Mit latsz a kepen? Ird le reszletesen, magyarul.")
-        if not fid:
-            return json.dumps({"error": "file_id szükséges"})
+        prompt = args.get("prompt") or "Mit latsz a kepen? Ird le reszletesen, magyarul."
         try:
             conn = ctx.get_db()
-            row = conn.execute("SELECT filename, mime_type, content_base64 FROM uploads WHERE id = ?", (fid,)).fetchone()
-            conn.close()
-            if not row:
-                return json.dumps({"error": f"Upload #{fid} nem található"})
-            if not row["content_base64"]:
-                return json.dumps({"error": f"Upload #{fid} nem tartalmaz képet"})
-            if not row["mime_type"].startswith("image/"):
-                return json.dumps({"error": f"Upload #{fid} nem kép ({row['mime_type']})"})
+            try:
+                fid, jegyzet = upload_azonosito(conn, args.get("file_id"))
+                row = conn.execute("SELECT filename, mime_type, content_base64 FROM uploads WHERE id = ?",
+                                   (fid,)).fetchone() if fid else None
+                bad = None
+                if not row:
+                    bad = f"Upload #{fid or args.get('file_id')} nem található" if fid or args.get("file_id") else \
+                        "nincs feltöltött kép"
+                elif not row["content_base64"]:
+                    bad = f"Upload #{fid} nem tartalmaz képet"
+                elif not str(row["mime_type"] or "").startswith("image/"):
+                    bad = f"Upload #{fid} nem kép ({row['mime_type']})"
+                if bad:
+                    # 12-07 (Faber #32): a Coordinator a #13-as fotó számát nem tudta, és 11 számot végigpróbált (1, 5,
+                    # 10, 20, 30, 50…) — a hiba most megmondja, mik a legutóbbi képek, nem kell találgatni
+                    return json.dumps({"error": bad, "legutobbi_kepek": legutobbi_kepek(conn),
+                                       "tipp": "a [Melléklet #ID] számát add meg, vagy hagyd üresen a legutóbbihoz"},
+                                      ensure_ascii=False)
+            finally:
+                conn.close()
             # A KÖZÖS KAPUN (2026-11-22): SiliconFlow-kiesésnél az Anthropic néz rá a képre, kimondva (`modell`).
             from feldwebel import llm_hivas
             sf_models = ctx.siliconflow_models
@@ -3000,7 +3041,8 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
                 return json.dumps({"error": f"képelemzés: {err.get('code')}: {str(err.get('message', ''))[:300]}",
                                    **({"kapu_jegyzet": kapu_notes} if kapu_notes else {})}, ensure_ascii=False)
             analysis = ((data or {}).get("choices") or [{}])[0].get("message", {}).get("content") or "(ures valasz)"
-            return json.dumps({"status": "analyzed", "file_id": fid, "analysis": analysis,
+            return json.dumps({"status": "analyzed", "file_id": fid, **({"melyik": jegyzet} if jegyzet else {}),
+                               "analysis": analysis,
                                "modell": (data or {}).get("model") or model_id,
                                **({"kapu_jegyzet": list(dict.fromkeys(kapu_notes))} if kapu_notes else {})},
                               ensure_ascii=False)

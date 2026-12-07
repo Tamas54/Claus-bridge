@@ -74,7 +74,22 @@ def _sor() -> asyncio.Semaphore:
 
 #: A Google Flights néha a saját hibaoldalát adja („Hoppá! Hiba történt”, 12-01, Bari-próba): az nem „nincs járat”,
 #: hanem újrapróbálandó render.
-GF_HIBALAP = re.compile(r"Hoppá! Hiba történt|Oops, something went wrong")
+#: 12-07 (Faber #31): a Google a renderelő (Railway) IP-jét „szokatlan forgalom” miatt blokkolta — a Flights minden
+#: keresésre a hibaoldalát adta, stealth-módban a /sorry/ CAPTCHA-lapot („unusual traffic from your computer network”).
+#: Ez a külvilág, nem a mi hibánk; a kopogtatás a blokkot csak nyújtja. Két hibaoldal után GF_SZUNET_S-ig nem kérdezzük
+#: (a többi forrás — Ryanair saját árkeresője — megy tovább), és a link a Kommandant saját böngészőjében működik.
+GF_HIBALAP = re.compile(r"Hoppá! Hiba történt|Oops, something went wrong|unusual traffic from your computer network"
+                        r"|szokatlan forgalm|google\.com/sorry/")
+GF_SZUNET_S = 15 * 60
+_GF_SZUNET: dict = {"ig": 0.0}
+GF_BLOKK = ("a Google Flights a hibaoldalát adta — jellemzően a szerverünk IP-jének blokkja („szokatlan forgalom”); "
+            "a link a saját böngésződben működik")
+
+
+def gf_szunetel() -> int:
+    """Hány másodpercig nem kérdezzük még a Google Flightsot (0: kérdezhető)."""
+    import time
+    return max(0, int(_GF_SZUNET["ig"] - time.time()))
 
 
 async def _render(url: str, varakozas_ms: int = VARAKOZAS_MS, hibalap: re.Pattern | None = None) -> tuple[str, str]:
@@ -83,6 +98,9 @@ async def _render(url: str, varakozas_ms: int = VARAKOZAS_MS, hibalap: re.Patter
     import server
     if not server.BRAVE_MCP_ENABLED:
         raise RuntimeError("a böngésző (brave-mcp) nincs bekötve")
+    gf = hibalap is GF_HIBALAP
+    if gf and gf_szunetel():
+        raise RuntimeError(f"{GF_BLOKK} — még ~{max(1, gf_szunetel() // 60)} percig nem kérdezem újra")
     r, ok, ok_szoveg = None, False, "a böngésző nem adott választ"
     for proba in range(2):
         async with _sor():
@@ -96,6 +114,11 @@ async def _render(url: str, varakozas_ms: int = VARAKOZAS_MS, hibalap: re.Patter
                 break
         await asyncio.sleep(2 + 3 * proba)
     if not ok:
+        if gf and ok_szoveg != "a böngésző nem adott választ":
+            import time
+            _GF_SZUNET["ig"] = time.time() + GF_SZUNET_S
+            logger.warning("utazas: a Google Flights kétszer a hibaoldalát adta — %d percig szünetel", GF_SZUNET_S // 60)
+            raise RuntimeError(f"{GF_BLOKK} (kétszer próbálva; {GF_SZUNET_S // 60} percig nem kérdezem újra)")
         raise RuntimeError(f"{ok_szoveg} (kétszer próbálva)")
     return str(r.get("text") or ""), str(r.get("markdown") or "")
 
@@ -269,11 +292,17 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
 
     reszek = await asyncio.gather(*(egy(h) for h in reptek))
     mind = sorted((j for r in reszek for j in r.get("jaratok") or []), key=lambda j: j["ar_fo_huf"])
-    return {"muvelet": "repulo", "hova": hova, "oda": oda, "vissza": vissza, "felnott": felnott,
-            "lekerdezve": _most(), "forras_neve": "Google Flights (minden légitársaság és jegyiroda)",
-            "megjegyzes": "Az ár 1 felnőttre, adóval, a feladott poggyász nélkül; ahol `kezipoggyasz_nincs_benne`, a "
-                          "fedélzeti bőrönd is külön díj. A pontos ár a foglalásnál változhat.",
-            "legolcsobb": mind[0] if mind else None, "repterenkent": reszek}
+    ki = {"muvelet": "repulo", "hova": hova, "oda": oda, "vissza": vissza, "felnott": felnott,
+          "lekerdezve": _most(), "forras_neve": "Google Flights (minden légitársaság és jegyiroda)",
+          "megjegyzes": "Az ár 1 felnőttre, adóval, a feladott poggyász nélkül; ahol `kezipoggyasz_nincs_benne`, a "
+                        "fedélzeti bőrönd is külön díj. A pontos ár a foglalásnál változhat.",
+          "legolcsobb": mind[0] if mind else None, "repterenkent": reszek}
+    if any("Google Flights a hibaoldalát" in str(r.get("hiba") or r.get("megjegyzes") or "") for r in reszek):
+        # 12-07: a blokk nem „nincs járat” — kimondva, a Kommandant saját böngészőjében működő linkekkel
+        ki["google_flights"] = {"allapot": "blokkolva", "miert": GF_BLOKK,
+                                "nyisd_meg_magad": [r["forras"] for r in reszek],
+                                "addig": "a Ryanair saját árkeresője fut; rugalmas dátumhoz muvelet=rugalmas"}
+    return ki
 
 
 # ══ RUGALMAS DÁTUM: A LEGOLCSÓBB ODA-VISSZA EGY IDŐSZAKBAN ══════════════
@@ -450,11 +479,16 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
         if not mind and len(gf) >= 3 and not any(g.get("legolcsobb") for g in gf):
             # 12-01 este: Bali után Dubaj és Zanzibár minden ablaka üres lap volt — a Google a sűrű kérések után
             # átmenetileg nem ad találatot (10 perccel később ugyanaz 10/10 ablakot adott). Szünet, egy újrapróba.
-            await asyncio.sleep(GF_HIDEG_VARAKOZAS_S)
-            gf = list(await asyncio.gather(*(_gf_ablak(g["honnan"], hova, g["oda"], g["vissza"], felnott)
-                                             for g in gf[:3])))
+            # 12-07: ha a Google a szerverünket blokkolja (gf_szunetel), a várakozás és az újrapróba csak idő.
+            if not gf_szunetel():
+                await asyncio.sleep(GF_HIDEG_VARAKOZAS_S)
+                gf = list(await asyncio.gather(*(_gf_ablak(g["honnan"], hova, g["oda"], g["vissza"], felnott)
+                                                 for g in gf[:3])))
             if not any(g.get("legolcsobb") for g in gf):
                 ki["gf_atmeneti_hiba"] = True
+                if gf_szunetel():
+                    ki["google_flights"] = {"allapot": "blokkolva", "miert": GF_BLOKK,
+                                            "nyisd_meg_magad": [g["forras"] for g in gf[:4]]}
         jo = sorted((g for g in gf if g.get("legolcsobb")), key=lambda g: g["legolcsobb"]["ar_fo_huf"])
         ki["minden_legitarsasag"] = {"mod": mod, "ablakok": jo + [g for g in gf if not g.get("legolcsobb")],
                                      "legjobb": jo[0] if jo else None}

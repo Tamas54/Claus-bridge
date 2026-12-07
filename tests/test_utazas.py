@@ -247,6 +247,7 @@ def hamis_server(monkeypatch):
     async def nem_var(*_a, **_k):
         return None
     monkeypatch.setattr(U.asyncio, "sleep", nem_var)
+    monkeypatch.setattr(U, "_GF_SZUNET", {"ig": 0.0})
 
     def gyart(lapok):
         srv = _HamisServer(lapok)
@@ -700,3 +701,49 @@ def test_szallasok_olcso_sav_masodik_lekerdezessel(monkeypatch):
     assert hivasok[1]["price_range"] == {"budgetType": "PRICE_PER_NIGHT", "maxPrice": int(500_000 / 8 * 0.6)}
     nevek = [j["nev"] for j in v["nem_ellenorizheto"] + v["tovabbi_jeloltek"]]
     assert nevek[0] == "Olcsó Inn" and nevek.count("Drága Palace") == 1
+
+
+# ══ 12-07, FABER #31: A GOOGLE A SZERVERÜNK IP-JÉT BLOKKOLJA ═══════════════
+# Élőben (12-07 07:33 UTC): BUD–HRG ápr. 10–17. → „a forrás a hibaoldalát adta (kétszer próbálva)”; ugyanaz a lap a
+# renderelőből (Helyszín: Hollandia) bármilyen dátummal „Hoppá! Hiba történt”, stealth-módban pedig a /sorry/ lap:
+# „Our systems have detected unusual traffic from your computer network” (IP 152.55.184.96, Railway).
+
+SORRY_LAP = ("About this page Our systems have detected unusual traffic from your computer network. This page checks "
+             "to see if it's really you sending the requests, and not a robot. IP address: 152.55.184.96")
+
+
+def test_a_google_blokk_lapja_is_hibaoldal():
+    assert U.GF_HIBALAP.search(SORRY_LAP) and U.GF_HIBALAP.search("… Nincs találat. Hoppá! Hiba történt. Újratöltés")
+
+
+def test_ket_hibaoldal_utan_a_google_flights_szunetel_es_nem_kopogtat(hamis_server):
+    hibas = _olvas("gflights_hibalap_1201.txt")
+    srv = hamis_server([hibas, SORRY_LAP])
+    with pytest.raises(RuntimeError, match="hibaoldal.*saját böngésződben"):
+        asyncio.run(U._render("https://www.google.com/travel/flights?q=x", hibalap=U.GF_HIBALAP))
+    assert srv.hivas == 2 and U.gf_szunetel() > 14 * 60
+    with pytest.raises(RuntimeError, match="nem kérdezem újra"):        # a szünetben a böngészőt nem is hívja
+        asyncio.run(U._render("https://www.google.com/travel/flights?q=y", hibalap=U.GF_HIBALAP))
+    assert srv.hivas == 2
+    srv.lapok = ["Booking-lap"]                                           # más forrás a szünetben is megy
+    assert asyncio.run(U._render("https://www.booking.com/x"))[0] == "Booking-lap"
+
+
+def test_a_blokk_a_repulo_valaszban_kimondva_a_ryanair_megy(hamis_server, monkeypatch):
+    hamis_server([SORRY_LAP] * 4)
+
+    async def ryan(h, hova, oda, vissza=""):
+        return {"legitarsasag": "Ryanair (saját árkereső)", "oda": {"ar_fo_huf": 20000, "indul": "06:10", "nap": oda},
+                "vissza": {"ar_fo_huf": 21000, "indul": "21:40", "nap": vissza}, "ar_fo_huf": 41000,
+                "forras": "https://www.ryanair.com/x"}
+    monkeypatch.setattr(U, "ryanair", ryan)
+    d = asyncio.run(U.repulo("BUD", "BRI", "2027-03-05", "2027-03-09"))
+    assert d["legolcsobb"]["ar_fo_huf"] == 41000                          # a Ryanair ára megvan
+    g = d["google_flights"]
+    assert g["allapot"] == "blokkolva" and g["nyisd_meg_magad"][0].startswith("https://www.google.com/travel/flights")
+
+
+def test_a_blokk_a_hopsz_szerint_kulvilag():
+    import hopsz
+    lel = hopsz.eszkoz_itelet("utazas", f"RuntimeError: {U.GF_BLOKK} (kétszer próbálva; 15 percig nem kérdezem újra)")
+    assert lel.tipus == "zaj"

@@ -940,11 +940,11 @@
  },
  {
   "defer_loading": true,
-  "description": "Feltöltött kép elemzése a Kimi (K3.1 Pro) vision modellel. Upload #ID szükséges.",
+  "description": "Feltöltött kép elemzése a Kimi (K3.1 Pro) vision modellel. A szám a [Melléklet #ID] blokkból; ha nincs meg, hagyd üresen: a legutóbbi feltöltött kép (ne találgass számot).",
   "input_schema": {
    "properties": {
     "file_id": {
-     "description": "Upload fájl ID (pl. #2)",
+     "description": "A [Melléklet #ID] száma (pl. 13); üresen a legutóbbi kép",
      "type": "integer"
     },
     "prompt": {
@@ -953,9 +953,7 @@
      "type": "string"
     }
    },
-   "required": [
-    "file_id"
-   ],
+   "required": [],
    "type": "object"
   },
   "name": "analyze_upload"

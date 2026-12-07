@@ -172,7 +172,8 @@ _HTTP_KORNYEZET = re.compile(r"http|api|status|státusz|error|hiba|kód|code|res
 _HTTP_SZOVEG = re.compile(
     r"payment required|too many requests|rate.?limit|overloaded|insufficient|\bbalance\b|egyenleg|bad gateway"
     r"|service unavailable|internal server error|gateway time-?out|forbidden|unauthorized|invalid_grant"
-    r"|not permitted to perform|x api|twitter api", re.I)
+    r"|not permitted to perform|x api|twitter api"
+    r"|unusual traffic|szokatlan forgalom", re.I)          # 12-07: a Google IP-blokkja (a Flights hibaoldala) = 429
 
 _PY = re.compile(r"\b(KeyError|TypeError|AttributeError|ValueError|IndexError|NameError|UnboundLocalError|ImportError"
                  r"|ModuleNotFoundError|NotImplementedError|AssertionError|ZeroDivisionError|JSONDecodeError"
