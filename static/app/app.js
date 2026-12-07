@@ -1099,7 +1099,9 @@ function atiratRajzol({ gorget = null } = {}) {
   nodes.push(S.ref.elo);
   S.ref.atirat.replaceChildren(...nodes);
   eloRajzol();
-  if (lent) leGorget();
+  // 12-07 este: az utazási ügynök kész út-terve az első, amit lát (megnyitáskor és új eredménynél) — nem a jelentés alja
+  if (S.utPanelMutat && S.utPanel?.elem?.isConnected) { S.utPanelMutat = false; S.utPanel.elem.scrollIntoView({ block: 'start' }); }
+  else if (lent) leGorget();
 }
 
 function uresAllapot() {
@@ -1314,7 +1316,7 @@ function utazasPanel(lista) {
       el('small', { class: 'halk' }, ut ? 'az ügynök keresése — a csomag, a szállások és a foglalási linkek' : 'az ügynök ide teszi az eredményt'),
       ut ? el('button', { type: 'button', class: 'gomb gomb-kicsi', onclick: () => nezetValt({ tipus: 'utazas', id: ut }) }, 'Teljes nézet ›') : null),
     test);
-  if (ut) utazasRajzol(test, { el, api, olvas, ir, relativ, ertesit, ut, beagyazott: true });
+  if (ut) { utazasRajzol(test, { el, api, olvas, ir, relativ, ertesit, ut, beagyazott: true }); S.utPanelMutat = true; }
   else {
     test.append(el('div', { class: 'ut-tolt' }, f?.fut ? el('span', { class: 'betolt-jel kicsi' }) : null,
       f?.fut ? 'Az ügynök keres — egy út 1–3 perc, több cél 5–8. Itt nyílik meg az út-terv.'
