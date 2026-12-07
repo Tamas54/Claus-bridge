@@ -739,7 +739,9 @@ export function utazasRajzol(cel, h) {
   }, el('b', {}, nev), el('small', {}, al))));
   tervResz.hidden = allapot.mod !== 'terv'; konkretResz.hidden = allapot.mod !== 'egy';
 
-  const lap = el('div', { class: 'mt-lap ut-lap' },
+  // 12-07 este: az utazási ügynök ablakában beágyazva — bevezető és fülek nélkül, csak az út-terv (`h.beagyazott`)
+  if (h.beagyazott) { tervResz.hidden = false; konkretResz.hidden = true; }
+  const lap = h.beagyazott ? el('div', { class: 'ut-lap ut-lap-beagyazott' }, hovaLista, tervResz) : el('div', { class: 'mt-lap ut-lap' },
     el('div', { class: 'mt-bevezeto ut-hero' },
       el('b', {}, 'Repülő, szállás, csomag — egy helyen, forintban. '),
       'Az Út-tervező egy időszakra keresi a legolcsóbb repülőt (minden légitársaság, több indulási repülőtér), a szállást árszintenként ár/érték szerint, és megmutatja, melyik ország piacán a legolcsóbb ugyanaz a szoba. Minden ajánlat mellett a foglalási oldal linkje.',
@@ -748,14 +750,14 @@ export function utazasRajzol(cel, h) {
   cel.replaceChildren(lap);
 
   korabbiFrissit();
-  if (allapot.futas?.kerdes && Date.now() - (allapot.futas.indult || 0) < 15 * 60 * 1000) {
+  if (!h.beagyazott && allapot.futas?.kerdes && Date.now() - (allapot.futas.indult || 0) < 15 * 60 * 1000) {
     // a nézetet futás közben hagyta el: a futás a Bridge-en megy tovább — folytatjuk a követést
     allapot.mod = 'terv'; tervResz.hidden = false; konkretResz.hidden = true;
     tIndit.disabled = true; tIndit.textContent = 'Tervezem…'; tUrlapDoboz.open = false;
     futasMutat(allapot.futas.indult, `${allapot.futas.kerdes.hely} (${allapot.futas.kerdes.hova}) · folytatom a követést`);
     futasKovet(allapot.futas.kerdes);
   } else {
-    if (allapot.futas) { allapot.futas = null; ment(); }
+    if (allapot.futas && !h.beagyazott) { allapot.futas = null; ment(); }
     const id = String(h.ut || allapot.utolso || '').replace(/\D/g, '');
     if (id) {
       if (h.ut) { allapot.mod = 'terv'; tervResz.hidden = false; konkretResz.hidden = true; }

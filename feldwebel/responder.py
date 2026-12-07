@@ -2617,6 +2617,21 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
 
     if name == "utazas":
         import utazas as _utazas
+        # 12-07 este (a Kommandant: „ha egy ilyen kérés indulna, akkor automatikusan nyisson egy utazás összevető
+        # ügynököt, az pedig a saját chatjében automatikusan nyissa meg a felületet”): a beszélgetési kör (Feldwebel,
+        # Leutnant — `kor` van) TELJES út-kérése egyszeri utazási ügynököt indít; a feladat-ügynök saját hívása
+        # (`kor` nélkül) maga keres. Ha az ügynök nem jön létre, a kör maga keres (a kérés nem vész el).
+        import feladat_ugynok as _fu
+        get_db = getattr(ctx, "get_db", None)
+        if kor is not None and get_db and str(args.get("muvelet") or "ut") in _fu.UTAZAS_UGYNOK_MUVELETEK:
+            try:
+                out = _fu.utazas_ugynok_indit(args, get_db=get_db, ki=str(kor.get("szerep") or "feldwebel"),
+                                              kerdes=str(kor.get("text") or ""), vedett=vedett)
+            except Exception as e:  # noqa: BLE001
+                out = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+            if out.get("ok"):
+                return json.dumps(_fu._feldwebelnek(out), ensure_ascii=False, default=str)
+            logger.warning("utazas: az utazási ügynök nem jött létre (%s) — a kör maga keres", out.get("error"))
         return await _utazas.vegrehajt(args)
 
     if name == "web_scrape":

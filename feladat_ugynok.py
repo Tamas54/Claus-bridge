@@ -107,6 +107,8 @@ IDOKERET_S = 10 * 60
 ELOZMENY_FUTAS = 3                 # a legutóbbi ennyi futás összegzése a promptban (ne jelezze újra ugyanazt)
 EREDMENY_MAX = 20_000
 NEV_MAX, FELADAT_MIN, FELADAT_MAX = 60, 8, 4_000
+#: a felület jele az ügynökön (12-07 este): „utazas” — az ablakában az út-terv felülete nyílik meg
+SABLONOK = ("utazas",)
 EXTRA_MAX = 2_000                  # az extra prompt hossza
 VITA_MAX_ALAP, VITA_MAX_PLAFON = 3, 6
 VITA_KERDES_MAX, VITA_VALASZ_MAX = 4_000, 6_000
@@ -630,6 +632,7 @@ def nezet(row, most: datetime | None = None, nevek: dict | None = None) -> dict:
     nevek = nevek or {}
     return {
         "id": azonosito(rid), "rid": rid, "nev": m.get("nev") or row["name"], "feladat": feladat, "extra_prompt": extra,
+        "sablon": m.get("sablon") or "",
         "modell": mk, "modell_nev": modell_nev(mk), "szolgaltato": MODELLEK[mk][1], "modell_azonosito": modell_azonosito(mk),
         "utolso_modell": (m.get("utolso") or {}).get("modell"),
         "allapot": allapot, "allapot_szoveg": ALLAPOT_SZOVEG.get(allapot, allapot), "ok": m.get("ok") or "",
@@ -683,10 +686,12 @@ SF_TUDASBAZIS_HIBA = ("SiliconFlow-modellt (Kimi, DeepSeek, GLM) nem kaphat: ez 
 def letrehoz(conn, *, nev: str, feladat: str, utemezes: str = "", egyszeri: bool | None = None,
              ertesites: str = "", keret_usd=None, havi_keret_usd=None, ki: str = "kommandant",
              tudasbazis_erintett: bool = False, modell: str = "", extra_prompt: str = "",
-             vitapartnerek=None, utasithat=None, vita_max=None, dokumentum=None, kaszkad=None) -> dict:
+             vitapartnerek=None, utasithat=None, vita_max=None, dokumentum=None, kaszkad=None,
+             sablon: str = "") -> dict:
     """Új feladat-ügynök (egy recept). → {ok, ugynok, azonnal} vagy {error}. Az azonnali futást a hívó indítja.
     `tudasbazis_erintett`: a feladat tudásbázis-tartalmú Feldwebel-körben született — SiliconFlow-modellt nem kaphat,
-    és a jelentései csak-Claude jelet kapnak."""
+    és a jelentései csak-Claude jelet kapnak. `sablon`: a felület jele (`SABLONOK`; „utazas”: az ablakában az út-terv
+    nyílik meg)."""
     nev = " ".join(str(nev or "").split())[:NEV_MAX]
     feladat = str(feladat or "").strip()
     extra = str(extra_prompt or "").strip()
@@ -727,6 +732,8 @@ def letrehoz(conn, *, nev: str, feladat: str, utemezes: str = "", egyszeri: bool
             "koltes": {"honap": _honap(), "honap_usd": 0.0, "osszes_usd": 0.0, "futasok": 0}}
     if tudasbazis_erintett:
         meta["tudasbazis_erintett"] = True
+    if sablon in SABLONOK:
+        meta["sablon"] = sablon
     ts = _iso()
     cur = conn.execute(
         "INSERT INTO pyramid_recipes (name, description, required_tools, prompt_template, created_by, created_at, "
@@ -941,7 +948,8 @@ def vegrehajt(muvelet: str, args: dict, *, get_db, ki: str = "kommandant", vedet
                            tudasbazis_erintett=vedett, modell=str(args.get("modell") or ""),
                            extra_prompt=str(args.get("extra_prompt") or ""), vitapartnerek=args.get("vitapartnerek"),
                            utasithat=args.get("utasithat"), vita_max=args.get("vita_max"),
-                           dokumentum=args.get("dokumentum"), kaszkad=args.get("kaszkad"))
+                           dokumentum=args.get("dokumentum"), kaszkad=args.get("kaszkad"),
+                           sablon=str(args.get("sablon") or ""))
         else:
             row, hiba = _egy(conn, args)
             if hiba:
@@ -991,6 +999,83 @@ def vegrehajt(muvelet: str, args: dict, *, get_db, ki: str = "kommandant", vedet
                 except Exception:  # noqa: BLE001 — a futás már megy; a buborék hiánya nem állíthatja meg
                     logger.exception("feladat-ügynök #%s: az utasítás-buborék nem került a naplóba", u["rid"])
     out.setdefault("uzenet", uzenet(muvelet, out))
+    return out
+
+
+# ══ UTAZÁSI ÜGYNÖK (12-07 este) ════════════════════════════════════════════════════════════════════════════════
+# A Kommandant: „ha egy ilyen kérés indulna, akkor automatikusan nyisson egy utazás összevető ügynököt, az pedig a saját
+# chatjében automatikusan nyissa meg a felületet”. A Feldwebel (Telegram, hang, kabin) vagy a Leutnant TELJES
+# út-kérése (`utazas` ut / osszevet) egy EGYSZERI feladat-ügynököt indít `utazas` sablonnal: az a saját futásában
+# keres, a jelentése `kabin_link`-kel jön, és a kabin az ablakában megnyitja az út-tervet. A folytatás („és Bécsből?”,
+# „gyerekkel”) az ablak „Új utasítás” mezőjében megy — ugyanaz az ügynök fut újra. Semmit nem foglal.
+UTAZAS_UGYNOK_MUVELETEK = ("ut", "osszevet")
+UTAZAS_MODELL = "sonnet"
+UTAZAS_KERET_USD = 1.0
+_ORSZAGNEV = {"IT": "Olaszország", "GR": "Görögország", "ES": "Spanyolország", "PT": "Portugália", "HR": "Horvátország",
+              "FR": "Franciaország", "MT": "Málta", "CY": "Ciprus", "TR": "Törökország", "EG": "Egyiptom",
+              "ME": "Montenegró", "AL": "Albánia"}
+UTAZAS_FELADAT = """UTAZÁS-ÖSSZEVETŐ ÜGYNÖK. {kerdes}Futtasd az `utazas` eszközt PONTOSAN ezekkel a paraméterekkel:
+{args}
+(Ha a Kommandant kérése mást mond — pl. a gyerekek életkora, az indulás —, a kérés győz.)
+A JELENTÉSED: 1) az ajánlott csomag: repülő (nap, óra, légitársaság) a foglalóoldal linkjével; szállás (név, értékelés, \
+a létszámra javasolt egység) a foglalási linkkel; végösszeg; megtakarítás; 2) szintenként egy alternatíva; 3) a \
+`tudnivalok` minden sora; 4) a `kabin_link` — ez nyitja meg az út-tervet az ablakodban (összevetésnél a rangsor \
+táblázatban, a nyerő `kabin_link`-je ELSŐKÉNT). Ha a Kommandant új utasítást ad (más dátum, létszám, indulás, cél), \
+futtasd újra a módosított paraméterekkel, és ugyanígy jelents. Semmit nem foglalsz."""
+
+
+def _utazas_nev(conn, a: dict) -> str:
+    """„Utazás – Chania (márc. 25.)”, „Utazás – Olaszország, Görögország (márc. 20.)”; foglalt névnél sorszámmal."""
+    if a.get("muvelet") == "osszevet":
+        orsz = [_ORSZAGNEV.get(o.strip().upper(), o.strip().upper()) for o in str(a.get("orszag") or "").split(",")
+                if o.strip()]
+        cel = ", ".join(orsz) or str(a.get("celok") or "több cél").replace(",", ", ")
+    else:
+        cel = str(a.get("hely") or a.get("hova") or "út")
+    try:
+        d = datetime.fromisoformat(str(a.get("tol") or "")[:10])
+        mikor = f" ({('jan', 'febr', 'márc', 'ápr', 'máj', 'jún', 'júl', 'aug', 'szept', 'okt', 'nov', 'dec')[d.month - 1]}. {d.day}.)"
+    except ValueError:
+        mikor = ""
+    alap = f"Utazás – {cel}"[:NEV_MAX - len(mikor) - 3] + mikor
+    nev = alap
+    for i in range(2, 100):
+        if not conn.execute("SELECT 1 FROM pyramid_recipes WHERE name = ?", (ELOTAG + slug(nev),)).fetchone():
+            return nev
+        nev = f"{alap} {i}"
+    return f"{alap} {_iso()[11:16]}"
+
+
+def utazas_ugynok_indit(args: dict, *, get_db, ki: str = "feldwebel", kerdes: str = "", vedett: bool = False) -> dict:
+    """Egy utazási kérés → egyszeri feladat-ügynök (`utazas` sablon), azonnal indítva. → a `vegrehajt` válasza, plusz
+    `ablak_link` (az ügynök kabin-ablaka, ott nyílik meg az út-terv) és a Kommandantnak szóló `uzenet`; hibánál
+    {error} (a hívó ilyenkor maga keres)."""
+    import utazas
+    a = {k: v for k, v in (args or {}).items() if not str(k).startswith("_") and v not in (None, "")}
+    a["muvelet"] = str(a.get("muvelet") or "ut")
+    kerdes = " ".join(str(kerdes or "").split())[:1200]
+    feladat = UTAZAS_FELADAT.format(kerdes=f"A Kommandant kérése: „{kerdes}”\n" if kerdes else "",
+                                    args=json.dumps(a, ensure_ascii=False))
+    conn = get_db()
+    try:
+        nev = _utazas_nev(conn, a)
+    finally:
+        conn.close()
+    out = vegrehajt("indit", {"nev": nev, "feladat": feladat[:FELADAT_MAX], "modell": UTAZAS_MODELL,
+                              "ertesites": "mindig", "keret_usd": UTAZAS_KERET_USD, "sablon": "utazas"},
+                    get_db=get_db, ki=ki, vedett=vedett)
+    if not out.get("ok"):
+        return out
+    u = out["ugynok"]
+    link = utazas.kabin_ablak_link(u["id"])
+    hossz = "több cél összevetése 5–8 perc" if a["muvelet"] == "osszevet" else "egy út 1–3 perc"
+    elindult = (out.get("futas") or {}).get("indult")
+    out.update(delegalva=True, ablak_link=link, uzenet=(
+        f"Elindítottam az utazási ügynököt („{u['nev']}”) — a saját ablakában keres, ott nyílik meg az út-terv is: "
+        f"{link} ({hossz}; ha kész, szól)." if elindult else
+        f"Létrehoztam az utazási ügynököt („{u['nev']}”), de most nem indult el "
+        f"({(out.get('futas') or {}).get('hiba') or 'ismeretlen ok'}) — az ablakában a „Futtasd most” indítja: {link}"),
+        teendo="Add tovább a Kommandantnak az `uzenet`-et a linkkel. A keresést NE futtasd magad: az ügynök futtatja.")
     return out
 
 

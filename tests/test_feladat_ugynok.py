@@ -1933,3 +1933,59 @@ def test_az_utasitasos_futas_az_elozo_jelentes_kiegeszitesét_is_latja():
     assert len(v) <= F.UTOLSO_KIMENET_MAX + F.UTOLSO_KIEG_MAX + 10
     assert F.utolso_kivonat("rövid jelentés") == "rövid jelentés"
     assert F.utolso_kivonat("x" * 5000) == "x" * F.UTOLSO_KIMENET_MAX
+
+
+# ══ UTAZÁSI ÜGYNÖK (12-07 este) ════════════════════════════════════════════
+# A Kommandant: „ha egy ilyen kérés indulna, akkor automatikusan nyisson egy utazás összevető ügynököt, az pedig a saját
+# chatjében automatikusan nyissa meg a felületet”.
+
+def test_utazasi_kerdes_egyszeri_utazasi_ugynokot_indit(db, monkeypatch):
+    indult = []
+    monkeypatch.setattr(F, "hatterben", lambda rid, **kw: indult.append((rid, kw)) or {"indult": True})
+    monkeypatch.setenv("BRIDGE_PUBLIC_URL", "https://bridge.pelda.hu")
+    args = {"muvelet": "ut", "hova": "CHQ", "hely": "Chania", "tol": "2027-03-25", "ig": "2027-04-20",
+            "felnott": 2, "gyerekek": "6,1", "_forras": "x"}
+    out = F.utazas_ugynok_indit(args, get_db=db, ki="feldwebel",
+                                kerdes="Négyen mennénk Krétára a két kisgyerekkel márciusban")
+    u = out["ugynok"]
+    assert out["ok"] and out["delegalva"] and u["nev"] == "Utazás – Chania (márc. 25.)" and u["sablon"] == "utazas"
+    assert u["modell"] == "sonnet" and u["egyszeri"] and u["keret_usd"] == 1.0 and u["ertesites"] == "mindig"
+    assert "Négyen mennénk Krétára" in u["feladat"] and '"gyerekek": "6,1"' in u["feladat"]
+    assert "_forras" not in u["feladat"] and "kabin_link" in u["feladat"]
+    assert indult and indult[0][0] == u["rid"]
+    assert out["ablak_link"] == f"https://bridge.pelda.hu/app/?nezet=ugynok&ugynok=ugynok%3A{u['rid']}"
+    assert out["ablak_link"] in out["uzenet"] and "NE futtasd" in out["teendo"]
+    # ugyanaz a kérés még egyszer: új ügynök, sorszámmal (a régi ablaka megmarad)
+    out2 = F.utazas_ugynok_indit(args, get_db=db, ki="feldwebel")
+    assert out2["ugynok"]["nev"] == "Utazás – Chania (márc. 25.) 2"
+    o3 = F.utazas_ugynok_indit({"muvelet": "osszevet", "orszag": "IT,GR", "tol": "2027-03-20", "ig": "2027-04-30"},
+                               get_db=db, ki="leutnant")
+    assert o3["ugynok"]["nev"] == "Utazás – Olaszország, Görögország (márc. 20.)"
+    assert "több cél" in o3["uzenet"]
+
+
+def test_a_feldwebel_teljes_ut_kerese_az_ugynokhoz_megy_az_ugynoke_kozvetlenul_fut(db, monkeypatch):
+    from feldwebel import BridgeContext, responder
+    import utazas
+    ctx = BridgeContext(get_db=db)
+    kozvetlen, ugynok = [], []
+
+    async def vegrehajt(args):
+        kozvetlen.append(args)
+        return json.dumps({"muvelet": args.get("muvelet"), "kozvetlen": True})
+
+    def indit(args, *, get_db, ki, kerdes, vedett):
+        ugynok.append((args, ki, kerdes))
+        return {"ok": True, "delegalva": True, "uzenet": "Elindítottam az utazási ügynököt", "ugynok": {"id": "ugynok:9"}}
+    monkeypatch.setattr(utazas, "vegrehajt", vegrehajt)
+    monkeypatch.setattr(F, "utazas_ugynok_indit", indit)
+    kor = {"chat_id": "1", "text": "Kettesben mennénk el Olaszországba", "szerep": "leutnant"}
+    v = json.loads(_run(responder._execute_tool_nyers("utazas", {"muvelet": "osszevet", "orszag": "IT"}, ctx, kor)))
+    assert v["delegalva"] and ugynok[0][1:] == ("leutnant", "Kettesben mennénk el Olaszországba") and not kozvetlen
+    # a feladat-ügynök saját hívása (kör nélkül) és a gyors kérdés (repülő) közvetlenül fut
+    assert json.loads(_run(responder._execute_tool_nyers("utazas", {"muvelet": "ut", "hova": "BRI"}, ctx)))["kozvetlen"]
+    assert json.loads(_run(responder._execute_tool_nyers("utazas", {"muvelet": "repulo"}, ctx, kor)))["kozvetlen"]
+    # ha az ügynök nem jön létre, a kör maga keres — a kérés nem vész el
+    monkeypatch.setattr(F, "utazas_ugynok_indit", lambda *a, **k: {"error": "PG nem elérhető"})
+    assert json.loads(_run(responder._execute_tool_nyers("utazas", {"muvelet": "ut"}, ctx, kor)))["kozvetlen"]
+    assert len(kozvetlen) == 3

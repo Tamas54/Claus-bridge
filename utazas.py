@@ -2351,13 +2351,22 @@ UT_LISTA_DB = 30
 _UT_MEM: list[dict] = []
 
 
-def kabin_link(kid: int) -> str:
-    """A kabin Utazás nézete egy mentett kereséssel — abszolút cím, hogy a Telegramban is kattintható legyen
-    (élesben 12-07: csak relatív lett, mert BRIDGE_PUBLIC_URL nincs; a Railway a saját domainjét adja)."""
+def _kabin_alap() -> str:
     alap = (os.environ.get("BRIDGE_PUBLIC_URL") or "").strip().rstrip("/")
     if not alap and (os.environ.get("RAILWAY_PUBLIC_DOMAIN") or "").strip():
         alap = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"].strip().strip("/")
-    return f"{alap}/app/?nezet=utazas&ut={int(kid)}"
+    return alap
+
+
+def kabin_link(kid: int) -> str:
+    """A kabin Utazás nézete egy mentett kereséssel — abszolút cím, hogy a Telegramban is kattintható legyen
+    (élesben 12-07: csak relatív lett, mert BRIDGE_PUBLIC_URL nincs; a Railway a saját domainjét adja)."""
+    return f"{_kabin_alap()}/app/?nezet=utazas&ut={int(kid)}"
+
+
+def kabin_ablak_link(azon: str) -> str:
+    """Egy feladat-ügynök ablaka a kabinban (`ugynok:12`) — az utazási ügynöké: ott nyílik meg az út-terv."""
+    return f"{_kabin_alap()}/app/?nezet=ugynok&ugynok={quote(str(azon), safe='')}"
 
 
 def _ut_sor(ki: dict, forras: str) -> dict:

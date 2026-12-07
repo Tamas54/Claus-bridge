@@ -1279,6 +1279,12 @@ a.ut-link { text-decoration: none; display: inline-flex; align-items: center; ga
 .chip.ut-javaslat { background: var(--accent-soft); color: var(--ink); }
 .ut-tudnivalok { margin: 0; padding: 8px 12px 8px 26px; border-radius: var(--radius-sm); background: var(--bg-2); display: grid; gap: 5px; font-size: 13px; color: var(--ink-2); }
 .ut-tudnivalok a { color: var(--accent-text); }
+/* 12-07 este: az utazási ügynök ablakában az út-terv */
+.ut-beagyazott { display: grid; gap: 10px; margin: 6px 0 14px; padding: 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--bg-2); }
+.ut-beagyazott-fej { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.ut-beagyazott-fej .gomb { margin-left: auto; }
+.ut-lap-beagyazott { max-width: none; }
+@media (max-width: 640px) { .ut-beagyazott { padding: 6px; margin: 4px -4px 12px; } }
 .ut-hotel.benne { border-color: var(--done); box-shadow: 0 0 0 1px var(--done); }
 .ut-hotel-gombok { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ut-valaszt.be { background: var(--done-soft); color: var(--done); border-color: transparent; }

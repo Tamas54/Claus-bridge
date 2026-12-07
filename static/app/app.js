@@ -1094,6 +1094,7 @@ function atiratRajzol({ gorget = null } = {}) {
   if (!lista.length && !S.futok[kulcs]) nodes.push(uresAllapot());
   if (S.nezet.tipus === 'vita') { const p = vitaPanel(); if (p) nodes.unshift(p); }
   if (S.nezet.tipus === 'ugynok' && S.nezet.id === 'faber') nodes.unshift(faberPanel());   // 09: a Faber-lap
+  if (S.nezet.tipus === 'ugynok' && feladatE(S.nezet.id)) { const p = utazasPanel(lista); if (p) nodes.unshift(p); }
   S.ref.elo = el('div', { class: 'elo' });
   nodes.push(S.ref.elo);
   S.ref.atirat.replaceChildren(...nodes);
@@ -1287,6 +1288,40 @@ function nezetValt(n) {
   szerkesztoEpit();
   S.ref.atirat.replaceChildren(el('div', { class: 'atirat-ures' }, 'Betöltés…'));
   tortenetBetolt().catch(hibaKezel);
+}
+
+// ── UTAZÁSI ÜGYNÖK: AZ ÚT-TERV AZ ABLAKBAN (12-07 este) ───────────────────
+// A Kommandant: „ha egy ilyen kérés indulna, akkor automatikusan nyisson egy utazás összevető ügynököt, az pedig a
+// saját chatjében automatikusan nyissa meg a felületet”. Az utazási ügynök (`sablon: utazas`) — vagy bármelyik
+// feladat-ügynök, amelyik út-terv linket jelentett — ablakának tetején az Utazás nézet, a legutóbbi jelentés első
+// `kabin_link`-jével; amíg nincs, a „keres…” sor. Ugyanannál a keresésnél nem rajzolja újra (állapot, görgetés).
+const UT_LINK = /[?&]nezet=utazas&(?:amp;)?ut=(\d{1,10})/g;
+function utazasPanel(lista) {
+  const f = feladatUgynok(S.nezet.id);
+  let ut = null;
+  for (const t of lista) {
+    if (t.ki !== S.nezet.id) continue;
+    const m = [...String(t.szoveg || '').matchAll(UT_LINK)];
+    if (m.length) ut = m[0][1];
+  }
+  if (!ut && f?.sablon !== 'utazas') return null;
+  const kulcs = `${S.nezet.id}:${ut || (f?.fut ? 'fut' : '-')}`;
+  if (S.utPanel?.kulcs === kulcs) return S.utPanel.elem;
+  const test = el('div', { class: 'ut-beagyazott-test' });
+  const elem = el('section', { class: 'ut-beagyazott' },
+    el('div', { class: 'ut-beagyazott-fej' },
+      el('b', {}, '✈ Út-terv'),
+      el('small', { class: 'halk' }, ut ? 'az ügynök keresése — a csomag, a szállások és a foglalási linkek' : 'az ügynök ide teszi az eredményt'),
+      ut ? el('button', { type: 'button', class: 'gomb gomb-kicsi', onclick: () => nezetValt({ tipus: 'utazas', id: ut }) }, 'Teljes nézet ›') : null),
+    test);
+  if (ut) utazasRajzol(test, { el, api, olvas, ir, relativ, ertesit, ut, beagyazott: true });
+  else {
+    test.append(el('div', { class: 'ut-tolt' }, f?.fut ? el('span', { class: 'betolt-jel kicsi' }) : null,
+      f?.fut ? 'Az ügynök keres — egy út 1–3 perc, több cél 5–8. Itt nyílik meg az út-terv.'
+        : 'Még nincs út-terv. Lent az „Új utasítás” mezőben kérhetsz új keresést (más dátum, létszám, indulás).'));
+  }
+  S.utPanel = { kulcs, elem };
+  return elem;
 }
 
 // ── SZERKESZTŐ (gépelés + diktálás) ──────────────────────────
@@ -2386,8 +2421,11 @@ function nezetParam() {
   if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
   // 12-02 (kabin_jelzes.py): a telefonos jelzés linkje (`?nezet=ugynok&ugynok=feldwebel`) — annak az ügynöknek az ablaka
   if (v === 'ugynok') {
-    const uid = (new URLSearchParams(location.search).get('ugynok') || '').replace(/[^a-z0-9]/g, '').slice(0, 24);
-    if (uid && UGYNOK[uid]) ir('kabin.nezet', { tipus: 'ugynok', id: uid });
+    const nyers = new URLSearchParams(location.search).get('ugynok') || '';
+    const uid = nyers.replace(/[^a-z0-9]/g, '').slice(0, 24);
+    // 12-07 este: a feladat-ügynök ablaka is (`ugynok:12` — az utazási ügynök linkje a Telegramban)
+    if (/^ugynok:\d{1,9}$/.test(nyers)) ir('kabin.nezet', { tipus: 'ugynok', id: nyers });
+    else if (uid && UGYNOK[uid]) ir('kabin.nezet', { tipus: 'ugynok', id: uid });
   }
   // 11-29 (08/A): az előkészítés értesítésének linkje (`?nezet=elokeszites&ugy=12`) — az ügy nyitva, a lap tetején
   if (v === 'elokeszites') {
