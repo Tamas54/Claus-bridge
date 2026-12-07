@@ -836,12 +836,25 @@ def hostel_jellegu(acc: dict) -> bool:
 #: éjszakai áranként — így egy 9,5-ös kétszeres áron ugyanannyit ér, mint egy 8,5-ös: a jobb szállást a minőség viszi
 #: előre, nem a puszta olcsóság. A „honnan” a piaconkénti ár (arbitrazs_szallas), ugyanarra a szállásra.
 AE_PRIOR, AE_SULY, AE_ALJ = 8.0, 50, 7.5
+#: a központtól 3 km-en túl km-enként ennyi levonás a minőségből, legfeljebb AE_TAV_MAX (12-07: Thalassa Bari 11,7 km,
+#: a két athéni Neo Iraklio-apartman 8,2 km — városlátogatásnál ez nem jó érték)
+AE_TAV_KUSZOB, AE_TAV_PONT, AE_TAV_MAX = 3.0, 0.08, 0.8
+_TAV_KM = re.compile(r"(\d+(?:[.,]\d+)?)\s*km")
 
 
-def ar_ertek(ertekeles: float, db: int, ar_huf: int, ej: int = 1) -> float:
-    """Ár/érték pontszám: (a súlyozott minőség − 7,5) / (az éjszakai ár / 10 000 Ft). Nagyobb = jobb."""
+def tavolsag_km(fekves: str | None) -> float | None:
+    """„Bari, 11,7 km-re innen: Városközpont” → 11.7; ha nincs benne, None."""
+    m = _TAV_KM.search(str(fekves or ""))
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def ar_ertek(ertekeles: float, db: int, ar_huf: int, ej: int = 1, tav_km: float | None = None) -> float:
+    """Ár/érték pontszám: (a súlyozott, a távolsággal csökkentett minőség − 7,5) / (az éjszakai ár / 10 000 Ft).
+    Nagyobb = jobb."""
     n, r = max(0, int(db or 0)), float(ertekeles or 0)
     q = (n * r + AE_SULY * AE_PRIOR) / (n + AE_SULY)
+    if tav_km and tav_km > AE_TAV_KUSZOB:
+        q -= min(AE_TAV_MAX, (tav_km - AE_TAV_KUSZOB) * AE_TAV_PONT)
     ejar = max(1.0, float(ar_huf or 0) / max(1, int(ej or 1)))
     return round(max(0.0, q - AE_ALJ) / (ejar / 10_000), 3)
 
@@ -855,7 +868,8 @@ def szint_jeloltek(jeloltek: list[dict], db: int = SZINT_DB) -> dict[str, list[d
         return {}
     h1, h2 = n // 3, (2 * n) // 3
     savok = {"takarekos": alap[:max(1, h1)], "kozep": alap[h1:max(h1 + 1, h2)], "kenyelmes": alap[max(h1 + 1, h2):]}
-    ae = lambda j: -ar_ertek(j["ertekeles"], j["ertekelesek_szama"], j["trivago_ar_huf"])  # noqa: E731
+    ae = lambda j: -ar_ertek(j["ertekeles"], j["ertekelesek_szama"], j["trivago_ar_huf"],  # noqa: E731
+                             tav_km=tavolsag_km(j.get("fekves")))
     kulcs = {sz: ae for sz in SZINTEK}           # 12-07: minden szinten az ár/érték dönt
     ki, volt = {}, set()
     for sz in SZINTEK:
@@ -1085,6 +1099,9 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
                      "link": j["trivago_link"], "feltetelek": j.get("trivago_feltetelek") or []})
         arak.sort(key=lambda x: x["ar_huf"])
         legjobb = arak[0]
+        # 12-07: az ár/érték az ADÓVAL mutatott legjobb árból (az amerikai/kanadai ár adó nélküli lehet — Thalassa Bari:
+        # US 75 021, Booking 120 350); ha csak ilyen van, abból, kimondva a `figyelem`-ben
+        ae_ar = next((x["ar_huf"] for x in arak if not x.get("figyelem")), legjobb["ar_huf"])
         csomagok.append({
             **({"szint": j["szint"]} if j.get("szint") else {}),
             "szallas": j["nev"], "ertekeles": j["ertekeles"], "ertekelesek_szama": j["ertekelesek_szama"],
@@ -1095,8 +1112,9 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
             "repulo": {k: a1.get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf", "ar_osszes_huf",
                                                "indul", "atszallas", "menetido", "foglalas")},
             "osszesen_huf": a1["ar_osszes_huf"] + legjobb["ar_huf"],
-            "ej_ar_huf": round(legjobb["ar_huf"] / ej_szam),
-            "ar_ertek": ar_ertek(j["ertekeles"], j["ertekelesek_szama"], legjobb["ar_huf"], ej_szam)})
+            "ej_ar_huf": round(ae_ar / ej_szam),
+            "ar_ertek": ar_ertek(j["ertekeles"], j["ertekelesek_szama"], ae_ar, ej_szam,
+                                 tav_km=tavolsag_km(j.get("fekves")))})
     csomagok.sort(key=lambda c: c["osszesen_huf"])
     szintenkent = {}
     for c in sorted(csomagok, key=lambda c: -c["ar_ertek"]):
@@ -1106,8 +1124,11 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
     return {"muvelet": "ut", "hova": hova, "hely": hely, "tol": _datum(tol), "ig": _datum(ig), "felnott": felnott,
             "lekerdezve": _most(), "ido_mp": round(asyncio.get_running_loop().time() - t0),
             "csomagok": csomagok,
-            **({"csomagok_szintenkent": {SZINT_NEV[sz]: szintenkent[SZINT_NEV[sz]] for sz in SZINTEK
-                                         if SZINT_NEV[sz] in szintenkent}} if szintenkent else {}),
+            # 12-07: rövid hivatkozás (a teljes csomag a `csomagok`-ban — a duplázás az ügynöknek csak tokenköltség)
+            **({"csomagok_szintenkent": {SZINT_NEV[sz]: [{k: c.get(k) for k in ("szallas", "osszesen_huf", "ej_ar_huf",
+                                                                                 "ar_ertek")}
+                                                         for c in szintenkent[SZINT_NEV[sz]]]
+                                         for sz in SZINTEK if SZINT_NEV[sz] in szintenkent}} if szintenkent else {}),
             **({"legjobb_ar_ertek": {k: ae_legjobb.get(k) for k in ("szallas", "szint", "ertekeles",
                                                                   "ertekelesek_szama", "ej_ar_huf", "osszesen_huf",
                                                                   "ar_ertek")}} if ae_legjobb else {}),

@@ -979,6 +979,7 @@ def test_az_ut_szintenkent_adja_a_csomagokat(monkeypatch):
                                             "ig": "2027-04-30", "min_ej": 4, "max_ej": 7, "felnott": 2})))
     assert list(v["csomagok_szintenkent"]) == ["takarékos", "közép", "kényelmes"]
     assert v["csomagok_szintenkent"]["kényelmes"][0]["osszesen_huf"] == 40_000 + 160_000
+    assert set(v["csomagok_szintenkent"]["közép"][0]) == {"szallas", "osszesen_huf", "ej_ar_huf", "ar_ertek"}
     assert v["hostel_jellegu_kihagyva"][0]["nev"] == "Hostel X" and "ÁRSZINTEK" in v["megjegyzes"]
     assert v["legjobb_ar_ertek"]["szallas"] in {"A", "B", "C"} and v["legjobb_ar_ertek"]["ar_ertek"] > 0
     assert "HONNAN" in v["megjegyzes"] and all(c["ej_ar_huf"] for c in v["csomagok"])
@@ -991,3 +992,12 @@ def test_ar_ertek_a_minoseg_es_az_ar_egyutt_dont():
     assert U.ar_ertek(9.8, 3, 60_000, 4) < U.ar_ertek(9.3, 900, 60_000, 4)             # 3 értékelés: a 8,0 felé húz
     assert abs(U.ar_ertek(9.5, 10**6, 200_000) - U.ar_ertek(8.5, 10**6, 100_000)) < 1e-6
     assert U.ar_ertek(7.0, 500, 50_000) == 0.0
+
+
+
+def test_ar_ertek_a_tavolsag_es_az_adoval_mutatott_ar():
+    """12-07, Bari: Thalassa 9,6 (588), 11,7 km-re; a legolcsóbb ára az amerikai (adó nélküli) 75 021, Booking 120 350."""
+    assert U.tavolsag_km("Bari, 11,7 km-re innen: Városközpont") == 11.7 and U.tavolsag_km("") is None
+    kozel = U.ar_ertek(9.6, 588, 120_350, 4, tav_km=0.8)
+    messze = U.ar_ertek(9.6, 588, 120_350, 4, tav_km=11.7)
+    assert messze < kozel and U.ar_ertek(9.6, 588, 120_350, 4, tav_km=40) == U.ar_ertek(9.6, 588, 120_350, 4, tav_km=13)
