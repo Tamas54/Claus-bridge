@@ -1663,7 +1663,8 @@ async def osszevet(celok: list[tuple[str, str]], tol: str, ig: str, min_ej: int 
     return {"muvelet": "osszevet", "tol": _datum(tol), "ig": _datum(ig), "felnott": felnott, "lekerdezve": _most(),
             "ido_mp": round(asyncio.get_running_loop().time() - t0),
             "rangsor": jo + [x for x in sorok if not x.get("ajanlott")],
-            "legjobb": jo[0] if jo else None,
+            # 12-07 este: csak hivatkozás — a teljes sor a `rangsor` elején (a duplázás az ügynöknek ~2500 karakter)
+            "legjobb": {k: jo[0].get(k) for k in ("hova", "hely", "kereses_id")} if jo else None,
             "megjegyzes": "RANGSOR ár/érték szerint, a repülővel együtt (`ar_ertek_repulovel`: értékelés, távolság, a "
                           "csomag éjszakai ára). Így add át: egy táblázat városonként — mikor (repülő: nap, óra, "
                           "légitársaság), ajánlott szállás (értékelés), összesen, megtakarítás —, a nyerő kiemelve, "

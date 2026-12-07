@@ -1262,6 +1262,7 @@ def test_osszevet_rangsort_ad_varosonkent_megorzi_es_az_egyik_hibaja_nem_viszi_e
                                             "ig": "2027-04-30", "felnott": 2, "_forras": "MCP"})))
     assert sorted(hivasok) == ["ATH", "CHQ", "PMO"]
     assert [x["hova"] for x in v["rangsor"]] == ["PMO", "CHQ", "ATH"] and v["legjobb"]["hova"] == "PMO"
+    assert set(v["legjobb"]) == {"hova", "hely", "kereses_id"}               # csak hivatkozás, nincs duplázás
     pmo = v["rangsor"][0]
     assert pmo["kabin_link"].startswith("https://bridge.pelda.hu/app/?nezet=utazas&ut=")
     assert pmo["ajanlott"]["repulo_hol"] == "Wizz Air" and pmo["ajanlott"]["szallas_foglalas"] == "https://t/tr"
