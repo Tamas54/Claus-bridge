@@ -28,6 +28,7 @@ from feldwebel import jovahagyas as _jovahagyas
 import bejovo as _bejovo
 import bizalom as _bizalom
 import emlekezet as _emlekezet
+import helyzetkep as _helyzetkep      # 12-07 este: a közös helyzetkép — mi történt a többi csatornán
 # TARTÓS MEMÓRIA + RÉGI BESZÉLGETÉSEK (12-02, Hermes h1: memoria_mag.py, beszelgetes_kereso.py): `memory`, `session_search`
 import memoria_mag as _memoria
 # ÜGYINTÉZŐ BÖNGÉSZŐ (2026-11-29, Opus-prompt 03): `bongeszo` + `belepes`; a lépés osztályát a kód adja a kapu előtt
@@ -1033,6 +1034,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         _mm = _memoria.blokk(sz.kulcs, chat_id, claude_kor=claude_kor)
         if _mm:
             pk = _mm + (f"\n\n{pk}" if pk else "")
+    # KÖZÖS HELYZETKÉP (12-07 este, helyzetkep.py — a Kommandant: „web claus nem tudja, hogy miről beszéltem
+    # feldwebellel - esetleg te, hogy Coordinatorral -vagy épp faberrel”): mi történt a többi csatornán — a Feldwebel,
+    # a Leutnant és a Coordinator minden körében (a háttérkörben is), a töréspont mögött; csak Claude-körbe
+    _hk = _helyzetkep.blokk(claude_kor=claude_kor)
+    if _hk:
+        pk = _hk + (f"\n\n{pk}" if pk else "")
     if pk:
         hely = len(messages) - 1 if len(messages) > 1 and messages[-1]["role"] == "user" else len(messages)
         if hely == 1:
@@ -1502,6 +1509,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 + (futar_kliens.CLAUDE_CSAK_JEL if tudasbazis_kor else ""))
     # 12-01: ami most kiesett az ablakból, annak a lényege a folyó összefoglalóba (háttérben, a válasz nem vár rá)
     _emlekezet.frissit_hatterben(chat_id, lambda: get_history(chat_id, limit=200))
+    # 12-07 este: a közös helyzetkép, ha esedékes (legfeljebb óránként, csak új üzenetnél) — háttérben
+    _helyzetkep.frissit_hatterben(getattr(ctx, "get_db", None))
 
     # Push to Telegram
     safe_content = html_escape(final_content[:3800])

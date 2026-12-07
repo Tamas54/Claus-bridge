@@ -155,7 +155,7 @@ ESZKOZ_OSZTALY: dict[str, str] = {
     # ── a hurok belső eszközei ──
     "eszkoztar": "olvas", "eredmeny_lapoz": "olvas",
     # ── a futár (futar_kliens.py) ──
-    "tudasbazis": "olvas", "chatgpt": "olvas", "gemini": "olvas", "helyi_fajl": "olvas", "gep_allapot": "olvas",
+    "tudasbazis": "olvas", "helyzetkep": "olvas", "chatgpt": "olvas", "gemini": "olvas", "helyi_fajl": "olvas", "gep_allapot": "olvas",
     # 11-29 (Opus-prompt 05): a saját adatforrások kereső indexe (adat_bekotes.py) — csak olvas
     "sajat_adat": "olvas",
     # 11-30: a Bridge saját forrásának keresője (forraskod.py) — csak olvas, titkot nem lát

@@ -1927,6 +1927,16 @@ def cli_claus_figyel(conn, max_s: int = 120) -> bool:
     return presence.friss(conn, "cli-claus", max_s)
 
 
+@mcp.custom_route("/api/helyzetkep", methods=["GET"])
+async def api_helyzetkep(request):
+    """KÖZÖS HELYZETKÉP (12-07 este, helyzetkep.py) a gépen futó segédeknek — a cli-Claus hookja minden kérdésnél
+    olvassa, ezért AZONNAL válaszol (ha esedékes, a háttérben frissül). Védett: belépés vagy munkáskulcs (api_kapu).
+    `?frissits=1`: most frissít, és megvárja."""
+    import helyzetkep as _hk
+    frissits = str(request.query_params.get("frissits") or "").lower() in ("1", "true", "igen")
+    return JSONResponse(await _hk.eszkoz(get_db, frissits=frissits))
+
+
 @mcp.custom_route("/api/messages", methods=["GET", "POST"])
 async def api_messages(request):
     conn = get_db()
@@ -7722,6 +7732,23 @@ async def tudasbazis(kerdes: str, szurok: list[str] | None = None, tol: str = ""
         return json.dumps({"hiba": "a tudasbazis csak a Kommandant saját példányainak érhető el"}, ensure_ascii=False)
     return await futar_kliens.hiv("tudasbazis", {"kerdes": kerdes, "szurok": szurok or [], "tol": tol},
                                   get_db=get_db, modell=futar_kliens.MCP_HIVO)
+
+
+@mcp.tool()
+async def helyzetkep(frissits: bool = False, caller: str = "") -> str:
+    """KÖZÖS HELYZETKÉP — mi történt a Kommandant csatornáin (Feldwebel, Leutnant, Coordinator, Faber, feladat-ügynökök,
+    cli-Claus, web-Claus), csatornánként: miről volt szó, döntés, nyitott kérés, következő lépés (helyzetkep.py).
+    Egy ÚJ beszélgetés elején hívd meg, hogy tudd, miről beszélt a Kommandant a többiekkel. Legfeljebb óránként
+    frissül, ha volt új üzenet; `frissits`=true: most. A szó szerinti részlet: belso_eszkoz → session_search.
+    Csak a Kommandant saját (Claude) példányainak; SiliconFlow-ügynöknek ne add tovább."""
+    import api_kapu
+    if not api_kapu.mcp_zarva():
+        return json.dumps({"hiba": "a helyzetkep a Bridge MCP-ajtajának zárása után kapcsol be (BRIDGE_MCP_ZARVA=1)"},
+                          ensure_ascii=False)
+    if caller and not is_core_instance(caller):
+        return json.dumps({"hiba": "a helyzetkep csak a Kommandant saját példányainak érhető el"}, ensure_ascii=False)
+    import helyzetkep as _hk
+    return json.dumps(await _hk.eszkoz(get_db, frissits=bool(frissits)), ensure_ascii=False, default=str)
 
 
 @mcp.tool()

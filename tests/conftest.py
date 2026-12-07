@@ -118,6 +118,18 @@ def _llm_kapu_tiszta():
 
 
 @pytest.fixture(autouse=True)
+def _helyzetkep_tiszta(monkeypatch):
+    """12-07 este: a közös helyzetkép háttérfrissítése a kör végén a tesztben ne fusson (a kapu elkapott válaszával a
+    közös memória-tárba írna, és a következő teszt köre hosszabb lenne); a tár kulcsa tisztán indul."""
+    import helyzetkep
+    import pgtar
+    monkeypatch.setattr(helyzetkep, "frissit_hatterben", lambda *a, **k: None)
+    pgtar._MEM_KV.torol(helyzetkep.KV_KULCS)
+    yield
+    pgtar._MEM_KV.torol(helyzetkep.KV_KULCS)
+
+
+@pytest.fixture(autouse=True)
 def _coordinator_tiszta():
     """11-30: a Coordinator ügyei DSN nélkül a főkönyv memória-tárában élnek (a szerver importja bekötötte) — egy teszt
     ügye és jelzése ne szivárogjon át a következőbe."""
