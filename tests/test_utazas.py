@@ -662,7 +662,7 @@ def test_ut_egy_hivasban_repulo_szallas_es_piac_csomagok(monkeypatch):
                 "kiesett_nem_foglalhato": []}
     piac_hivas = []
 
-    async def arbitrazs(nev, ci, co, felnott, piacok):
+    async def arbitrazs(nev, ci, co, felnott, piacok, trivago_id=None):
         piac_hivas.append((nev, tuple(piacok)))
         olcso = {"Hotel A": ("TR", 140_000), "Apartman B": ("US", 118_000)}[nev]
         return {"piacok": [{"piac": olcso[0], "legolcsobb": {"elado": "Agoda", "ar_huf": olcso[1], "link": "https://t/"}}],
@@ -867,3 +867,42 @@ def test_reszleges_blokk_csak_a_blokkolt_repteret_nevezi_meg(hamis_server, monke
     assert g["allapot"] == "részben blokkolva" and g["blokkolt_repterek"] == ["BUD"] and len(g["nyisd_meg_magad"]) == 1
     bud = d["repterenkent"][0]
     assert "Engine-út: nincs járat a lapon" in bud["hiba"]                 # kimondva, miért jött a böngésző
+
+
+
+# ══ 12-07, ÉLŐ PRÓBA (6 ÚTI CÉL): NÉVROKON MÁS PIACON, CO2-MONDAT A LÉGITÁRSASÁG NEVÉBEN ═══
+
+def _acc(aid, nev, ar):
+    return {"accommodation_id": aid, "accommodation_name": nev,
+            "deals": [{"advertiser": "X", "price_per_stay": f"{ar} Ft", "price_attributes": [], "deal_url": f"u/{aid}"}]}
+
+
+def test_mas_piacon_csak_az_egyezo_trivago_azonositoju_ar_szamit(monkeypatch):
+    """Bari, 12-07: a „Beyond Me” amerikai „ára” a vietnámi „Beyond Mekong”-é volt (21 416 Ft) — ebből lett az 1. csomag."""
+    async def trivago(args):
+        if args["country"] == "US":
+            return {"accommodations": [_acc("100-54529592", "Beyond Mekong", 21416)]}
+        return {"accommodations": [_acc("100-54231702", "Beyond Me", 73828 if args["country"] == "HU" else 75000)]}
+    monkeypatch.setattr(U, "_trivago", trivago)
+    d = asyncio.run(U.arbitrazs_szallas("Beyond Me", "2027-03-20", "2027-03-24", 2, ["HU", "US", "DE"],
+                                        trivago_id="100-54231702"))
+    assert d["legolcsobb_piac"] == "HU" and d["piacok"][0]["legolcsobb"]["ar_huf"] == 73828
+    us = next(x for x in d["piacok"] if x["piac"] == "US")
+    assert "legolcsobb" not in us and "névrokon" in us["hiba"] and "Beyond Mekong" in us["hiba"]
+
+
+def test_azonosito_nelkul_a_magyar_piac_talalata_a_mérce(monkeypatch):
+    async def trivago(args):
+        aid = "100-8194962" if args["country"] == "US" else "100-45663292"            # Toki Apartment: Tokió vs Catania
+        return {"accommodations": [_acc(aid, "Toki Apartment", 1465352 if args["country"] == "US" else 131639)]}
+    monkeypatch.setattr(U, "_trivago", trivago)
+    d = asyncio.run(U.arbitrazs_szallas("Toki Apartment", "2027-03-20", "2027-03-27", 2, ["HU", "US"]))
+    assert [x["piac"] for x in d["piacok"] if x.get("legolcsobb")] == ["HU"]
+
+
+def test_a_co2_mondat_nem_ragad_a_legitarsasaghoz():
+    t = ("- 5:50 – 8:55\n  Wizz Air\n  2 ó 5 p\n  Közvetlen járat\n  25 160 Ft\n  oda-vissza út\n  5:50\n  BUD\n"
+         "  8:55\n  ATH\n  25 160 Ft\n  oda-vissza út\n  Átszállás nélkülKözvetlen járat2 ó 5 p Wizz AirAnnyival "
+         "**csökkenti** a CO2e-kibocsátást, mint amennyit **548 fa egy nap alatt elnyel**")
+    [j] = U.jaratok_elemez(U.gf_md_szoveg(t))["jaratok"]
+    assert j["legitarsasag"] == "Wizz Air" and j["ar_fo_huf"] == 25160

@@ -140,7 +140,7 @@ def gf_md_szoveg(md: str) -> str:
     """Az Engine markdownja → a böngészős szöveg alakja, amit a JARAT ért: képek és linkcélok ki, egy listatétel sorai
     összefűzve („18:25” „BUD” „19:55” „BRI” „18 091 Ft” → „18:25BUD19:55BRI18 091 Ft…”), a tételek külön sorban."""
     md = re.sub(r"^[ \t]*!\[[^\]]*\]\([^)]*\)[ \t]*\n", "", md or "", flags=re.M)    # a csak-kép sor egészen ki
-    md = _MD_LINK.sub(r"\1", _MD_KEP.sub("", md))
+    md = _MD_LINK.sub(r"\1", _MD_KEP.sub("", md)).replace("**", "")
     ki = []
     for blokk in re.split(r"\n\s*\n", md):                     # üres sor: új blokk (bekezdés vagy lista)
         if blokk.lstrip().startswith("- "):
@@ -244,7 +244,7 @@ JARAT = re.compile(
     r"(?:\d átszállás eze(?:ke)?n a repülőt[ée]re(?:ke)?n: (?P<via>[A-Z]{3}(?:, [A-Z]{3})*))?"
     r"(?P<atsz>Közvetlen járat|Közvetlen|\d átszállás)"
     r"(?P<ido>\d+ ó(?:ra)?(?: \d+ p(?:erc)?)?|\d+ p(?:erc)?)"            # 12-07: a sima http-lapon „1 ó 30 p”
-    r"(?P<legi>.*?)(?=Üzemeltető:|\d+ kg CO2e|\n|$)")
+    r"(?P<legi>.*?)(?=Üzemeltető:|\d+ kg CO2e|Annyival|\n|$)")             # 12-07: „Annyival csökkenti a CO2e…”
 LEGOLCSOBB = re.compile(rf"Legolcsóbb\s*akár\s*(?P<ar>{_SZAM})\s?Ft")
 
 
@@ -848,7 +848,8 @@ async def szallasok(hely: str, checkin: str, checkout: str, felnott: int = 2, mi
             continue
         if not d or ert < min_ertekeles or db < MIN_ERTEKELES_DB:
             continue
-        jeloltek.append({"nev": a.get("accommodation_name"), "ertekeles": ert, "ertekelesek_szama": db,
+        jeloltek.append({"nev": a.get("accommodation_name"), "trivago_id": a.get("accommodation_id"),
+                         "ertekeles": ert, "ertekelesek_szama": db,
                          "csillag": a.get("hotel_rating") or None, "fekves": a.get("distance"),
                          "kep": str(a.get("main_image") or "").replace("h_267,q_40,w_400", "h_533,q_70,w_800") or None,
                          "trivago_ar_huf": d["ar_huf"], "trivago_elado": d["elado"],
@@ -960,7 +961,8 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
                                                       key=lambda j: j["trivago_ar_huf"])
     jeloltek = jeloltek[:UT_ARBITRAZS_DB]
     arb = await asyncio.gather(*(arbitrazs_szallas(j["nev"], a1["oda"], a1["vissza"], felnott,
-                                                   piacok or SZELES_SZALLAS_PIACOK) for j in jeloltek))
+                                                   piacok or SZELES_SZALLAS_PIACOK, trivago_id=j.get("trivago_id"))
+                                 for j in jeloltek))
     csomagok = []
     for j, ab in zip(jeloltek, arb):
         e = j.get("booking_ellenorzes") or {}
@@ -1147,8 +1149,15 @@ def _legjobb_deal(acc: dict) -> dict | None:
     return min(deals, key=lambda d: d["ar_huf"]) if deals else None
 
 
-async def arbitrazs_szallas(nev: str, checkin: str, checkout: str, felnott: int = 2, piacok=None) -> dict:
-    """Ugyanaz a szálloda több ország piacán (Trivago `country`), forintban: piaconként a legolcsóbb eladó."""
+async def arbitrazs_szallas(nev: str, checkin: str, checkout: str, felnott: int = 2, piacok=None,
+                            trivago_id: str | None = None) -> dict:
+    """Ugyanaz a szálloda több ország piacán (Trivago `country`), forintban: piaconként a legolcsóbb eladó.
+
+    12-07 (élő próba, 6 úti cél): más piacon a névkeresés néha NÉVROKONT ad — „Beyond Me” (Bari) helyett a vietnámi
+    „Beyond Mekong”, „Toki Apartment” (Catania) helyett egy tokiói, „Casa Del Sole” (Nápoly) helyett egy nouméai,
+    „Peters Flat” (Nápoly) helyett egy krétai szállás; Barinál ebből lett az első csomag. A Trivago `accommodation_id`-je
+    piacokon át ugyanaz (Barirooms Piccinni: 100-33798594 a magyar és az amerikai piacon is) — csak az egyező
+    azonosítójú ár számít: a `trivago_id` (a jelöltből), különben a magyar piac találatáé, különben a leggyakoribb."""
     piacok = list(dict.fromkeys(p.strip().upper() for p in (piacok or ALAP_SZALLAS_PIACOK)
                                 if re.fullmatch(r"[A-Za-z]{2}", str(p).strip())))[:MAX_PIAC]
     ci, co = _datum(checkin), _datum(checkout)
@@ -1167,10 +1176,19 @@ async def arbitrazs_szallas(nev: str, checkin: str, checkout: str, felnott: int 
         if not acc:
             return {"piac": piac, "hiba": "ezen a piacon nincs ajánlat erre a szállásra"}
         d = _legjobb_deal(acc)
-        return {"piac": piac, "szallas": acc.get("accommodation_name"), **({"legolcsobb": d} if d else
-                                                                          {"hiba": "nincs ár"})}
+        return {"piac": piac, "szallas": acc.get("accommodation_name"), "trivago_id": acc.get("accommodation_id"),
+                **({"legolcsobb": d} if d else {"hiba": "nincs ár"})}
 
-    sorok = await asyncio.gather(*(egy(p) for p in piacok))
+    sorok = list(await asyncio.gather(*(egy(p) for p in piacok)))
+    idk = [s.get("trivago_id") for s in sorok if s.get("trivago_id")]
+    ref = trivago_id or next((s.get("trivago_id") for s in sorok if s["piac"] == "HU" and s.get("trivago_id")), None) \
+        or (max(set(idk), key=idk.count) if idk else None)
+    if ref:
+        for s in sorok:
+            if s.get("trivago_id") and s["trivago_id"] != ref:
+                masik = s.pop("szallas", None)
+                s.pop("legolcsobb", None)
+                s["hiba"] = f"ezen a piacon névrokon jött („{masik}”, {s['trivago_id']}) — kihagyva"
     arasok = sorted((s for s in sorok if s.get("legolcsobb")), key=lambda s: s["legolcsobb"]["ar_huf"])
     hazai = next((s["legolcsobb"]["ar_huf"] for s in arasok if s["piac"] == "HU"), None)
     if hazai:
