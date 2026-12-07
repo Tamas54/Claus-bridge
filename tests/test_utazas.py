@@ -194,7 +194,12 @@ def test_minden_ugynok_eleri():
 
 
 @pytest.mark.parametrize("uzenet", ["Hurghadába mennék áprilisban, mennyi a repjegy?",
-                                    "keress szállást Rodoszon", "all inclusive csomagút Egyiptomba"])
+                                    "keress szállást Rodoszon", "all inclusive csomagút Egyiptomba",
+                                    # 12-07 este: szóban, kulcsszó nélkül (a Kommandant: „szóban is ki tudjuk adni?”)
+                                    "Kettesben mennénk el valahova március végétől április végéig, 4-7 éjszakára, "
+                                    "Olaszországba vagy Görögországba.",
+                                    "Hova menjünk tavasszal a tengerpartra két hétre?",
+                                    "elmennénk szabadságra Krétára"])
 def test_utazasi_uzenet_eloltolti_a_kategoriat(uzenet):
     import re
     import unicodedata
@@ -1316,3 +1321,13 @@ def test_ha_a_legolcsobb_piac_ado_nelkuli_a_legolcsobb_ados_kulfoldi_piac_is_ott
     assert [x.get("piac") for x in c["szallas_arak"] if x.get("piac")] == ["US", "TR"]
     assert c["foglalas"]["piac"] == "TR" and c["csomag_ar_huf"] == 2 * 21_030 + 160_000
     assert c["megtakaritas"] == {"huf": 203_000 - 160_000, "mihez": "Booking.com (ellenőrizve)", "alap_huf": 203_000}
+
+
+@pytest.mark.parametrize("uzenet", ["Lemondott a miniszter", "Mi a helyzet a magyar GDP-vel?",
+                                    "Magyarország belépése az euróövezetbe", "Írj egy levelet Lacinak"])
+def test_nem_utazasi_mondat_nem_tolti_be_az_utazast(uzenet):
+    import re
+    import unicodedata
+    from feldwebel import eszkoz_ut
+    norm = "".join(c for c in unicodedata.normalize("NFKD", uzenet.lower()) if not unicodedata.combining(c))
+    assert not re.search(eszkoz_ut.KATEGORIAK["web_melyebb"]["minta"], norm)

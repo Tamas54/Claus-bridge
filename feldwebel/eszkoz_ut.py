@@ -494,6 +494,10 @@ KATEGORIAK: dict[str, dict] = {
                  r"forrasokkal|(gyujtsd|szedd)\s+ossze|"
                  r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
                  r"nyaral|csomagut|last\s?minute|all\s?inclusive|"
+                 # 12-07 este (a Kommandant: „szóban is ki tudjuk adni a feladatot?”): a természetes mondatban nincs
+                 # „repül/szállás/utaz” — „Kettesben mennénk el … 4–7 éjszakára, Olaszországba vagy Görögországba”
+                 r"ejszaka(ra|t)\b|\bmennenk\b|\belmenn?(enk|enek|unk)\b|kirandul|orszagba\b|szigetre\b|"
+                 r"tengerpart|vakaci|szabadsag(ra|on)\b|"
                  # 11-29 (03): a belépés és az ügyintézés kimondott formái — a puszta „belép” / „lemond” szó nem (a
                  # stratégiai beszélgetésben „Magyarország belépése”, „lemondott a miniszter” nem műveleti kérés)
                  r"\blepj\s+be|jelentkezz\s+be|bejelentkez|\bbelepes(t|sel|hez)?\s+(a|az|ide|oda|vele)\b|ugyfelkapu|"
