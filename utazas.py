@@ -123,6 +123,66 @@ async def _render(url: str, varakozas_ms: int = VARAKOZAS_MS, hibalap: re.Patter
     return str(r.get("text") or ""), str(r.get("markdown") or "")
 
 
+# ══ GOOGLE FLIGHTS KÉT KIJÁRATON: ECHOLOT ENGINE (http) → BRAVE-BÖNGÉSZŐ ═══
+# 12-07, a Kommandant: „az echo crawl és az echo engine-nek volt ip rotációs eljárása … dobjuk össze”. Mérve: a Google
+# Flights a találatokat a SZERVEREN is kirendereli, ha a kérés hozza az EU-hozzájárulás sütijét (SOCS=CAI) — így az
+# Echolot Engine sima http-útja (a Hostman-IP, nem a Railway-é) 2–4 mp alatt adja a járatokat (BUD–BRI 2,0 mp, 5 járat;
+# VIE–HRG 3,9 mp), böngésző és 2 MB-os HTML-vágás nélkül. Ahol a Google csak „Találatok betöltése”-t ad (BUD–HRG oda-
+# vissza), ott a brave-böngésző jön (a Railway-IP-ről, a hibaoldal-felismeréssel és a szünettel). Két kijárat, két IP.
+#: a Google EU-hozzájárulás lapja nélkül (a Hostman-kijáraton enélkül a consent.google.com jön)
+GF_ENGINE_FEJLEC = {"Cookie": "SOCS=CAI"}
+GF_ENGINE_TIMEOUT_S = 25.0
+_MD_KEP = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def gf_md_szoveg(md: str) -> str:
+    """Az Engine markdownja → a böngészős szöveg alakja, amit a JARAT ért: képek és linkcélok ki, egy listatétel sorai
+    összefűzve („18:25” „BUD” „19:55” „BRI” „18 091 Ft” → „18:25BUD19:55BRI18 091 Ft…”), a tételek külön sorban."""
+    md = re.sub(r"^[ \t]*!\[[^\]]*\]\([^)]*\)[ \t]*\n", "", md or "", flags=re.M)    # a csak-kép sor egészen ki
+    md = _MD_LINK.sub(r"\1", _MD_KEP.sub("", md))
+    ki = []
+    for blokk in re.split(r"\n\s*\n", md):                     # üres sor: új blokk (bekezdés vagy lista)
+        if blokk.lstrip().startswith("- "):
+            for t in re.split(r"\n(?=- )", blokk.strip()):
+                ki.append("".join(sor.strip() for sor in t.splitlines()))
+        else:
+            ki.append(" ".join(sor.strip() for sor in blokk.splitlines() if sor.strip()))
+    return "\n".join(x for x in ki if x)
+
+
+async def _gf_engine(url: str) -> str:
+    """A Google Flights lap az Echolot Engine sima http-útján (SOCS-sütivel), a JARAT-nak való szövegként; "" ha az
+    Engine nincs bekötve, hibázott, vagy a lap nem adott járatot. Sosem dob."""
+    try:
+        import engine_client as E
+        if not E.enabled():
+            return ""
+        d = await asyncio.wait_for(E.hivas("scrape", {"url": url, "formats": ["markdown"], "onlyMainContent": False,
+                                                      "proxy": "basic", "headers": dict(GF_ENGINE_FEJLEC)},
+                                           max_chars=300_000), GF_ENGINE_TIMEOUT_S)
+        if not isinstance(d, dict) or d.get("error"):
+            logger.info("utazas: Engine-GF hiba (%s) — a böngésző jön", (d or {}).get("error") if isinstance(d, dict) else "?")
+            return ""
+        return gf_md_szoveg(((d.get("data") or {}).get("markdown")) or "")
+    except Exception as e:  # noqa: BLE001
+        logger.info("utazas: Engine-GF kivétel (%s) — a böngésző jön", type(e).__name__)
+        return ""
+
+
+async def _gf_lap(url: str, varakozas_ms: int = VARAKOZAS_MS) -> tuple[str, str]:
+    """A Google Flights lap szövege két kijáraton: előbb az Engine (http, Hostman), ha az nem adott járatot, a brave-
+    böngésző (Railway; a hibaoldalnál dob, lásd _render). → (szöveg, kijárat: "engine" | "bongeszo")."""
+    szoveg = await _gf_engine(url)
+    if szoveg and jaratok_elemez(szoveg)["jaratok"]:
+        return szoveg, "engine"
+    return (await _render(url, varakozas_ms, hibalap=GF_HIBALAP))[0], "bongeszo"
+
+
+GF_ENGINE_MEGJEGYZES = ("a Google Flights gyors (böngésző nélküli) útján a kézipoggyász-jelzés nem látszik — "
+                        "fapadosnál (Ryanair, Wizz Air) a fedélzeti bőrönd jellemzően külön díj")
+
+
 # ══ ÁRFOLYAM ══════════════════════════════════════════════════════════════
 
 async def arfolyamok(penznemek=("EUR", "CZK", "PLN", "USD")) -> dict:
@@ -163,9 +223,14 @@ JARAT = re.compile(
     r"(?:Átszállás nélkül)?"
     r"(?:\d átszállás eze(?:ke)?n a repülőt[ée]re(?:ke)?n: (?P<via>[A-Z]{3}(?:, [A-Z]{3})*))?"
     r"(?P<atsz>Közvetlen járat|Közvetlen|\d átszállás)"
-    r"(?P<ido>\d+ óra(?: \d+ perc)?|\d+ perc)"
-    r"(?P<legi>.*?)(?=Üzemeltető:|\d+ kg CO2e|$)")
+    r"(?P<ido>\d+ ó(?:ra)?(?: \d+ p(?:erc)?)?|\d+ p(?:erc)?)"            # 12-07: a sima http-lapon „1 ó 30 p”
+    r"(?P<legi>.*?)(?=Üzemeltető:|\d+ kg CO2e|\n|$)")
 LEGOLCSOBB = re.compile(rf"Legolcsóbb\s*akár\s*(?P<ar>{_SZAM})\s?Ft")
+
+
+def _menetido(s: str) -> str:
+    """„1 ó 30 p” (a sima http-lap rövid alakja) → „1 óra 30 perc”, mint a böngészős lapon."""
+    return re.sub(r"(\d+) p(?!erc)", r"\1 perc", re.sub(r"(\d+) ó(?!ra)", r"\1 óra", s or ""))
 
 
 def jaratok_elemez(szoveg: str) -> dict:
@@ -179,7 +244,7 @@ def jaratok_elemez(szoveg: str) -> dict:
         atsz = 0 if m["atsz"].startswith("Közvetlen") else int(m["atsz"][0])
         lista.append({"ar_fo_huf": _int(m["ar"]), "indul": m["ind"], "erkezik": m["erk"], "honnan": m["honnan"],
                       "hova": m["hova"], "atszallas": atsz, "via": (m["via"] or "").split(", ") if m["via"] else [],
-                      "menetido": m["ido"], "legitarsasag": m["legi"].strip(" ,"),
+                      "menetido": _menetido(m["ido"]), "legitarsasag": m["legi"].strip(" ,"),
                       "kezipoggyasz_nincs_benne": "poggyásztartó" in (m["megj"] or "")})
     lista.sort(key=lambda j: j["ar_fo_huf"])
     lo = LEGOLCSOBB.search(szoveg or "")
@@ -260,12 +325,12 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
 
     async def egy(h):
         url = gflights_url(h, hova, oda, vissza)
-        lap, ryan = await asyncio.gather(_render(url, hibalap=GF_HIBALAP), ryanair(h, hova, oda, vissza),
-                                        return_exceptions=True)
-        jaratok, hiba, legolcsobb = [], "", None
+        lap, ryan = await asyncio.gather(_gf_lap(url), ryanair(h, hova, oda, vissza), return_exceptions=True)
+        jaratok, hiba, legolcsobb, kijarat = [], "", None, ""
         if isinstance(lap, BaseException):
             hiba = f"{type(lap).__name__}: {str(lap)[:150]}"
         else:
+            kijarat = lap[1]
             e = jaratok_elemez(lap[0])
             if not e["jaratok"]:            # félig betöltött lap → még egy próba, hosszabb várakozással
                 try:
@@ -284,6 +349,9 @@ async def repulo(honnan, hova: str, oda: str, vissza: str = "", felnott: int = 1
             j["ar_osszes_huf"] = j["ar_fo_huf"] * felnott
         ki = {"honnan": h, "forras": url, "jaratok": jaratok[:MAX_TETEL], "talalat": len(jaratok),
               "legolcsobb_akar_huf": legolcsobb}
+        if kijarat == "engine":
+            ki["google_flights_ut"] = "Echolot Engine (http, Hostman-kijárat)"
+            ki["poggyasz"] = GF_ENGINE_MEGJEGYZES
         if not jaratok:
             ki["hiba"] = hiba or "a lapon nem volt értelmezhető járat (nincs járat, vagy a lap nem töltött be)"
         elif hiba:
@@ -381,7 +449,9 @@ async def _gf_ablak(honnan: str, hova: str, oda: str, vissza: str, felnott: int)
     # — a félig betöltött lap nem „nincs járat”: egy újrapróba hosszabb várakozással
     for proba, varakozas in enumerate((VARAKOZAS_MS, GF_UJRA_VARAKOZAS_MS)):
         try:
-            szoveg, _ = await _render(url, varakozas, hibalap=GF_HIBALAP)
+            # 12-07: az első próba két kijáraton (Engine → böngésző), az újrapróba a böngészőn, hosszabb várakozással
+            szoveg = (await _gf_lap(url, varakozas))[0] if proba == 0 else \
+                (await _render(url, varakozas, hibalap=GF_HIBALAP))[0]
         except Exception as e:  # noqa: BLE001
             if proba:
                 return {**ki, "hiba": f"{type(e).__name__}: {str(e)[:120]}"}
@@ -1103,7 +1173,7 @@ async def arbitrazs_repulo(honnan: str, hova: str, oda: str, vissza: str = "", f
     async def egy(piac):
         url = gflights_url(h, cel, oda, vissza) + f"&gl={piac}"
         try:
-            szoveg, _ = await _render(url, hibalap=GF_HIBALAP)
+            szoveg, _ = await _gf_lap(url)
         except Exception as e:  # noqa: BLE001
             return {"piac": piac, "forras": url, "hiba": f"{type(e).__name__}: {str(e)[:120]}"}
         jaratok = jaratok_elemez(szoveg)["jaratok"]

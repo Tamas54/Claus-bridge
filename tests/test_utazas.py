@@ -23,6 +23,18 @@ def _olvas(nev: str) -> str:
     return (ADAT / nev).read_text(encoding="utf-8")
 
 
+#: 12-07: a Google Flights előbb az Echolot Engine-en megy — a tesztekben alapból NEM (az élő motort ne hívja egy teszt
+#: sem); az Engine-utat vizsgáló tesztek a valódi függvényt kapják vissza
+_VALODI_GF_ENGINE = U._gf_engine
+
+
+@pytest.fixture(autouse=True)
+def _nincs_elo_engine(monkeypatch):
+    async def ures(url):
+        return ""
+    monkeypatch.setattr(U, "_gf_engine", ures)
+
+
 # ══ 1. ELEMZŐK, VALÓDI LAPOKON ══════════════════════════════════════════
 
 def test_google_flights_atszallasos_jaratok_ar_szerint():
@@ -747,3 +759,93 @@ def test_a_blokk_a_hopsz_szerint_kulvilag():
     import hopsz
     lel = hopsz.eszkoz_itelet("utazas", f"RuntimeError: {U.GF_BLOKK} (kétszer próbálva; 15 percig nem kérdezem újra)")
     assert lel.tipus == "zaj"
+
+
+
+# ══ 12-07: KÉT KIJÁRAT — AZ ECHOLOT ENGINE SIMA HTTP-ÚTJA (SOCS-SÜTI), AZTÁN A BÖNGÉSZŐ ═══
+# A Kommandant: „az echo crawl és az echo engine-nek volt ip rotációs eljárása … dobjuk össze”. Mérve: SOCS=CAI sütivel
+# a Google Flights a szerveren kirendereli a járatokat — az Engine http-útja (Hostman-IP) 2–4 mp, böngésző nélkül.
+
+def test_az_engine_markdownjabol_ugyanazok_a_jaratok():
+    bri = U.jaratok_elemez(U.gf_md_szoveg(_olvas("gflights_engine_bri_1207.md")))["jaratok"]
+    assert [j["ar_fo_huf"] for j in bri] == [18091, 33603, 77400, 82100, 108600]   # = a böngészős lap (12-07)
+    assert bri[0]["legitarsasag"] == "Ryanair" and bri[0]["menetido"] == "1 óra 30 perc" and bri[0]["atszallas"] == 0
+    assert bri[3]["via"] == ["AMS", "LIN"] and bri[3]["legitarsasag"] == "KLM, ITA"
+    hrg = U.jaratok_elemez(U.gf_md_szoveg(_olvas("gflights_engine_vie_hrg_egyiranyu_1207.md")))["jaratok"]
+    assert len(hrg) == 10 and hrg[0]["ar_fo_huf"] == 70111 and hrg[1]["erkezik"] == "1:30+1"
+    assert all(len(j["legitarsasag"]) < 40 for j in bri + hrg)            # a következő bekezdés nem tapad rá
+
+
+def test_a_regi_bongeszos_lap_elemzese_valtozatlan():
+    e = U.jaratok_elemez(_olvas("gflights_kozvetlen_0420.txt"))
+    assert e["jaratok"] and e["jaratok"][0]["menetido"].endswith("perc")
+
+
+def test_az_engine_utja_socs_sutivel_basic_proxyval(monkeypatch):
+    import engine_client as E
+    kert = {}
+
+    async def hivas(action, payload=None, **kw):
+        kert.update(action=action, **payload)
+        return {"success": True, "data": {"markdown": _olvas("gflights_engine_bri_1207.md")}}
+    monkeypatch.setattr(E, "enabled", lambda: True)
+    monkeypatch.setattr(E, "hivas", hivas)
+    szoveg = asyncio.run(_VALODI_GF_ENGINE("https://www.google.com/travel/flights?q=x"))
+    assert kert["action"] == "scrape" and kert["headers"] == {"Cookie": "SOCS=CAI"} and kert["proxy"] == "basic"
+    assert kert["formats"] == ["markdown"] and kert["onlyMainContent"] is False
+    assert len(U.jaratok_elemez(szoveg)["jaratok"]) == 5
+
+
+def test_engine_nelkul_vagy_hibanal_ures_es_nem_dob(monkeypatch):
+    import engine_client as E
+    monkeypatch.setattr(E, "enabled", lambda: False)
+    assert asyncio.run(_VALODI_GF_ENGINE("https://x")) == ""
+    monkeypatch.setattr(E, "enabled", lambda: True)
+
+    async def hibas(*a, **k):
+        return {"error": "rate_limited"}
+    monkeypatch.setattr(E, "hivas", hibas)
+    assert asyncio.run(_VALODI_GF_ENGINE("https://x")) == ""
+
+
+def test_elobb_az_engine_es_ha_ad_jaratot_a_bongeszo_nem_indul(monkeypatch):
+    hivott = []
+
+    async def engine(url):
+        return U.gf_md_szoveg(_olvas("gflights_engine_bri_1207.md"))
+
+    async def render(url, varakozas_ms=0, hibalap=None):
+        hivott.append(url)
+        return _olvas("gflights_kozvetlen_0420.txt"), ""
+    monkeypatch.setattr(U, "_gf_engine", engine)
+    monkeypatch.setattr(U, "_render", render)
+    szoveg, kijarat = asyncio.run(U._gf_lap("https://www.google.com/travel/flights?q=x"))
+    assert kijarat == "engine" and not hivott
+
+
+def test_ha_az_engine_nem_ad_jaratot_a_bongeszo_jon(monkeypatch):
+    async def engine(url):
+        return "Találatok betöltése"                                       # a BUD–HRG oda-vissza 12-07-én
+    hivott = []
+
+    async def render(url, varakozas_ms=0, hibalap=None):
+        hivott.append(hibalap)
+        return _olvas("gflights_kozvetlen_0420.txt"), ""
+    monkeypatch.setattr(U, "_gf_engine", engine)
+    monkeypatch.setattr(U, "_render", render)
+    szoveg, kijarat = asyncio.run(U._gf_lap("https://www.google.com/travel/flights?q=x"))
+    assert kijarat == "bongeszo" and hivott == [U.GF_HIBALAP]
+
+
+def test_a_repulo_valasz_megmondja_a_kijaratot_es_a_poggyasz_korlatot(monkeypatch):
+    async def engine(url):
+        return U.gf_md_szoveg(_olvas("gflights_engine_bri_1207.md"))
+
+    async def ryan(*a, **k):
+        return None
+    monkeypatch.setattr(U, "_gf_engine", engine)
+    monkeypatch.setattr(U, "ryanair", ryan)
+    d = asyncio.run(U.repulo("BUD", "BRI", "2027-03-05", "2027-03-09"))
+    r = d["repterenkent"][0]
+    assert d["legolcsobb"]["ar_fo_huf"] == 18091 and "Engine" in r["google_flights_ut"] and "kézipoggyász" in r["poggyasz"]
+    assert "google_flights" not in d                                       # nem blokk
