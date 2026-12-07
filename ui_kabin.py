@@ -847,7 +847,8 @@ def _kor_kifele(kor: dict) -> dict:
 UTAZAS_MUVELETEK = frozenset({"ut", "osszevet", "repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"})
 UTAZAS_MEZOK = frozenset({"muvelet", "tipus", "honnan", "hova", "oda", "vissza", "checkin", "checkout", "felnott", "url",
                           "nev", "ellatas", "ejszaka", "indulas", "piacok", "tol", "ig", "min_ej", "max_ej", "hely",
-                          "min_ertekeles", "max_ar_ej", "ellenoriz", "celok", "orszag"})
+                          "min_ertekeles", "max_ar_ej", "ellenoriz", "celok", "orszag", "gyerekek", "kisagy",
+                          "akadalymentes", "szobak"})
 
 
 #: 12-07: a teljes `ut` 2–4 perc — háttérfutás (utazas.futas_indit), a kabin `{futas}`-szal kérdez rá; egy kérés

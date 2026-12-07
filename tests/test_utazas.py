@@ -1385,3 +1385,344 @@ def test_gyanus_booking_talalathoz_nem_mer_megtakaritast_es_a_majdnem_ugyanannyi
 def test_az_osszevet_repulo_sora_kimondja_a_letszamot():
     r = U.ut_kiegeszit(_csomagos_eredmeny())
     assert "64234 Ft (2 főre, oda-vissza)" in U._ut_rovid(r)["ajanlott"]["repulo"]
+
+
+# ══ 7. CSALÁD, TÁRSASÁG, CSOPORT (12-07 este) ══════════════════════════════════════════════════════════════════
+# A Kommandant: „képes legyen 3-4 vagy több fős családnak is találni valamit, kisgyerek, gyerekágy, esetleg mozgásában
+# korlátozott személy. Továbbá mondjuk társaságoknak - tehát mondjuk egy baráti társaság, esetleg turistacsoport.”
+
+def test_az_utazok_eletkorral_szobaval_es_tipussal():
+    par = U.utazok_norm(2)
+    assert (par["ules"], par["szobak"], par["tipus"], par["kisagy"]) == (2, 1, "pár", False) and not U.kulonleges(par)
+    cs = U.utazok_norm(2, "6, 1")
+    assert cs["gyerekek"] == [6, 1] and (cs["csecsemo"], cs["ules"], cs["fo"]) == (1, 3, 4)
+    assert cs["kisagy"] and cs["tipus"] == "család" and U.kulonleges(cs)
+    assert U.utazok_szoveg(cs) == "2 felnőtt + 2 gyerek (6 és 1 éves) · kiságy"
+    assert not U.utazok_norm(2, [6, 1], kisagy=False)["kisagy"]          # kikapcsolható
+    assert U.utazok_norm(2, "9 és 6")["kisagy"] is False                  # nagyobb gyereknél nem kell
+    tars = U.utazok_norm(6)
+    assert (tars["szobak"], tars["tipus"]) == (3, "társaság") and U.kulonleges(tars)
+    assert U.utazok_norm(8, szobak=1)["szobak"] == 1                      # „egy nagy villát”
+    # a szobaszám csak akkor kerül a szövegbe, ha megadták (élő próba: „8 felnőtt · 4 szoba”, a Booking 2 apartmant adott)
+    assert U.utazok_szoveg(tars) == "6 felnőtt" and U.utazok_szoveg(U.utazok_norm(6, szobak=2)) == "6 felnőtt · 2 szoba"
+    assert U.utazok_norm(24)["tipus"] == "csoport"
+    assert U.utazok_norm(2, akadalymentes=True)["akadalymentes"] and U.kulonleges(U.utazok_norm(2, akadalymentes="igen"))
+    for rossz in ({"gyerekek": "18"}, {"gyerekek": "1,0", "felnott": 1}, {"gyerekek": "x"}):
+        with pytest.raises(ValueError):
+            U.utazok_norm(rossz.get("felnott", 2), rossz["gyerekek"]) if rossz["gyerekek"] != "x" \
+                else U._korok(["x"])
+
+
+def test_a_legitarsasag_utastipusai_es_a_foglalolink_a_teljes_letszammal():
+    u = U.utazok_norm(2, "15,13,8,1")
+    assert U.legi_utasok(u, "ryanair") == {"felnott": 2, "tini": 2, "gyerek": 1, "csecsemo": 1}
+    assert U.legi_utasok(u, "wizz") == {"felnott": 3, "tini": 0, "gyerek": 2, "csecsemo": 1}
+    assert U.legi_utasok(u, "easyjet") == {"felnott": 2, "tini": 0, "gyerek": 3, "csecsemo": 1}
+    r = U.ryanair_url("BUD", "CHQ", "2027-04-02", "2027-04-08", u)
+    assert "adults=2&teens=2&children=1&infants=1" in r and "tpInfants=1" in r
+    assert U.ryanair_url("BUD", "CHQ", "2027-04-02", "", 2) == U.ryanair_url("BUD", "CHQ", "2027-04-02", "", U.utazok_norm(2))
+    assert U._wizz_url("BUD", "ATH", "2027-04-06", "", u).endswith("/null/3/2/1/null")
+    assert "apax=2&cpax=3&ipax=1" in U._easyjet_url("BUD", "NAP", "2027-04-06", "2027-04-10", u)
+    lf = U.legitarsasag_foglalas("Wizz Air", "BUD", "ATH", "2027-04-06", "2027-04-10", u)
+    assert lf["link"].endswith("/2027-04-10/3/2/1/null")
+
+
+def test_a_repulo_vegosszege_a_fizetos_ulesekre_es_a_csecsemodijjal():
+    u = U.utazok_norm(2, "6,1")
+    u["csecsemo_dij_huf"] = {"ryanair": 10_000, "wizz": 11_000, "_alap": 10_000}
+    assert U.repulo_osszeg(30_000, u, "Ryanair") == 30_000 * 3 + 10_000 * 2        # oda-vissza: két csecsemődíj
+    assert U.repulo_osszeg(30_000, u, "Wizz Air", ut_db=1) == 90_000 + 11_000
+    assert U.repulo_osszeg(30_000, u, "Aegean") == 90_000 + 20_000                 # ismeretlen: az alap díj
+    assert U.repulo_osszeg(30_000, 2) == 60_000                                     # a régi hívás változatlan
+    # ha az MNB-árfolyam nem jött le, a díj nincs a végösszegben — és a tudnivaló ezt mondja, nem az ellenkezőjét
+    u2 = U.utazok_norm(2, "1")
+    assert U.repulo_osszeg(30_000, u2, "Ryanair") == 60_000
+    assert any("NINCS benne" in t for t in U.tudnivalok(u2, "Ryanair"))
+
+
+BOOKING_KARTYAK = """# Haniá 29 szállással várja
+
+[![Dreta Suites](https://cf.bstatic.com/x/dreta.jpg)](https://www.booking.com/hotel/gr/dreta-suites.hu.html?aid=1&highlighted_blocks=118_2_0&all_sr_blocks=118_2_0&srpvid=z)
+
+### [
+
+Dreta Suites
+
+](https://www.booking.com/hotel/gr/dreta-suites.hu.html?aid=1)
+
+[Halepá, HaniáLássam a térképen](https://www.booking.com/hotel/gr/dreta-suites.hu.html?aid=1)2,9 km-re a központtólPart közelében
+
+[
+
+9,7 pontos
+
+9,7
+
+Rendkívüli
+
+667 értékelés
+
+](https://www.booking.com/hotel/gr/dreta-suites.hu.html?aid=1)
+
+Ezt javasoljuk csoportjának
+
+#### Deluxe apartman 1 hálószobával
+
+-   Önálló apartman • 1 hálószoba • 1 nappali • 1 fürdőszoba • 1 konyha • 40 m²
+    
+    2 ágy (1 kanapéágy, 1 franciaágy)
+    
+-   Ingyenes szállás mindkét gyermekének
+    
+-   **Ingyenes lemondás**
+    
+
+6 éjszaka, 2 felnőtt és 2 gyerek
+
+HUF 226 130
+
+HUF 208 485
+
+Eredeti ár: HUF 226 130. Jelenlegi ár: HUF 208 485.
+
+Tartalmazza az adókat és díjakat
+
+[Lássam a kínálatot](https://www.booking.com/hotel/gr/dreta-suites.hu.html?aid=1)
+
+[![Hyperion City Hotel](https://cf.bstatic.com/x/hyp.jpg)](https://www.booking.com/hotel/gr/hyperion.hu.html?aid=1)
+
+[Kum Kapí, HaniáLássam a térképen](https://www.booking.com/hotel/gr/hyperion.hu.html?aid=1)400 m-re a központtól
+
+9,1 pontos
+
+1 893 értékelés
+
+Ezt javasoljuk csoportjának
+
+2×
+
+#### Háromágyas szoba kilátással a városra
+
+-   4 ágy (2 kanapéágy, 2 franciaágy) • Ingyenes kiságy mindig rendelkezésre áll
+-   Reggeli az árban
+-   **Ingyenes lemondás**
+
+6 éjszaka, 2 felnőtt és 2 gyerek
+
+HUF 612 060
+
+Ár: HUF 612 060
+
+Tartalmazza az adókat és díjakat
+
+[![Nincs ára](https://cf.bstatic.com/x/n.jpg)](https://www.booking.com/hotel/gr/nincs.hu.html)
+
+9,9 pontos
+
+40 értékelés
+
+A megadott időszakban nem foglalható oldalunkon.
+"""
+
+
+def test_a_booking_kartyaja_a_javasolt_egyseggel_es_a_vegosszeggel():
+    """Mérve 12-07, Haniá, 2 felnőtt + 6 és 1 éves: a kártya a létszámra javasolt egységet és a végösszeget adja."""
+    k = U.booking_kartyak(BOOKING_KARTYAK)
+    assert [x["nev"] for x in k] == ["Dreta Suites", "Hyperion City Hotel"]          # ár nélküli kártya kimarad
+    d, h = k
+    assert (d["ertekeles"], d["ertekelesek_szama"], d["ar_huf"]) == (9.7, 667, 208_485)  # a jelenlegi ár
+    assert d["javaslat"] == "Deluxe apartman 1 hálószobával" and d["egyseg_db"] == 1
+    assert d["fekves"] == "Halepá, Haniá, 2,9 km-re a központtól" and d["kep"].endswith("dreta.jpg")
+    assert d["gyerek_info"] == "Ingyenes szállás mindkét gyermekének" and d["lemondas"] == "ingyenes lemondás"
+    assert d["blokkok"] == {"highlighted_blocks": "118_2_0", "all_sr_blocks": "118_2_0"}
+    assert (h["ar_huf"], h["ertekelesek_szama"], h["egyseg_db"], h["tav_km"]) == (612_060, 1893, 2, 0.4)
+    assert h["javaslat"].startswith("2× Háromágyas") and "kiságy" in h["kisagy_kartya"] and h["ellatas"] == "Reggeli az árban"
+    # 7 éjszakánál a kártyán „1 hét, …” áll (élő próba, 12-07 este)
+    het = U.booking_kartyak(BOOKING_KARTYAK.replace("6 éjszaka, 2 felnőtt", "1 hét, 2 felnőtt"))
+    assert [x["ar_huf"] for x in het] == [208_485, 612_060] and het[0]["letszam"] == "1 hét, 2 felnőtt és 2 gyerek"
+
+
+def test_a_kisagy_szabaly_a_szallodaoldalrol():
+    van = ("### Kiságyra és pótágyakra vonatkozó szabályzatok\n\n0 és 2 év közöttiek\n\nKiságy kérhető\n\nIngyenes\n\n"
+           "3 éves vagy idősebb gyermekek esetén a felnőttek utáni árat számítják fel ezen a szálláson.")
+    assert U.kisagy_elemez(van) == {"allapot": "kérhető", "dij": "ingyenes", "gyerek_felnottar_tol": 3}
+    assert U.kisagy_elemez("Kiságy kérhető\n\nHUF 4 000 / éjszaka")["dij"] == "HUF 4 000 / éjszaka"
+    assert U.kisagy_elemez("Ezen a szálláson nem kérhető kiságy.")["allapot"] == "nincs"
+    assert U.kisagy_elemez("Bármilyen korú gyereket szívesen látnak.")["allapot"] == "ismeretlen"
+
+
+def test_a_felnott_gyerek_bontasu_szoba_is_bekerul_es_elfer_e_a_csalad():
+    md = ("[Executive lakosztály](#RD1)\n\n- Vendégek száma:\n  + Felnőttek maximális száma: 2 <br> Gyerekek maximális "
+          "száma: 2\n\nÖsszesen\n\nHUF 663 870\n\n[Kétágyas szoba](#RD2)\n\nVendégek maximális száma: 2\n\n"
+          "Összesen\n\nHUF 401 270\n")
+    t = U.szobak_elemez(md)
+    assert [(x["szoba"], x["max_fo"], x.get("max_felnott")) for x in t] == [("Executive lakosztály", 4, 2),
+                                                                         ("Kétágyas szoba", 2, None)]
+    cs = U.utazok_norm(2, "6,1")
+    assert U.befer(t[0], 2, cs) and not U.befer(t[1], 2, cs)
+    assert U.befer(t[1], 2, U.utazok_norm(2, "1"))         # a csecsemő a kiságyban: nem számít
+    assert not U.befer(t[0], 3, U.utazok_norm(3, "6"))     # 3 felnőtt a 2 felnőttes lakosztályba nem
+
+
+def test_a_booking_letszam_parameterei():
+    u = U.utazok_norm(2, "6,1", akadalymentes=True)
+    url = U.booking_kereso_url("Chania", "2027-04-02", "2027-04-08", utazok=u, nflt="hotelfacility=25;review_score=80",
+                               order="price")
+    assert "group_adults=2&group_children=2&age=6&age=1&no_rooms=1" in url
+    assert "nflt=hotelfacility%3D25%3Breview_score%3D80" in url and url.endswith("order=price")
+    assert U.booking_kereso_url("X", "2027-04-02", "2027-04-08", 2) == (
+        "https://www.booking.com/searchresults.hu.html?ss=X&checkin=2027-04-02&checkout=2027-04-08&group_adults=2"
+        "&no_rooms=1&selected_currency=HUF")                                         # a régi hívás változatlan
+    h = U.booking_url("https://www.booking.com/hotel/gr/x.hu.html?aid=1", "2027-04-02", "2027-04-08", utazok=u,
+                      extra={"highlighted_blocks": "1_2"})
+    assert h.endswith("age=6&age=1&no_rooms=1&selected_currency=HUF&highlighted_blocks=1_2") and "aid=" not in h
+    assert U._trivago_letszam(u) == {"adults": 2, "rooms": 1, "children": 2, "children_ages": "6-1"}
+    assert U._trivago_letszam(U.utazok_norm(16))["rooms"] == 6                     # a Trivago legfeljebb 6 szobát vesz
+
+
+def _kartya_md(*sorok):
+    """Booking-kártyák: (név, értékelés, db, ár, javaslat, kiságy-sor)."""
+    ki = ["# Találatok\n"]
+    for nev, ert, db, ar, jav, kis in sorok:
+        slug = nev.lower().replace(" ", "-")
+        ki.append(f"[![{nev}](https://cf/{slug}.jpg)](https://www.booking.com/hotel/gr/{slug}.hu.html?aid=1)\n\n"
+                  f"[HaniáLássam a térképen](https://x)0,5 km-re a központtól\n\n{str(ert).replace('.', ',')} pontos\n\n"
+                  f"{db} értékelés\n\nEzt javasoljuk csoportjának\n\n#### {jav}\n\n-   2 ágy (2 franciaágy){kis}\n\n"
+                  f"6 éjszaka, 2 felnőtt és 2 gyerek\n\nÁr: HUF {ar}\n\nTartalmazza az adókat és díjakat\n")
+    return "\n".join(ki)
+
+
+def test_csaladi_szallas_a_booking_csoportos_keresojebol_kisagy_nelkul_kiesik(monkeypatch):
+    """Gyerekkel a jelöltek a Booking keresőjéből (javasolt egység, végösszeg); ahol a szállodaoldal szerint nincs
+    kiságy, kiesik, és a szint következő jelöltje jön; az akadálymentes szűrő és az életkorok a kérésben."""
+    md = _kartya_md(("Alfa", 9.5, 300, 150000, "Családi szoba", ""), ("Beta", 9.4, 200, 160000, "Apartman", ""),
+                    ("Gamma", 9.6, 500, 240000, "Lakosztály", ""), ("Delta", 9.2, 150, 250000, "Családi szoba", ""),
+                    ("Epszilon", 9.8, 800, 400000, "Villa", " • Ingyenes kiságy mindig rendelkezésre áll"),
+                    ("Zeta", 9.0, 100, 420000, "Villa", ""), ("Eta", 9.9, 10, 100000, "Kevés értékelés", ""),
+                    ("Theta", 8.0, 900, 90000, "Gyenge", ""), ("Jota", 9.1, 120, 230000, "Apartman", ""),
+                    ("Kappa", 9.3, 900, 80000, "Szoba 2 külön ággyal - közös használatú fürdőszobával", ""))
+    kert = []
+
+    async def render(url, *a, **k):
+        kert.append(url)
+        if "searchresults" in url:
+            return "", md
+        if "/alfa." in url:
+            return "", "Ezen a szálláson nem kérhető kiságy."
+        return "", "Kiságy kérhető\n\nIngyenes"
+    monkeypatch.setattr(U, "_render", render)
+    u = U.utazok_norm(2, "6,1", akadalymentes=True)
+    r = asyncio.run(U.szallasok_csoport("Chania", "2027-04-02", "2027-04-08", u))
+    kereso = [x for x in kert if "searchresults" in x]
+    assert len(kereso) == 2 and any("order=price" in x for x in kereso)
+    assert all("age=6&age=1" in x and "hotelfacility%3D25" in x and "review_score%3D80" in x for x in kereso)
+    nevek = {j["nev"] for lista in r["szintek"].values() for j in lista}
+    assert "Alfa" not in nevek and r["kiesett_kisagy_nelkul"] == ["Alfa"]
+    assert not nevek & {"Eta", "Theta", "Kappa"}                 # kevés értékelés / 8,5 alatt / közös fürdő
+    assert [x["nev"] for x in r["hostel_jellegu"]] == ["Kappa"]
+    j = next(j for lista in r["szintek"].values() for j in lista if j["nev"] == "Epszilon")
+    assert j["kisagy"]["allapot"] == "kérhető" and "akadalymentes" in j and j["javaslat"] == "Villa"
+    assert j["booking_ellenorzes"]["booking_ar_huf"] == 400_000 and "age=6&age=1" in j["booking_ellenorzes"]["booking"]
+    assert not any("/epszilon." in x for x in kert)            # a kártyán álló kiságy elég, nincs külön lap
+    assert r["utazok"]["fo"] == 4 and r["ejszaka"] == 6
+
+
+def test_turistacsoport_30_fo_folott_szobaar_szor_szobak_becsles(monkeypatch):
+    md = _kartya_md(("Alfa", 9.5, 300, 100000, "Kétágyas szoba", ""))
+    kert = []
+
+    async def render(url, *a, **k):
+        kert.append(url)
+        return "", md
+    monkeypatch.setattr(U, "_render", render)
+    u = U.utazok_norm(40)
+    r = asyncio.run(U.szallasok_csoport("Roma", "2027-04-02", "2027-04-08", u))
+    assert all("group_adults=2" in x and "no_rooms=1" in x for x in kert)
+    j = r["szintek"]["takarékos"][0]
+    assert j["booking_ellenorzes"]["booking_ar_huf"] == 2_000_000 and j["javaslat"].startswith("20× ")
+    assert "becsles" in r and "becsles" in j
+    assert any("Csoport (40 fő)" in t for t in U.tudnivalok(u, "Ryanair"))
+    assert any("BECSLÉS" in t for t in U.tudnivalok(u, "Ryanair"))
+
+
+def test_csaladi_ut_a_teljes_letszammal_csecsemodijjal_es_tudnivalokkal(monkeypatch, memtar):
+    """A teljes `ut` gyerekkel: a repülő a fizetős ülésekre + csecsemődíj, a link a teljes létszámmal, a szállás a
+    Booking csoportos keresőjéből (több egységnél nincs piaci összevetés), a válaszban a létszám és a tudnivalók."""
+    kapott = {}
+
+    async def rugalmas(honnan, hova, tol, ig, min_ej, max_ej, felnott, mind, utazok=None):
+        kapott["rugalmas"] = utazok
+        link = U.ryanair_url("BUD", "CHQ", "2027-04-02", "2027-04-08", utazok)
+        return {"legjobb": [{"honnan": "BUD", "oda": "2027-04-02", "vissza": "2027-04-08", "oda_indul": "06:30",
+                             "vissza_indul": "21:05", "ar_fo_huf": 30_000, "foglalas": link}],
+                "minden_legitarsasag": {"mod": "x", "ablakok": [
+                    {"honnan": "BUD", "oda": "2027-04-02", "vissza": "2027-04-08", "forras": "https://gf",
+                     "legolcsobb": {"ar_fo_huf": 30_000, "legitarsasag": "Ryanair", "atszallas": 0, "indul": "06:30"}}]}}
+
+    async def szallasok_csoport(hely, ci, co, utazok, min_e=8.5):
+        kapott["szallas"] = utazok
+
+        def x(nev, ar, szint, egyseg):
+            return {"nev": nev, "trivago_id": None, "forras": "booking", "hostel": False, "ertekeles": 9.5,
+                    "ertekelesek_szama": 400, "fekves": "Haniá, 0,5 km-re a központtól", "kep": None, "szint": szint,
+                    "javaslat": ("2× Háromágyas szoba" if egyseg == 2 else "Családi szoba"), "egyseg_db": egyseg,
+                    "kisagy": {"allapot": "kérhető", "dij": "ingyenes"},
+                    "booking_ellenorzes": {"allapot": "foglalhato", "booking_ar_huf": ar, "booking": f"https://b/{nev}"}}
+        return {"szintek": {"takarékos": [x("Alfa", 200_000, "takarékos", 1)],
+                            "kényelmes": [x("Beta", 400_000, "kényelmes", 2)]}}
+
+    arb_hivas = []
+
+    async def arbitrazs(nev, ci, co, felnott, piacok, trivago_id=None, utazok=None):
+        arb_hivas.append((nev, utazok))
+        return {"piacok": [{"piac": "TR", "legolcsobb": {"elado": "Agoda", "ar_huf": 180_000, "link": "https://t/tr"}},
+                           {"piac": "HU", "legolcsobb": {"elado": "Agoda", "ar_huf": 195_000, "link": "https://t/hu"}},
+                           {"piac": "IN", "legolcsobb": {"elado": "X", "ar_huf": 50_000, "link": "https://t/in"}}]}
+
+    async def dijak(u):
+        u["csecsemo_dij_huf"] = {"ryanair": 10_000, "_alap": 10_000}
+    monkeypatch.setattr(U, "rugalmas", rugalmas)
+    monkeypatch.setattr(U, "szallasok_csoport", szallasok_csoport)
+    monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
+    monkeypatch.setattr(U, "csecsemo_dijak", dijak)
+    v = json.loads(asyncio.run(U.vegrehajt({**UT_KERES, "hova": "CHQ", "hely": "Chania", "honnan": "BUD",
+                                            "gyerekek": "6,1"})))
+    assert kapott["rugalmas"]["gyerekek"] == [6, 1] and kapott["szallas"]["csecsemo"] == 1
+    assert v["utazok_szoveg"] == "2 felnőtt + 2 gyerek (6 és 1 éves) · kiságy"
+    rep = v["csomagok"][0]["repulo"]
+    assert rep["ar_osszes_huf"] == 30_000 * 3 + 10_000 * 2
+    assert "infants=1" in rep["legitarsasag_link"] and "children=1" in rep["legitarsasag_link"]
+    assert [n for n, _ in arb_hivas] == ["Alfa"] and arb_hivas[0][1]["gyerekek"] == [6, 1]   # „2×” → nincs piac
+    alfa = next(c for c in v["csomagok"] if c["szallas"] == "Alfa")
+    assert all(x["ar_huf"] >= 100_000 for x in alfa["szallas_arak"])          # az 50 ezres piaci ár gyanús: kimarad
+    assert alfa["javaslat"] == "Családi szoba" and alfa["kisagy"]["dij"] == "ingyenes"
+    assert any("Csecsemő" in t and "~10 000 Ft/út, a végösszegben benne van" in t for t in v["tudnivalok"])
+    assert any("Ryanair: 12 év alatti" in t for t in v["tudnivalok"])
+    a = v["ajanlott_csomag"]
+    assert a["utazok_szoveg"].startswith("2 felnőtt + 2 gyerek") and a["javaslat"]
+    rovid = U._ut_rovid(v)
+    assert "(2 felnőtt + 2 gyerek, oda-vissza)" in rovid["ajanlott"]["repulo"]
+    assert U.ut_lista()[0]["utazok_szoveg"] == v["utazok_szoveg"]
+
+
+def test_akadalymentes_tudnivalok_a_legitarsasag_segitseg_oldalaval():
+    t = U.tudnivalok(U.utazok_norm(2, akadalymentes=True), "Wizz Air")
+    assert any("1107/2006/EK" in x and "48 órával" in x and "wizzair.com" in x for x in t)
+    assert any("Akadálymentesített" in x for x in t)
+    assert not U.tudnivalok(U.utazok_norm(2), "Ryanair")
+
+
+def test_hibas_gyerek_eletkor_ertheto_hibat_ad():
+    v = json.loads(asyncio.run(U.vegrehajt({**UT_KERES, "gyerekek": "19"})))
+    assert "hibás paraméter" in v["error"] and "0–17" in v["error"]
+
+
+@pytest.mark.parametrize("uzenet", ["Turistacsoportot viszünk Rómába májusban, 25 fő",
+                                    "Négyen mennénk a családdal, két kisgyerekkel nyaralni",
+                                    "Baráti társasággal elmennénk Horvátországba egy hétre"])
+def test_csaladi_es_csoportos_mondat_is_betolti_az_utazast(uzenet):
+    import re
+    import unicodedata
+    from feldwebel import eszkoz_ut
+    norm = "".join(c for c in unicodedata.normalize("NFKD", uzenet.lower()) if not unicodedata.combining(c))
+    assert re.search(eszkoz_ut.KATEGORIAK["web_melyebb"]["minta"], norm)

@@ -298,11 +298,34 @@ export function utazasRajzol(cel, h) {
     if (HELYNEV[terv.hova]) { terv.hely = HELYNEV[terv.hova]; tHely.value = terv.hely; }
     ment();
   });
-  const tFo = el('span', { class: 'ut-fo' }, String(allapot.felnott));
+  // 12-07 este (a Kommandant: „3-4 vagy több fős családnak is … kisgyerek, gyerekágy, esetleg mozgásában korlátozott
+  // személy … baráti társaság, esetleg turistacsoport”): felnőtt (csoportnak is), gyerekek életkorral, kiságy,
+  // akadálymentes, szobák. A létszám ezután a csomag minden sorában „2 felnőtt + 2 gyerek”.
+  const tFo = el('input', { class: 'ut-fo', type: 'number', min: 1, max: 60, inputmode: 'numeric', value: String(allapot.felnott), 'aria-label': 'felnőttek száma' });
+  const foAllit = (n) => { allapot.felnott = Math.max(1, Math.min(60, Math.round(+n) || 1)); tFo.value = String(allapot.felnott); ment(); urlapCimFrissit(); };
+  tFo.addEventListener('change', () => foAllit(tFo.value));
   const tLepteto = el('div', { class: 'ut-lepteto' },
-    el('button', { type: 'button', class: 'gomb gomb-kicsi', 'aria-label': 'egy fővel kevesebb', onclick: () => { allapot.felnott = Math.max(1, allapot.felnott - 1); tFo.textContent = allapot.felnott; ment(); } }, '−'),
+    el('button', { type: 'button', class: 'gomb gomb-kicsi', 'aria-label': 'egy fővel kevesebb', onclick: () => foAllit(allapot.felnott - 1) }, '−'),
     tFo,
-    el('button', { type: 'button', class: 'gomb gomb-kicsi', 'aria-label': 'egy fővel több', onclick: () => { allapot.felnott = Math.min(8, allapot.felnott + 1); tFo.textContent = allapot.felnott; ment(); } }, '+'));
+    el('button', { type: 'button', class: 'gomb gomb-kicsi', 'aria-label': 'egy fővel több', onclick: () => foAllit(allapot.felnott + 1) }, '+'));
+  const nyersKorok = () => (String(terv.gyerekek || '').match(/\d+/g) || []).map(Number);
+  const korok = () => nyersKorok().filter((k) => k <= 17);
+  const kisagyKell = () => (terv.kisagy == null ? korok().some((k) => k < 3) : !!terv.kisagy);
+  const tGyerek = tBemenet('gyerekek', { placeholder: 'életkoruk, pl. 6, 1', autocomplete: 'off' });
+  const tSzoba = tBemenet('szobak', { type: 'number', min: 1, max: 30, inputmode: 'numeric', placeholder: 'magától' });
+  const tIgenyek = el('div', { class: 'ut-chipek', role: 'group', 'aria-label': 'igények' });
+  const kapcsGomb = (cimke, be, cim, onclick) => el('button', { type: 'button', class: `ut-chip${be ? ' be' : ''}`, 'aria-pressed': String(be), title: cim, onclick }, cimke);
+  const igenyRajzol = () => tIgenyek.replaceChildren(
+    kapcsGomb('👶 kiságy', kisagyKell(), 'csak olyan szállás, ahol kérhető kiságy (3 év alatti gyereknél magától)',
+      () => { terv.kisagy = !kisagyKell(); ment(); igenyRajzol(); urlapCimFrissit(); }),
+    kapcsGomb('♿ akadálymentes', !!terv.akadalymentes, 'mozgásában korlátozott utazó: akadálymentesített szállás, és a repülős segítség tudnivalói',
+      () => { terv.akadalymentes = !terv.akadalymentes; ment(); igenyRajzol(); urlapCimFrissit(); }));
+  igenyRajzol();
+  tGyerek.addEventListener('input', () => { if (!korok().length) terv.kisagy = null; igenyRajzol(); });
+  const letszamSzoveg = () => {
+    const k = korok();
+    return `${allapot.felnott} ${k.length ? 'felnőtt' : 'fő'}${k.length ? ` + ${k.length} gyerek` : ''}${kisagyKell() ? ' · kiságy' : ''}${terv.akadalymentes ? ' · akadálymentes' : ''}`;
+  };
   const tIndit = el('button', { type: 'submit', class: 'gomb gomb-fo ut-indit' }, 'Megtervezem');
   const tUrlap = el('form', { class: 'ut-urlap', onsubmit: (ev) => { ev.preventDefault(); tervKeres(); } },
     el('div', { class: 'ut-sor' },
@@ -310,7 +333,11 @@ export function utazasRajzol(cel, h) {
       mezo('Hova', tHova, 'IATA-kód (pl. PMO, ATH, CHQ)')),
     el('div', { class: 'ut-sor' },
       mezo('Szállás helye', tHely, 'város vagy környék — ebben keresem a szállást'),
-      mezo('Felnőtt', tLepteto)),
+      mezo('Felnőtt', tLepteto, 'társaságnak, csoportnak is')),
+    el('div', { class: 'ut-sor ut-sor-3' },
+      mezo('Gyerekek', tGyerek, 'az életkoruk · 2 év alatt ölben utazik'),
+      el('div', { class: 'ut-mezo' }, el('span', { class: 'ut-cimke' }, 'Igények'), tIgenyek, el('small', { class: 'halk' }, '3 év alatt a kiságy magától')),
+      mezo('Szobák', tSzoba, 'üresen: 4 főig 1, fölötte páronként')),
     el('div', { class: 'ut-sor ut-sor-4' },
       mezo('Indulás legkorábban', tBemenet('tol', { type: 'date', required: true })),
       mezo('Indulás legkésőbb', tBemenet('ig', { type: 'date', required: true })),
@@ -327,7 +354,7 @@ export function utazasRajzol(cel, h) {
   // sor — mit kerestél, koppintásra nyílik
   const tUrlapCim = el('summary', {});
   const urlapCimFrissit = () => tUrlapCim.replaceChildren(el('span', {}, '🔎 ', el('b', {}, terv.hely || terv.hova || 'Új út'),
-    el('small', { class: 'halk' }, ` ${terv.hova || ''} · ${napFmt(terv.tol)} – ${napFmt(terv.ig)} indulás · ${terv.min_ej}–${terv.max_ej} éj · ${allapot.felnott} fő`)),
+    el('small', { class: 'halk' }, ` ${terv.hova || ''} · ${napFmt(terv.tol)} – ${napFmt(terv.ig)} indulás · ${terv.min_ej}–${terv.max_ej} éj · ${letszamSzoveg()}`)),
   el('span', { class: 'ut-modosit' }, 'módosítás'));
   urlapCimFrissit();
   const tUrlapDoboz = el('details', { class: 'ut-kartya ut-osszecsuk ut-urlap-doboz', open: true }, tUrlapCim, tUrlap);
@@ -364,12 +391,18 @@ export function utazasRajzol(cel, h) {
     if (!/^[A-Z]{3}$/.test(terv.hova || '') || !terv.hely) return h.ertesit('Kell a cél IATA-kódja és a szállás helye.', true);
     if (!terv.tol || !terv.ig || terv.ig < terv.tol) return h.ertesit('Az indulás legkorábbi napja ne legyen a legkésőbbi után.', true);
     if (!allapot.honnan.length) return h.ertesit('Válassz legalább egy indulási repülőteret.', true);
+    if (nyersKorok().some((k) => k > 17)) return h.ertesit('A gyerek életkora 0–17 év — 18 évtől felnőtt.', true);
+    if (korok().filter((k) => k < 2).length > allapot.felnott) return h.ertesit('Csecsemőnként (2 év alatt) egy felnőtt kell: ölben utazik.', true);
     tIndit.disabled = true; tIndit.textContent = 'Tervezem…';
     tUrlapDoboz.open = false; urlapCimFrissit();
     const kerdes = { muvelet: 'ut', honnan: allapot.honnan.join(','), hova: terv.hova, hely: terv.hely, tol: terv.tol, ig: terv.ig,
       min_ej: +terv.min_ej || 3, max_ej: +terv.max_ej || 7, felnott: allapot.felnott };
+    if (korok().length) kerdes.gyerekek = korok().join(',');
+    if (terv.kisagy != null) kerdes.kisagy = !!terv.kisagy;
+    if (terv.akadalymentes) kerdes.akadalymentes = true;
+    if (+terv.szobak > 0) kerdes.szobak = +terv.szobak;
     allapot.futas = { kerdes, indult: Date.now() }; ment();
-    futasMutat(allapot.futas.indult, `${terv.hely} (${terv.hova}) · ${napFmt(terv.tol)} – ${napFmt(terv.ig)} indulással · ${kerdes.min_ej}–${kerdes.max_ej} éj · ${kerdes.felnott} fő`);
+    futasMutat(allapot.futas.indult, `${terv.hely} (${terv.hova}) · ${napFmt(terv.tol)} – ${napFmt(terv.ig)} indulással · ${kerdes.min_ej}–${kerdes.max_ej} éj · ${letszamSzoveg()}`);
     await futasKovet(kerdes);
   }
 
@@ -429,7 +462,7 @@ export function utazasRajzol(cel, h) {
     },
     el('span', { class: 'ut-korabbi-hely' }, el('b', {}, u.hely || u.hova), el('small', { class: 'halk' }, ` ${u.hova}`)),
     el('span', { class: 'ut-korabbi-datum' }, u.repulo ? `${napFmt(u.repulo.oda)} → ${napFmt(u.repulo.vissza)}` : `${u.tol} – ${u.ig}`,
-      el('small', { class: 'halk' }, ` · ${u.felnott || '?'} fő${u.repulo?.honnan ? ` · ${u.repulo.honnan}` : ''}`)),
+      el('small', { class: 'halk' }, ` · ${u.utazok_szoveg ? u.utazok_szoveg.split(' · ')[0].replace(/ \([^)]*\)/, '') : `${u.felnott || '?'} fő`}${u.repulo?.honnan ? ` · ${u.repulo.honnan}` : ''}`)),
     el('span', { class: 'ut-ar' }, ft(u.legjobb?.osszesen_huf || u.legolcsobb_huf)),
     el('small', { class: 'halk ut-korabbi-ki' }, `${FORRAS_NEV[u.forras] || u.forras} · ${relativ(u.keresve)}`))));
   }
@@ -457,8 +490,22 @@ export function utazasRajzol(cel, h) {
       el('small', { class: 'halk' }, utvonal));
   }
 
+  // a létszám röviden: „2 fő”, gyerekkel „2 felnőtt + 2 gyerek”
+  const lsz = (r) => (r.utazok?.gyerekek?.length ? `${r.utazok.felnott} felnőtt + ${r.utazok.gyerekek.length} gyerek` : `${r.felnott || allapot.felnott} fő`);
+  const kisagyChip = (k) => (!k ? null
+    : k.allapot === 'kérhető' ? el('span', { class: 'chip ut-kozvetlen', title: k.forras || 'a szállás kiságy-szabálya (Booking)' }, `👶 kiságy${k.dij ? `: ${k.dij}` : ' kérhető'}`)
+      : k.allapot === 'nincs' ? el('span', { class: 'chip ut-figy' }, '👶 nincs kiságy')
+        : el('span', { class: 'chip', title: 'a szállásoldalon nem állt kiságy-szabály' }, '👶 kiságy: kérdezd meg'));
+  const igenyJegyek = (c) => ((c.javaslat || c.kisagy || c.akadalymentes || c.gyerek_info) ? el('div', { class: 'ut-hotel-jegyek ut-igeny' },
+    c.javaslat ? el('span', { class: 'chip ut-javaslat', title: [c.reszletek, c.agyak].filter(Boolean).join(' · ') || null }, `🛏 ${c.javaslat}`) : null,
+    kisagyChip(c.kisagy),
+    c.akadalymentes ? el('span', { class: 'chip ut-kozvetlen', title: c.akadalymentes }, '♿ akadálymentesített') : null,
+    c.gyerek_info ? el('small', { class: 'halk' }, c.gyerek_info) : null) : null);
+  // a tudnivalók hivatkozásai kattinthatók (segítség-oldal, csoportos foglalás)
+  const linkesit = (t) => String(t).split(/(https:\/\/[^\s)]+)/).map((x) => (/^https:\/\//.test(x) ? link(x, 'oldal ↗') : x));
+
   function csomagKartya(r) {
-    const n = r.felnott || allapot.felnott;
+    const n = lsz(r);
     const cs = (r.csomagok || []).filter((c) => c.foglalas);
     const c = cs.find((x) => x.szallas === valasztott) || cs.find((x) => x.szallas === r.ajanlott_csomag?.szallas) || cs[0];
     if (!c) return null;
@@ -474,8 +521,8 @@ export function utazasRajzol(cel, h) {
         el('div', { class: 'ut-csomag-fej-bal' },
           el('small', { class: 'ut-cimke' }, ajanlott ? '⭐ Ajánlott csomag · ár/érték szerint a legjobb' : 'A választott csomag'),
           el('b', { class: 'ut-csomag-cim' }, r.hely || r.hova),
-          el('small', { class: 'halk' }, `${napFmt(rep.oda)} → ${napFmt(rep.vissza)} · ${ej} éj · ${n} fő`)),
-        el('div', { class: 'ut-csomag-osszeg' }, el('b', {}, ft(c.csomag_ar_huf)), el('small', { class: 'halk' }, `összesen, ${n} főre`))),
+          el('small', { class: 'halk' }, `${napFmt(rep.oda)} → ${napFmt(rep.vissza)} · ${ej} éj · ${r.utazok_szoveg || n}`)),
+        el('div', { class: 'ut-csomag-osszeg' }, el('b', {}, ft(c.csomag_ar_huf)), el('small', { class: 'halk' }, `összesen · ${n}`))),
       el('div', { class: 'ut-csomag-tetel' },
         el('span', { class: 'ut-csomag-ikon', 'aria-hidden': 'true' }, '✈️'),
         el('div', { class: 'ut-csomag-szoveg' },
@@ -491,18 +538,20 @@ export function utazasRajzol(cel, h) {
           el('b', {}, c.szallas),
           el('span', {}, [c.ertekeles ? `${String(c.ertekeles).replace('.', ',')} (${(+c.ertekelesek_szama || 0).toLocaleString('hu-HU')} értékelés)` : '',
             km ? ` · ${km} km a központtól` : '', ` · ${ej} éj`].join('')),
-          el('small', { class: 'halk' }, rovidHol(f.hol), (f.feltetelek || []).slice(0, 2).map((x) => ` · ${feltetelHu(x)}`).join(''))),
+          el('small', { class: 'halk' }, rovidHol(f.hol), (f.feltetelek || []).slice(0, 2).map((x) => ` · ${feltetelHu(x)}`).join('')),
+          igenyJegyek(c)),
         el('span', { class: 'ut-ar' }, ft(f.ar_huf)),
         gombLink(f.link, `Szállás: ${rovidHol(f.hol)} ↗`, true)),
       c.megtakaritas ? el('div', { class: 'ut-itelet jo ut-sporol' },
         `💰 Ennyit spórolsz: ${ft(c.megtakaritas.huf)} — ${mihezSzoveg(c.megtakaritas.mihez)} ${ft(c.megtakaritas.alap_huf)} lenne`) : null,
       olcsobb ? el('small', { class: 'halk' }, `Még olcsóbb lehet: ${rovidHol(olcsobb.hol)} ${ft(olcsobb.ar_huf)}, de ott az ár adó nélküli lehet — `, link(olcsobb.link, 'megnézem ↗')) : null,
+      (r.tudnivalok || []).length ? el('ul', { class: 'ut-tudnivalok' }, r.tudnivalok.map((t) => el('li', {}, linkesit(t)))) : null,
       el('small', { class: 'halk' }, `Két külön foglalás: előbb a repülőjegy, aztán a szállás. Semmit nem foglaltam. · lekérdezve ${relativ(r.lekerdezve || r.as_of)}${r.kereses?.forras ? ` · ${FORRAS_NEV[r.kereses.forras] || r.kereses.forras}` : ''}`));
   }
 
   function repuloKartya(r, rep, n) {
     const k = el('section', { class: 'ut-kartya' },
-      fej('✈️', 'Repülő', `minden csomagban ez az időpont · ${n} fő · kis személyes táskával, a kabinbőrönd felár`),
+      fej('✈️', 'Repülő', `minden csomagban ez az időpont · ${n} · kis személyes táskával, a kabinbőrönd felár`),
       el('div', { class: 'ut-jegy' },
         el('div', { class: 'ut-jegy-ut' },
           szakasz('Oda', rep.oda, rep.indul, rep.erkezik, `${rep.honnan} → ${r.hova}`),
@@ -516,12 +565,12 @@ export function utazasRajzol(cel, h) {
           el('small', { class: 'halk' }, `${ejek(rep.oda, rep.vissza)} éj`)),
         el('div', { class: 'ut-jegy-ar' },
           el('span', { class: 'ut-ar-nagy' }, ft(rep.ar_fo_huf), el('small', {}, ' /fő')),
-          el('small', { class: 'halk' }, `${n} főre ${ft(rep.ar_osszes_huf)}`)),
+          el('small', { class: 'halk' }, `összesen (${n}) ${ft(rep.ar_osszes_huf)}${r.utazok?.csecsemo ? ' · a csecsemő ölben, díjjal' : ''}`)),
         el('div', { class: 'ut-gombok' }, repuloGomb(rep))));
     const alt = r.unnep?.alternativ_indulas;
     if (alt) {
       k.append(el('div', { class: 'ut-itelet csomag ut-alt' },
-        `${HONNAN_BOL[alt.honnan] || `${alt.honnan} repülőtérről`} olcsóbb: ${ft(alt.megtakaritas_fo_huf)}/fő, ${n} főre ${ft(alt.megtakaritas_osszes_huf)} megtakarítás — `,
+        `${HONNAN_BOL[alt.honnan] || `${alt.honnan} repülőtérről`} olcsóbb: ${ft(alt.megtakaritas_fo_huf)}/fő, összesen (${n}) ${ft(alt.megtakaritas_osszes_huf)} megtakarítás — `,
         `${napFmt(alt.oda)} → ${napFmt(alt.vissza)}, ${alt.legitarsasag || ''}. Az odajutás nincs benne. `,
         link(alt.foglalas, 'megnyitás ↗')));
     }
@@ -587,9 +636,10 @@ export function utazasRajzol(cel, h) {
           c.csillag ? el('span', { class: 'chip' }, `${c.csillag}★`) : null,
           km ? el('span', { class: 'chip' }, `📍 ${km} km`) : (c.fekves ? el('small', { class: 'halk' }, c.fekves) : null),
           c.booking_foglalhato ? el('span', { class: 'chip ut-kozvetlen' }, 'Bookingon ellenőrizve') : null),
+        igenyJegyek(c),
         el('div', { class: 'ut-hotel-ar' },
           el('span', { class: 'ut-ar-nagy' }, ft(c.csomag_ar_huf || c.osszesen_huf)),
-          el('small', { class: 'halk' }, ` repülővel, ${n} főre · szállás ${ft(best.ar_huf)} (${ft(c.ej_ar_huf)}/éj)`),
+          el('small', { class: 'halk' }, ` repülővel együtt (${n}) · szállás ${ft(best.ar_huf)} (${ft(c.ej_ar_huf)}/éj)`),
           c.megtakaritas ? el('span', { class: 'chip ut-nyer' }, `💰 ${ft(c.megtakaritas.huf)} megtakarítás`) : null),
         el('div', { class: 'ut-hotel-gombok' },
           el('button', { type: 'button', class: `gomb gomb-kicsi ut-valaszt${benne ? ' be' : ''}`, 'aria-pressed': String(benne),
@@ -607,14 +657,21 @@ export function utazasRajzol(cel, h) {
     // a megnyitott keresés lesz az űrlap: a „módosítás” ebből indul (12-07: a Chania-eredmény fölött Palermo állt)
     if (r.hova && r.hely) {
       for (const k of ['hova', 'hely', 'tol', 'ig', 'min_ej', 'max_ej']) if (r[k]) terv[k] = r[k];
+      const u = r.utazok || {};
+      const gy = u.gyerekek || [];
+      terv.gyerekek = gy.join(', ');
+      terv.akadalymentes = !!u.akadalymentes;
+      terv.kisagy = gy.length && u.kisagy !== gy.some((k) => k < 3) ? !!u.kisagy : null;
+      terv.szobak = u.szobak_megadva ? u.szobak : '';
       for (const [k, i] of Object.entries(tMezok)) if (terv[k] != null) i.value = terv[k];
-      if (r.felnott) { allapot.felnott = r.felnott; tFo.textContent = String(r.felnott); }
+      if (r.felnott) { allapot.felnott = r.felnott; tFo.value = String(r.felnott); }
+      igenyRajzol();
       ment(); urlapCimFrissit();
     }
     aktivId = r.kereses_id || r.kereses?.id || null;
     if (aktivId) { allapot.utolso = aktivId; ment(); }
     tKorabbiLista.querySelectorAll('.ut-korabbi-sor').forEach((b) => b.classList.toggle('be', String(aktivId) === b.dataset.id));
-    const n = r.felnott || allapot.felnott;
+    const n = lsz(r);
     const cs = r.csomagok || [];
     const rep = cs[0]?.repulo || {};
     const resz = [];
@@ -624,8 +681,8 @@ export function utazasRajzol(cel, h) {
       const lj = r.legjobb_ar_ertek;
       resz.push(el('section', { class: 'ut-osszeg ut-terv-fej' },
         el('div', { class: 'ut-terv-cim' }, el('b', {}, r.hely || r.hova),
-          el('span', { class: 'halk' }, ` ${r.hova} · ${n} fő · ${napFmt(rep.oda)} → ${napFmt(rep.vissza)} · ${ejek(rep.oda, rep.vissza)} éj`)),
-        lj ? el('div', { class: 'ut-itelet jo' }, `⭐ Ár/érték szerint a legjobb: ${lj.szallas}${lj.szint ? ` (${lj.szint})` : ''} — repülővel együtt ${ft(lj.osszesen_huf)}, ${n} főre`) : null));
+          el('span', { class: 'halk' }, ` ${r.hova} · ${n} · ${napFmt(rep.oda)} → ${napFmt(rep.vissza)} · ${ejek(rep.oda, rep.vissza)} éj`)),
+        lj ? el('div', { class: 'ut-itelet jo' }, `⭐ Ár/érték szerint a legjobb: ${lj.szallas}${lj.szint ? ` (${lj.szint})` : ''} — repülővel együtt ${ft(lj.osszesen_huf)} (${n})`) : null));
     }
     resz.push(repuloKartya(r, rep, n));
     const vanSzint = cs.some((c) => c.szint);
@@ -655,12 +712,15 @@ export function utazasRajzol(cel, h) {
     const megj = [];
     if ((r.hostel_jellegu_kihagyva || []).length) {
       megj.push(el('div', {}, 'Hostel-jellegű, kihagyva: ', r.hostel_jellegu_kihagyva.map((x, i) => [i ? ', ' : '',
-        link(x.trivago_link, `${x.nev} (${String(x.ertekeles).replace('.', ',')}, ${ft(x.trivago_ar_huf)})`)])));
+        link(x.trivago_link || x.booking, `${x.nev} (${String(x.ertekeles).replace('.', ',')}, ${ft(x.trivago_ar_huf || x.booking_ar_huf)})`)])));
     }
+    if ((r.kiesett_kisagy_nelkul || []).length) megj.push(el('div', {}, `Kiságy nincs, kihagyva: ${r.kiesett_kisagy_nelkul.join(', ')}`));
+    if (r.becsles) megj.push(el('div', {}, `Szállás: ${r.becsles} — BECSLÉS, a csoportajánlat igazolja.`));
+    if (r.csoportos_kereso) megj.push(el('div', {}, `A Booking csoportos keresője nem adott találatot (${r.csoportos_kereso}) — a Trivago jelöltjei a teljes létszámmal.`));
     if ((r.szallas_kiesett_nem_foglalhato || []).length) {
       megj.push(el('div', {}, `A Bookingon nem foglalható, kihagyva: ${r.szallas_kiesett_nem_foglalhato.join(', ')}`));
     }
-    megj.push(el('div', {}, 'A Booking-ár ellenőrzött végösszeg; a többi metakereső-ár (Trivago), a foglalási oldal végösszege dönt. Repülőjegy: kis személyes táska; a kabinbőrönd és a feladott poggyász felár.'));
+    megj.push(el('div', {}, `A Booking-ár ellenőrzött végösszeg${r.utazok ? ' a teljes létszámra (a Booking javasolt egységével)' : ''}; a többi metakereső-ár (Trivago), a foglalási oldal végösszege dönt. Repülőjegy: kis személyes táska; a kabinbőrönd és a feladott poggyász felár.`));
     resz.push(el('section', { class: 'ut-kartya ut-megj halk' }, megj));
     tEredmeny.replaceChildren(...resz);
   }

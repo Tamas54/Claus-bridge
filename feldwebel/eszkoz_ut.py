@@ -498,6 +498,8 @@ KATEGORIAK: dict[str, dict] = {
                  # „repül/szállás/utaz” — „Kettesben mennénk el … 4–7 éjszakára, Olaszországba vagy Görögországba”
                  r"ejszaka(ra|t)\b|\bmennenk\b|\belmenn?(enk|enek|unk)\b|kirandul|orszagba\b|szigetre\b|"
                  r"tengerpart|vakaci|szabadsag(ra|on)\b|"
+                 # 12-07 este: család, társaság, csoport („turistacsoportot viszünk Rómába”)
+                 r"turistacsoport|csoportos\s+(ut|utaz)|tarsasutaz|"
                  # 11-29 (03): a belépés és az ügyintézés kimondott formái — a puszta „belép” / „lemond” szó nem (a
                  # stratégiai beszélgetésben „Magyarország belépése”, „lemondott a miniszter” nem műveleti kérés)
                  r"\blepj\s+be|jelentkezz\s+be|bejelentkez|\bbelepes(t|sel|hez)?\s+(a|az|ide|oda|vele)\b|ugyfelkapu|"

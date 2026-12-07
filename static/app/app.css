@@ -1273,6 +1273,12 @@ a.ut-link { text-decoration: none; display: inline-flex; align-items: center; ga
 .ut-csomag-szoveg { display: grid; gap: 1px; min-width: 0; font-size: 14px; }
 .ut-csomag-szoveg b { overflow-wrap: anywhere; }
 .ut-sporol { font-size: 14px; }
+.ut-mezo input.ut-fo { width: 4.4em; padding: 6px 4px; text-align: center; font-weight: 700; font-size: 17px; }
+/* 12-07 este: család, társaság, csoport — a Booking javasolt egysége, kiságy, akadálymentesség, tudnivalók */
+.ut-igeny { margin-top: 3px; }
+.chip.ut-javaslat { background: var(--accent-soft); color: var(--ink); }
+.ut-tudnivalok { margin: 0; padding: 8px 12px 8px 26px; border-radius: var(--radius-sm); background: var(--bg-2); display: grid; gap: 5px; font-size: 13px; color: var(--ink-2); }
+.ut-tudnivalok a { color: var(--accent-text); }
 .ut-hotel.benne { border-color: var(--done); box-shadow: 0 0 0 1px var(--done); }
 .ut-hotel-gombok { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ut-valaszt.be { background: var(--done-soft); color: var(--done); border-color: transparent; }
