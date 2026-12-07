@@ -1206,7 +1206,7 @@ async function tortenetBetolt({ csendes = false } = {}) {
   }
   if (n.tipus === 'utazas') {
     S.tetelek = []; S.tovabb = false;
-    utazasRajzol(S.ref.atirat, { el, api, olvas, ir, relativ, ertesit });
+    utazasRajzol(S.ref.atirat, { el, api, olvas, ir, relativ, ertesit, ut: n.id });
     return;
   }
   if (n.tipus === 'memoria') {
@@ -2377,7 +2377,11 @@ function nezetParam() {
   const v = new URLSearchParams(location.search).get('nezet');
   if (!v) return;
   if (v === 'adat') ir('kabin.nezet', { tipus: 'adat' });
-  if (v === 'utazas') ir('kabin.nezet', { tipus: 'utazas' });   // 12-01: `?nezet=utazas`
+  // 12-01: `?nezet=utazas`; 12-07: `&ut=12` — egy mentett út-terv (az `utazas` eszköz `kabin_link`-je)
+  if (v === 'utazas') {
+    const ut = (new URLSearchParams(location.search).get('ut') || '').replace(/\D/g, '').slice(0, 10);
+    ir('kabin.nezet', ut ? { tipus: 'utazas', id: ut } : { tipus: 'utazas' });
+  }
   if (v === 'memoria') ir('kabin.nezet', { tipus: 'memoria' });   // 12-02: `?nezet=memoria`
   if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
   // 12-02 (kabin_jelzes.py): a telefonos jelzés linkje (`?nezet=ugynok&ugynok=feldwebel`) — annak az ügynöknek az ablaka

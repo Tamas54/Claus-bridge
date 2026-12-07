@@ -850,22 +850,52 @@ UTAZAS_MEZOK = frozenset({"muvelet", "tipus", "honnan", "hova", "oda", "vissza",
                           "min_ertekeles", "max_ar_ej", "ellenoriz"})
 
 
+#: 12-07: a teljes `ut` 2–4 perc — háttérfutás (utazas.futas_indit), a kabin `{futas}`-szal kérdez rá; egy kérés
+#: legfeljebb ennyit vár (a mobilhálózat és az alvó telefon ne vágja el)
+UTAZAS_KABIN_VAR_S = 20
+
+
 @_vedett
 async def api_utazas(request: Request):
-    """POST /api/ui/utazas {muvelet, …} → az `utazas` eszköz JSON-válasza (hibánál {error})."""
+    """POST /api/ui/utazas {muvelet, …} → az `utazas` eszköz JSON-válasza (hibánál {error}).
+    `ut`: háttérfutás — {futas, allapot: "fut"}, amíg kész nincs; utána ugyanez `{futas}`-szal az eredmény."""
     try:
         body = await request.json()
     except ValueError:
         return JSONResponse({"error": "rossz kérés"}, status_code=400)
+    import utazas
+    if isinstance(body, dict) and isinstance(body.get("futas"), str) and body["futas"].strip():
+        return JSONResponse(await utazas.futas_var(body["futas"].strip()[:40], UTAZAS_KABIN_VAR_S))
     if not isinstance(body, dict) or body.get("muvelet") not in UTAZAS_MUVELETEK:
         return JSONResponse({"error": "ismeretlen művelet"}, status_code=400)
     args = {k: (v if isinstance(v, (int, float)) else str(v)[:500]) for k, v in body.items()
             if k in UTAZAS_MEZOK and v not in (None, "")}
-    import utazas
+    if args["muvelet"] == "ut":
+        return JSONResponse(await utazas.futas_var(utazas.futas_indit({**args, "_forras": "kabin"}),
+                                                   UTAZAS_KABIN_VAR_S))
     try:
         return JSONResponse(json.loads(await utazas.vegrehajt(args)))
     except ValueError:
         return JSONResponse({"error": "az eszköz nem JSON-t adott"}, status_code=502)
+
+
+@_vedett
+async def api_utazas_utak(request: Request):
+    """GET /api/ui/utazas/utak → a legutóbbi út-keresések (bárki indította: kabin, MCP, ügynök);
+    `?id=N` → egy keresés teljes eredménye."""
+    import utazas
+    kid = request.query_params.get("id", "")
+    try:
+        if kid:
+            if not kid.isdigit():
+                return JSONResponse({"error": "rossz azonosító"}, status_code=400)
+            ki = await asyncio.to_thread(utazas.ut_egy, int(kid))
+            return JSONResponse(ki) if ki else JSONResponse({"error": "nincs ilyen keresés"}, status_code=404)
+        return JSONResponse({"utak": await asyncio.to_thread(utazas.ut_lista)})
+    except Exception as e:  # noqa: BLE001 — a tár hibája kimondva, nem 500-as lap
+        logger.warning("api_utazas_utak: %s", e)
+        return JSONResponse({"error": f"a mentett keresések most nem olvashatók ({type(e).__name__})"},
+                            status_code=503)
 
 
 @_vedett
@@ -2554,6 +2584,7 @@ API_UTAK = [
     ("/api/ui/ugynok/modosit", ["POST"], api_ugynok_modosit),
     ("/api/ui/ugynok/utasitas", ["POST"], api_ugynok_utasitas),
     ("/api/ui/utazas", ["POST"], api_utazas),
+    ("/api/ui/utazas/utak", ["GET"], api_utazas_utak),
     ("/api/ui/kep", ["GET"], api_kep),
     # 12-02 (Hermes 3. hullám): a javaslat elfogadása / elvetése és az incidens nyugtázása (kezdemenyezes.py)
     ("/api/ui/javaslatok", ["GET"], _vedett(kezdemenyezes.api_javaslatok)),

@@ -7618,39 +7618,7 @@ async def belso_eszkoz(eszkoz: str = "leltar", parameterek: dict | None = None, 
 # Egy folyamat fut (Procfile: `python server.py`), így a memóriabeli futáslista elég; újraindulás után a futás
 # elveszik, és ezt a válasz ki is mondja.
 UTAZAS_MCP_VAR_S = 100
-UTAZAS_FUTAS_MEGORZES_S = 3 * 3600
-_UTAZAS_FUTASOK: dict[str, dict] = {}
-
-
-def _utazas_takarit() -> None:
-    most = time.time()
-    for fid, f in list(_UTAZAS_FUTASOK.items()):
-        if f["task"].done() and most - f["indult"] > UTAZAS_FUTAS_MEGORZES_S:
-            _UTAZAS_FUTASOK.pop(fid, None)
-
-
-def _utazas_eredmeny(fid: str, f: dict) -> str:
-    t = f["task"]
-    if t.cancelled():
-        return json.dumps({"futas": fid, "error": "a futás megszakadt — indítsd újra"}, ensure_ascii=False)
-    exc = t.exception()
-    if exc is not None:
-        return json.dumps({"futas": fid, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}, ensure_ascii=False)
-    szoveg = t.result()
-    try:
-        adat = json.loads(szoveg)
-    except ValueError:
-        return szoveg
-    if isinstance(adat, dict):
-        adat = {"futas": fid, "ido_mp": round(time.time() - f["indult"]), **adat}
-    return json.dumps(adat, ensure_ascii=False, default=str)
-
-
-def _utazas_fut(fid: str, f: dict) -> str:
-    return json.dumps({"futas": fid, "allapot": "fut", "muvelet": f["muvelet"],
-                       "eltelt_mp": round(time.time() - f["indult"]),
-                       "teendo": f"Még fut (a teljes `ut` 2–4 perc). Kérdezd újra: utazas(futas=\"{fid}\")."},
-                      ensure_ascii=False)
+# 12-07: a futáslista az utazas.py-ban (FUTASOK, futas_indit, futas_var) — a kabin Utazás nézete is azt használja
 
 
 import utazas as _utazas_mod  # noqa: E402 — könnyű modul; az eszközleírás egy forrásból (UTAZAS_DEF)
@@ -7675,35 +7643,22 @@ async def utazas(muvelet: str = "ut", hova: str = "", hely: str = "", tol: str =
     # Mint a kulso_eszkoz: a zárt ajtón csak a Kommandant saját példányai (a böngésző-szolgáltatás az övé).
     if caller and not is_core_instance(caller):
         return json.dumps({"hiba": "az utazas csak a Kommandant saját példányainak érhető el"}, ensure_ascii=False)
-    _utazas_takarit()
     if futas:
-        f = _UTAZAS_FUTASOK.get(futas.strip())
-        if f is None:
-            return json.dumps({"futas": futas, "error": "nincs ilyen futás (lejárt, vagy a Bridge közben újraindult) — "
-                                                        "indítsd újra a keresést"}, ensure_ascii=False)
-        if not f["task"].done():
-            await asyncio.wait({f["task"]}, timeout=UTAZAS_MCP_VAR_S)
-        return _utazas_eredmeny(futas.strip(), f) if f["task"].done() else _utazas_fut(futas.strip(), f)
-    nyers = {"muvelet": muvelet or "ut", "hova": hova, "hely": hely, "tol": tol, "ig": ig, "min_ej": min_ej,
-             "max_ej": max_ej, "felnott": felnott, "honnan": honnan, "oda": oda, "vissza": vissza,
-             "checkin": checkin, "checkout": checkout, "min_ertekeles": min_ertekeles, "max_ar_ej": max_ar_ej,
-             "ellenoriz": ellenoriz if ellenoriz >= 0 else None, "nev": nev, "url": url, "ellatas": ellatas,
-             "ejszaka": ejszaka, "indulas": indulas, "tipus": tipus, "piacok": piacok}
-    args = {k: v for k, v in nyers.items() if v not in ("", 0, None)}
-    if nyers["ellenoriz"] == 0:
-        args["ellenoriz"] = 0
-    kulcs = json.dumps(args, sort_keys=True, ensure_ascii=False)
-    # Ugyanaz a kérés, amíg fut, nem indul el kétszer (a türelmetlen újrahívás ne terhelje a böngészőt).
-    for fid, f in _UTAZAS_FUTASOK.items():
-        if f["kulcs"] == kulcs and not f["task"].done():
-            break
+        adat = await _utazas_mod.futas_var(futas.strip(), UTAZAS_MCP_VAR_S)
     else:
-        fid = f"ut-{os.urandom(4).hex()}"
-        f = {"kulcs": kulcs, "muvelet": args["muvelet"], "indult": time.time(),
-             "task": asyncio.create_task(_utazas_mod.vegrehajt(args))}
-        _UTAZAS_FUTASOK[fid] = f
-    await asyncio.wait({f["task"]}, timeout=UTAZAS_MCP_VAR_S)
-    return _utazas_eredmeny(fid, f) if f["task"].done() else _utazas_fut(fid, f)
+        nyers = {"muvelet": muvelet or "ut", "hova": hova, "hely": hely, "tol": tol, "ig": ig, "min_ej": min_ej,
+                 "max_ej": max_ej, "felnott": felnott, "honnan": honnan, "oda": oda, "vissza": vissza,
+                 "checkin": checkin, "checkout": checkout, "min_ertekeles": min_ertekeles, "max_ar_ej": max_ar_ej,
+                 "ellenoriz": ellenoriz if ellenoriz >= 0 else None, "nev": nev, "url": url, "ellatas": ellatas,
+                 "ejszaka": ejszaka, "indulas": indulas, "tipus": tipus, "piacok": piacok}
+        args = {k: v for k, v in nyers.items() if v not in ("", 0, None)}
+        if nyers["ellenoriz"] == 0:
+            args["ellenoriz"] = 0
+        args["_forras"] = "MCP"        # 12-07: a mentett út-keresésen látszik, ki indította
+        adat = await _utazas_mod.futas_var(_utazas_mod.futas_indit(args), UTAZAS_MCP_VAR_S)
+    if adat.get("allapot") == "fut":
+        adat["teendo"] = f"Még fut (a teljes `ut` 2–4 perc). Kérdezd újra: utazas(futas=\"{adat['futas']}\")."
+    return json.dumps(adat, ensure_ascii=False, default=str)
 
 
 @mcp.tool()

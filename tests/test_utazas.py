@@ -1001,3 +1001,170 @@ def test_ar_ertek_a_tavolsag_es_az_adoval_mutatott_ar():
     kozel = U.ar_ertek(9.6, 588, 120_350, 4, tav_km=0.8)
     messze = U.ar_ertek(9.6, 588, 120_350, 4, tav_km=11.7)
     assert messze < kozel and U.ar_ertek(9.6, 588, 120_350, 4, tav_km=40) == U.ar_ertek(9.6, 588, 120_350, 4, tav_km=13)
+
+
+# ══ 5. AZ ÚT-TERV MEGFOGHATÓ: IDŐPONTOK, LINKEK, MEGŐRZÉS, KABIN (12-07) ════════════════════════════════════════
+# A Kommandant: „az alternatívák megjelenítésekor kellene látni az ui-n mi hol, hogyan elérhető, mikor repül a repcsi,
+# mely szállásokat javasol, ezekre megnyomhatóan linknek kéne vezetnie stb. Tehát valamilyen »megfoghatóvá« kéne
+# válnia ennek a workflownak.”
+
+RYAN_LINK = "https://www.ryanair.com/hu/hu/trip/flights/select?dateOut=2027-04-11&dateIn=2027-04-15"
+
+
+def _ut_hamisok(monkeypatch, legi="Ryanair"):
+    """Palermo-szerű út: Pozsonyból, egy repülőablak; a szállás három szinten; a piacok közül a török a legolcsóbb."""
+    async def rugalmas(honnan, hova, tol, ig, min_ej, max_ej, felnott, mind):
+        return {"legjobb": [{"honnan": "BTS", "oda": "2027-04-11", "vissza": "2027-04-15", "oda_indul": "06:30",
+                             "vissza_indul": "21:05", "ar_fo_huf": 21_030, "foglalas": RYAN_LINK}],
+                "minden_legitarsasag": {"mod": "a Ryanair legjobb ablakai", "ablakok": [
+                    {"honnan": "BTS", "oda": "2027-04-11", "vissza": "2027-04-15",
+                     "forras": "https://www.google.com/travel/flights?q=x",
+                     "legolcsobb": {"ar_fo_huf": 21_030, "legitarsasag": legi, "atszallas": 0, "indul": "06:30",
+                                    "erkezik": "08:40", "menetido": "2 óra 10 perc"}}]}}
+
+    async def szallasok(hely, ci, co, felnott, min_e, max_ar, ell, szintek=False):
+        def x(nev, ar, szint):
+            return {**_jelolt(nev, ar, ert=9.5, db=429), "szint": szint,
+                    "booking_ellenorzes": {"allapot": "foglalhato", "booking_ar_huf": ar, "booking": f"https://b/{nev}"}}
+        return {"szintek": {"takarékos": [x("Erika", 92_000, "takarékos")], "közép": [x("Biscottaris", 107_000, "közép")],
+                            "kényelmes": [x("Bontà", 203_000, "kényelmes")]}}
+
+    async def arbitrazs(nev, ci, co, felnott, piacok, trivago_id=None):
+        arak = {"TR": 80_000, "US": 70_000, "PL": 85_000, "IN": 86_000, "CZ": 87_000, "DE": 99_000, "GB": 100_000,
+                "HU": 92_000}
+        return {"piacok": [{"piac": p, "legolcsobb": {"elado": "Agoda", "ar_huf": a, "link": f"https://t/{p}"}}
+                           for p, a in sorted(arak.items(), key=lambda kv: kv[1])],
+                "megtakaritas_a_magyar_piachoz_huf": 22_000}
+    monkeypatch.setattr(U, "rugalmas", rugalmas)
+    monkeypatch.setattr(U, "szallasok", szallasok)
+    monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
+
+
+@pytest.fixture
+def memtar(monkeypatch):
+    """A mentett út-keresések memóriában (DSN nélkül), a kabin-link fix címmel."""
+    import pgtar
+    monkeypatch.setattr(pgtar, "van", lambda: False)
+    monkeypatch.setattr(U, "_UT_MEM", [])
+    monkeypatch.setattr(U, "FUTASOK", {})
+    monkeypatch.setenv("BRIDGE_PUBLIC_URL", "https://bridge.pelda.hu/")
+
+
+UT_KERES = {"muvelet": "ut", "hova": "PMO", "hely": "Palermo", "tol": "2027-03-20", "ig": "2027-04-30", "min_ej": 4,
+            "max_ej": 7, "felnott": 2, "honnan": "BTS"}
+
+
+def test_az_ut_repuloje_idopontokkal_es_a_legitarsasag_datumos_linkjevel(monkeypatch, memtar):
+    """„mikor repül a repcsi” — oda: indul → érkezik; vissza: indul (a Ryanair-naptárból); a gomb a Ryanair dátumos
+    oldalára visz, nem csak a Google Flightsra."""
+    _ut_hamisok(monkeypatch)
+    v = json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES))))
+    rep = v["csomagok"][0]["repulo"]
+    assert (rep["indul"], rep["erkezik"], rep["vissza_indul"]) == ("06:30", "08:40", "21:05")
+    assert rep["legitarsasag_link"] == RYAN_LINK and rep["foglalas"].startswith("https://www.google.com/travel/flights")
+    assert v["repulo_ablakok"][0]["vissza_indul"] == "21:05"
+
+
+def test_mas_legitarsasag_jaratara_nem_ragad_a_ryanair_ideje(monkeypatch, memtar):
+    """Ha ugyanarra az ablakra a Wizz a legolcsóbb, a Ryanair visszaút-ideje és linkje félrevezetne."""
+    _ut_hamisok(monkeypatch, legi="Wizz Air")
+    rep = json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES))))["csomagok"][0]["repulo"]
+    assert rep["erkezik"] == "08:40" and "vissza_indul" not in rep and "legitarsasag_link" not in rep
+
+
+def test_piac_arak_a_legolcsobb_hat_es_a_magyar_mindig():
+    piacok = [{"piac": p, "legolcsobb": {"ar_huf": a}} for p, a in
+              (("US", 1), ("TR", 2), ("PL", 3), ("IN", 4), ("CZ", 5), ("DE", 6), ("GB", 7), ("HU", 8))] + \
+             [{"piac": "MA", "hiba": "nincs ár"}]
+    ki = U._piac_arak({"piacok": piacok})
+    assert [x["piac"] for x in ki] == ["US", "TR", "PL", "IN", "CZ", "DE", "HU"]
+    assert U._piac_arak({"piacok": piacok[:3]}) == [{"piac": "US", "ar_huf": 1}, {"piac": "TR", "ar_huf": 2},
+                                                    {"piac": "PL", "ar_huf": 3}]
+
+
+def test_az_ut_eredmenye_megmarad_es_a_kabin_linkje_oda_visz(monkeypatch, memtar):
+    """Minden `ut` megmarad (bárki indította), és a válasz linkje a kabin kártyás nézetére visz."""
+    _ut_hamisok(monkeypatch)
+    v = json.loads(asyncio.run(U.vegrehajt({**UT_KERES, "_forras": "MCP"})))
+    assert v["kereses_id"] == 1 and v["kabin_link"] == "https://bridge.pelda.hu/app/?nezet=utazas&ut=1"
+    assert "KABIN" in v["megjegyzes"]
+    assert [x["piac"] for x in v["csomagok"][0]["piac_arak"]] == ["US", "TR", "PL", "IN", "CZ", "HU"]
+    sor = U.ut_lista()[0]
+    assert (sor["id"], sor["forras"], sor["hova"], sor["hely"]) == (1, "MCP", "PMO", "Palermo")
+    assert sor["repulo"]["oda"] == "2027-04-11" and sor["legjobb"]["szallas"] in {"Erika", "Biscottaris", "Bontà"}
+    assert sor["legolcsobb_huf"] == 2 * 21_030 + 70_000
+    teljes = U.ut_egy(1)
+    assert teljes["csomagok"] == v["csomagok"] and teljes["kereses"]["forras"] == "MCP"
+    assert U.ut_egy(2) is None
+    json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES))))
+    assert [s["id"] for s in U.ut_lista()] == [2, 1] and U.ut_lista()[0]["forras"] == "ügynök"
+
+
+def test_ures_ut_nem_mentodik_es_a_mentes_hibaja_nem_viszi_el_az_eredmenyt(monkeypatch, memtar):
+    async def nincs(*a, **k):
+        return {"legjobb": [], "minden_legitarsasag": {"ablakok": []}, "hiba": "nincs járat"}
+    monkeypatch.setattr(U, "rugalmas", nincs)
+    assert "kereses_id" not in json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES)))) and U.ut_lista() == []
+    _ut_hamisok(monkeypatch)
+
+    def rossz(*a, **k):
+        raise OSError("a PG nem elérhető")
+    monkeypatch.setattr(U, "ut_ment", rossz)
+    v = json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES))))
+    assert v["csomagok"] and "kabin_link" not in v
+
+
+def test_kabin_ut_hatterben_fut_es_futas_azonositoval_kerdez_ra(db, monkeypatch, memtar):
+    """A teljes `ut` 2–4 perc: a kabin futás-azonosítót kap, és azzal kérdez rá; a mentett keresés listázható."""
+    import ui_kabin as ui
+    from tests.test_ui_kabin import _app, _keres
+    monkeypatch.setattr(ui, "UTAZAS_KABIN_VAR_S", 0.05)
+    _ut_hamisok(monkeypatch)
+    kapott = []
+    eredeti = U.vegrehajt
+
+    async def lassu(args):
+        kapott.append(args)
+        await kesz.wait()
+        return await eredeti(args)
+    monkeypatch.setattr(U, "vegrehajt", lassu)
+    app, _ = _app(db)
+
+    async def menet():
+        global kesz
+        kesz = asyncio.Event()
+        elso = (await _keres(app, "POST", "/api/ui/utazas", json={**UT_KERES, "csempeszett": "x"})).json()
+        masodik = (await _keres(app, "POST", "/api/ui/utazas", json=dict(UT_KERES))).json()
+        assert elso["allapot"] == "fut" and masodik["futas"] == elso["futas"] and len(kapott) == 1
+        kesz.set()
+        vege = (await _keres(app, "POST", "/api/ui/utazas", json={"futas": elso["futas"]})).json()
+        lista = (await _keres(app, "GET", "/api/ui/utazas/utak")).json()
+        egy = await _keres(app, "GET", f"/api/ui/utazas/utak?id={vege['kereses_id']}")
+        rossz = await _keres(app, "GET", "/api/ui/utazas/utak?id=1;drop")
+        nincs = await _keres(app, "GET", "/api/ui/utazas/utak?id=999")
+        idegen = await _keres(app, "GET", "/api/ui/utazas/utak", suti=False)
+        ismeretlen = (await _keres(app, "POST", "/api/ui/utazas", json={"futas": "ut-nincsilyen"})).json()
+        return vege, lista, egy, rossz, nincs, idegen, ismeretlen
+    vege, lista, egy, rossz, nincs, idegen, ismeretlen = asyncio.run(menet())
+    assert kapott[0]["_forras"] == "kabin" and "csempeszett" not in kapott[0]
+    assert vege["csomagok"] and vege["kabin_link"].endswith(f"ut={vege['kereses_id']}")
+    assert lista["utak"][0]["forras"] == "kabin" and lista["utak"][0]["id"] == vege["kereses_id"]
+    assert egy.status_code == 200 and egy.json()["csomagok"][0]["repulo"]["vissza_indul"] == "21:05"
+    assert (rossz.status_code, nincs.status_code, idegen.status_code) == (400, 404, 401)
+    assert "indítsd újra" in ismeretlen["error"]
+
+
+def test_kabin_ut_tervezo_a_kliensben():
+    """Az Út-tervező: időszak, árszintek, „hol foglalható” sorok linkkel, korábbi keresések, a `?ut=` mélylink."""
+    gyoker = Path(__file__).parent.parent / "static" / "app"
+    modul = (gyoker / "utazas.js").read_text(encoding="utf-8")
+    js = (gyoker / "app.js").read_text(encoding="utf-8")
+    css = (gyoker / "app.css").read_text(encoding="utf-8")
+    assert "muvelet: 'ut'" in modul and "{ futas: " in modul and "/api/ui/utazas/utak" in modul
+    for szo in ("Hol foglalható", "legitarsasag_link", "vissza_indul", "piac_arak", "szallas_arak", "takarékos",
+                "kényelmes", "Korábbi keresések", "target: '_blank', rel: 'noopener noreferrer'"):
+        assert szo in modul, szo
+    assert "/api/ui/kep?u=" in modul                      # a szállás képe a saját képtovábbítón (CSP)
+    assert "utazasRajzol(S.ref.atirat, { el, api, olvas, ir, relativ, ertesit, ut: n.id })" in js
+    assert "get('ut')" in js
+    assert ".ut-hotel" in css and ".ut-hol-sor" in css and ".ut-korabbi-sor" in css

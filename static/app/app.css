@@ -1190,6 +1190,68 @@ button.lj-irat.ful-sor:hover { background: var(--hover); }
 .ut-trend-oszlop { align-self: end; width: 70%; max-width: 26px; border-radius: 5px 5px 2px 2px; background: var(--working-soft); border: 1px solid var(--hair); }
 .ut-trend-o.ez .ut-trend-oszlop { background: var(--accent); border-color: transparent; }
 .ut-trend-o.ez small:first-of-type { color: var(--accent-text); font-weight: 700; }
+/* 12-07 — ÚT-TERVEZŐ: fülek, futás, repülőjegy, szállás-kártyák szintenként, hol foglalható, korábbi keresések */
+.ut-resz { display: grid; gap: 14px; }
+.ut-fulek { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ut-ful { display: grid; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--hair); background: var(--card); color: var(--ink-2); font: inherit; cursor: pointer; box-shadow: var(--shadow); }
+.ut-ful small { color: var(--ink-3); font-size: 12px; }
+.ut-ful.be { border-color: var(--accent-line); background: var(--accent-soft); color: var(--ink); }
+.ut-ful:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ut-sor-4 { grid-template-columns: 1fr 1fr 0.7fr 0.7fr; }
+.ut-futas-sor { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ut-futas-ora { font-variant-numeric: tabular-nums; font-size: 18px; }
+.ut-futas-sav { height: 6px; }
+.ut-futas-telt { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--accent); transition: width 0.9s linear; }
+.ut-terv { display: grid; gap: 14px; }
+.ut-terv:empty { display: none; }
+.ut-terv-cim { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.ut-terv-cim b { font-size: 22px; letter-spacing: -0.01em; }
+.ut-jegy { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "ut ar" "info ar" "gombok gombok"; gap: 10px 16px; align-items: center; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--card-2); }
+.ut-jegy-ut { grid-area: ut; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.ut-jegy-nyil { color: var(--ink-3); font-size: 18px; }
+.ut-szakasz { display: grid; gap: 1px; min-width: 128px; }
+.ut-szakasz .ut-ido { font-size: 15px; font-weight: 600; color: var(--ink); }
+.ut-jegy-info { grid-area: info; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ut-jegy-ar { grid-area: ar; display: grid; justify-items: end; align-self: center; }
+.ut-gombok { grid-area: gombok; display: flex; gap: 8px; flex-wrap: wrap; }
+a.ut-link { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ut-alt { font-weight: 400; font-size: 13px; }
+.ut-reszlet > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 4px 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ut-reszlet[open] > summary { margin-bottom: 4px; }
+.ut-ablakok { display: grid; gap: 2px; }
+.ut-ablak { display: grid; grid-template-columns: auto auto 1fr auto auto; gap: 10px; align-items: center; padding: 5px 8px; border-radius: 8px; font-size: 13px; }
+.ut-ablak:hover { background: var(--hover); }
+.ut-ablak.ez { background: var(--accent-soft); }
+.ut-ablak-link { text-decoration: none; padding: 2px 6px; }
+.ut-szint { gap: 12px; }
+.ut-hotel { display: grid; grid-template-columns: 148px 1fr; gap: 14px; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--hair-2); background: var(--bg-2); }
+.ut-hotel.legjobb { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
+.ut-hotel-kep { width: 148px; height: 112px; object-fit: cover; border-radius: 10px; background: var(--card-2); display: grid; place-items: center; font-size: 30px; }
+.ut-hotel-test { display: grid; gap: 6px; min-width: 0; }
+.ut-hotel-nev { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 16px; font-weight: 700; }
+.ut-hotel-nev a { color: var(--ink); text-decoration-color: var(--hair); text-underline-offset: 3px; }
+.ut-hotel-nev a:hover { color: var(--link); }
+.chip.ut-csillag { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.ut-hotel-jegyek { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.ut-pont { background: var(--working-soft); color: var(--working); font-weight: 800; padding: 2px 7px; border-radius: 7px 7px 7px 2px; font-variant-numeric: tabular-nums; }
+.ut-hotel-ar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
+.ut-hol { display: grid; gap: 3px; }
+.ut-hol-sor { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 5px 8px; border-radius: 8px; font-size: 13px; }
+.ut-hol-sor:hover { background: var(--hover); }
+.ut-hol-sor.legjobb { background: var(--done-soft); }
+.ut-hol-sor.legjobb .ut-ar { color: var(--done); }
+.ut-hol-nev { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.ut-piac-lista { display: grid; gap: 3px; }
+.ut-piac-sor { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: center; font-size: 13px; padding: 2px 6px; border-radius: 8px; }
+.ut-piac-sor.legjobb { background: var(--done-soft); }
+.ut-piac-sor.legjobb .ut-sav-telt { background: var(--done); }
+.ut-korabbi-lista { display: grid; gap: 4px; }
+.ut-korabbi-sor { display: grid; grid-template-columns: minmax(110px, 1fr) 1.6fr auto minmax(110px, 0.9fr); gap: 10px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.ut-korabbi-sor:hover { background: var(--hover); }
+.ut-korabbi-sor.be { border-color: var(--accent-line); background: var(--accent-soft); }
+.ut-korabbi-sor:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ut-korabbi-ki { text-align: right; }
+.ut-megj { gap: 6px; font-size: 12px; }
 @media (max-width: 640px) {
   .ut-sor, .ut-sor-3, .ut-osszeg-sor { grid-template-columns: 1fr; }
   .ut-jarat { grid-template-columns: auto 1fr auto; }
@@ -1198,6 +1260,20 @@ button.lj-irat.ful-sor:hover { background: var(--hover); }
   .ut-arb-sor { grid-template-columns: 54px 1fr auto; }
   .ut-arb-sor .ut-elado, .ut-arb-sor .ut-elter { display: none; }
   .ut-osszeg-o b { font-size: 21px; }
+  .ut-fulek { grid-template-columns: 1fr 1fr; }
+  .ut-ful small { display: none; }
+  .ut-sor-4 { grid-template-columns: 1fr 1fr; }
+  .ut-jegy { grid-template-columns: 1fr; grid-template-areas: "ut" "info" "ar" "gombok"; }
+  .ut-jegy-ar { justify-items: start; }
+  .ut-hotel { grid-template-columns: 1fr; }
+  .ut-hotel-kep { width: 100%; height: 150px; }
+  .ut-hol-sor { grid-template-columns: 1fr auto; }
+  .ut-hol-sor > :last-child { grid-column: 1 / -1; justify-self: start; }
+  .ut-ablak { grid-template-columns: 1fr auto auto; }
+  .ut-ablak > small, .ut-ablak .ut-legi { display: none; }
+  .ut-korabbi-sor { grid-template-columns: 1fr auto; grid-template-areas: "hely ar" "datum datum" "ki ki"; gap: 2px 10px; }
+  .ut-korabbi-hely { grid-area: hely; } .ut-korabbi-sor .ut-ar { grid-area: ar; }
+  .ut-korabbi-datum { grid-area: datum; } .ut-korabbi-ki { grid-area: ki; text-align: left; }
 }
 
 /* ── SZÁLLÁSKÉPEK A JELENTÉSBEN (12-01) ── */

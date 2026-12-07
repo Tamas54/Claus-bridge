@@ -21,7 +21,7 @@ import utazas
 @pytest.fixture
 def ajto(monkeypatch):
     monkeypatch.setattr(api_kapu, "mcp_zarva", lambda: True)
-    monkeypatch.setattr(server, "_UTAZAS_FUTASOK", {})
+    monkeypatch.setattr(utazas, "FUTASOK", {})      # 12-07: a futáslista az utazas.py-ban (a kabin is azt használja)
 
 
 def test_a_kulso_eszkoz_leirasa_a_valos_szerverlistabol_keszul():
@@ -54,7 +54,7 @@ def test_gyors_muvelet_eredmenye_azonnal_jon_az_ures_parameterek_nelkul(ajto, mo
                                              felnott=2, ellenoriz=0)))
     assert v["csomagok"] == [1] and v["futas"].startswith("ut-") and "ido_mp" in v
     assert kapott == {"muvelet": "ut", "hova": "ATH", "hely": "Athens", "tol": "2027-05-01", "ig": "2027-05-31",
-                      "felnott": 2, "ellenoriz": 0}
+                      "felnott": 2, "ellenoriz": 0, "_forras": "MCP"}
 
 
 def test_hosszu_futas_azonositot_ad_ugyanaz_a_keres_nem_indul_ketszer_es_lekerdezheto(ajto, monkeypatch):
@@ -86,12 +86,12 @@ def test_ismeretlen_futas_kimondja_hogy_ujra_kell_inditani(ajto):
 
 
 def test_zart_ajto_nelkul_es_idegen_peldanynak_nem_megy(monkeypatch):
-    monkeypatch.setattr(server, "_UTAZAS_FUTASOK", {})
+    monkeypatch.setattr(utazas, "FUTASOK", {})
     monkeypatch.setattr(api_kapu, "mcp_zarva", lambda: False)
     assert "BRIDGE_MCP_ZARVA" in json.loads(asyncio.run(server.utazas(hova="ATH")))["hiba"]
     monkeypatch.setattr(api_kapu, "mcp_zarva", lambda: True)
     assert "saját példány" in json.loads(asyncio.run(server.utazas(hova="ATH", caller="lesesaal-idegen")))["hiba"]
-    assert server._UTAZAS_FUTASOK == {}
+    assert utazas.FUTASOK == {}
 
 
 def test_a_vegrehajt_minden_eredmenyhez_lekerdezesi_idot_tesz(monkeypatch):

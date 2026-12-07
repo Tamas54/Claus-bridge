@@ -20,7 +20,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
+import time
 from datetime import date, datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
@@ -1011,6 +1013,21 @@ ADO_NELKULI_PIAC = {"US": "az amerikai piacon az ár jellemzően adók és díja
                     "CA": "a kanadai piacon az ár jellemzően adók NÉLKÜL jelenik meg — a foglalási oldal végösszege dönt"}
 
 
+UT_PIAC_DB = 6
+
+
+def _piac_arak(ab: dict, db: int = UT_PIAC_DB) -> list[dict]:
+    """Az arbitrázs piacai röviden, ár szerint: [{piac, ar_huf}] — a legolcsóbb `db`, és a magyar mindig."""
+    arasok = [{"piac": s["piac"], "ar_huf": s["legolcsobb"]["ar_huf"]} for s in ab.get("piacok") or []
+              if s.get("legolcsobb")]
+    arasok.sort(key=lambda x: x["ar_huf"])
+    ki = arasok[:db]
+    hu = next((x for x in arasok if x["piac"] == "HU"), None)
+    if hu and hu not in ki:
+        ki.append(hu)
+    return ki
+
+
 async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: int = 7, felnott: int = 2,
              honnan="BUD", min_ertekeles: float = 8.5, piacok=None) -> dict:
     import datetime as dt
@@ -1029,14 +1046,23 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
                "hianyok": [f"az ünnep-figyelés nem futott: {type(e).__name__}"]}
     kereses = reptek + [x for x in kep.get("szomszed_repterek") or [] if x not in reptek] if len(reptek) == 1 else reptek
     r = await rugalmas(",".join(kereses), hova, tol, ig, min_ej, max_ej, felnott, True)
+    # 12-07 (a Kommandant: „látni kéne az ui-n … mikor repül a repcsi … megnyomhatóan linknek kéne vezetnie”): a
+    # Ryanair-naptár a visszaút indulását és a dátumos Ryanair-oldalt is tudja — ha az ablak legolcsóbbja Ryanair,
+    # ezek is mennek
+    ryan = {(u["honnan"], u["oda"], u["vissza"]): u for u in r.get("legjobb") or []}
     ablakok = []
     for g in ((r.get("minden_legitarsasag") or {}).get("ablakok") or []):
         if g.get("legolcsobb"):
+            ru = ryan.get((g["honnan"], g["oda"], g["vissza"]))
+            ru = ru if ru and "ryanair" in str(g["legolcsobb"].get("legitarsasag") or "").lower() else None
             ablakok.append({"honnan": g["honnan"], "oda": g["oda"], "vissza": g["vissza"],
                             "ar_fo_huf": g["legolcsobb"]["ar_fo_huf"],
                             "legitarsasag": g["legolcsobb"]["legitarsasag"],
                             "atszallas": g["legolcsobb"].get("atszallas"),
                             "menetido": g["legolcsobb"].get("menetido", ""), "indul": g["legolcsobb"].get("indul", ""),
+                            "erkezik": g["legolcsobb"].get("erkezik", ""),
+                            **({"vissza_indul": ru.get("vissza_indul", ""), "legitarsasag_link": ru.get("foglalas")}
+                               if ru else {}),
                             "kozvetlen": ({"ar_fo_huf": g["legolcsobb_kozvetlen"]["ar_fo_huf"],
                                            "legitarsasag": g["legolcsobb_kozvetlen"]["legitarsasag"]}
                                           if g.get("legolcsobb_kozvetlen") else None),
@@ -1045,6 +1071,7 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
         if not any((a["oda"], a["vissza"]) == (u["oda"], u["vissza"]) for a in ablakok):
             ablakok.append({"honnan": u["honnan"], "oda": u["oda"], "vissza": u["vissza"], "ar_fo_huf": u["ar_fo_huf"],
                             "legitarsasag": "Ryanair", "atszallas": 0, "indul": u.get("oda_indul", ""),
+                            "vissza_indul": u.get("vissza_indul", ""), "legitarsasag_link": u.get("foglalas"),
                             "foglalas": u.get("foglalas")})
     ablakok.sort(key=lambda a: a["ar_fo_huf"])
     for a in ablakok:
@@ -1109,8 +1136,11 @@ async def ut(hova: str, hely: str, tol: str, ig: str, min_ej: int = 3, max_ej: i
             "booking_foglalhato": e.get("allapot") == "foglalhato",
             "szallas_legjobb_ar": legjobb, "szallas_arak": arak[:4],
             "megtakaritas_a_magyar_piachoz_huf": ab.get("megtakaritas_a_magyar_piachoz_huf"),
-            "repulo": {k: a1.get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf", "ar_osszes_huf",
-                                               "indul", "atszallas", "menetido", "foglalas")},
+            # 12-07: a piaconkénti ár röviden (a kabin sávjaihoz) — a link csak a legjobbnál (`szallas_arak`)
+            "piac_arak": _piac_arak(ab),
+            "repulo": {**{k: a1.get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf",
+                                                  "ar_osszes_huf", "indul", "atszallas", "menetido", "foglalas")},
+                       **{k: a1[k] for k in ("erkezik", "vissza_indul", "legitarsasag_link") if a1.get(k)}},
             "osszesen_huf": a1["ar_osszes_huf"] + legjobb["ar_huf"],
             "ej_ar_huf": round(ae_ar / ej_szam),
             "ar_ertek": ar_ertek(j["ertekeles"], j["ertekelesek_szama"], ae_ar, ej_szam,
@@ -1453,6 +1483,155 @@ UTAZAS_DEF = {"type": "function", "function": {
     }, "required": ["muvelet"]}}}
 
 
+# ══ AZ ÚT-KERESÉSEK MEGŐRZÉSE + HÁTTÉRFUTÁS (12-07) ══════════════════════════════════════════════════════════
+# A Kommandant: „az alternatívák megjelenítésekor kellene látni az ui-n mi hol, hogyan elérhető, mikor repül a repcsi,
+# mely szállásokat javasol, ezekre megnyomhatóan linknek kéne vezetnie … valamilyen »megfoghatóvá« kéne válnia ennek a
+# workflownak.” Minden `ut` eredménye Postgresbe kerül (bárki indította: kabin, MCP, ügynök), és a kabin Utazás
+# nézete kártyákon mutatja; a válasz `kabin_link`-je oda visz.
+
+UT_SEMA = """
+CREATE TABLE IF NOT EXISTS utazas_ut_kereses (
+    id             bigserial PRIMARY KEY,
+    keresve        timestamptz NOT NULL DEFAULT now(),
+    forras         text NOT NULL,
+    hova           text NOT NULL,
+    hely           text NOT NULL,
+    tol            text,
+    ig             text,
+    felnott        integer,
+    honnan         text,
+    legolcsobb_huf integer,
+    eredmeny       jsonb NOT NULL
+)"""
+UT_LISTA_DB = 30
+#: DSN nélkül (teszt, helyi futás) memóriában
+_UT_MEM: list[dict] = []
+
+
+def kabin_link(kid: int) -> str:
+    alap = (os.environ.get("BRIDGE_PUBLIC_URL") or "").strip().rstrip("/")
+    return f"{alap}/app/?nezet=utazas&ut={int(kid)}"
+
+
+def _ut_sor(ki: dict, forras: str) -> dict:
+    rep = ((ki.get("csomagok") or [{}])[0].get("repulo") or {})
+    osszegek = [c["osszesen_huf"] for c in ki.get("csomagok") or [] if c.get("osszesen_huf")]
+    return {"forras": (forras or "ügynök")[:40], "hova": str(ki.get("hova") or "")[:8],
+            "hely": str(ki.get("hely") or "")[:120], "tol": ki.get("tol"), "ig": ki.get("ig"),
+            "felnott": ki.get("felnott"), "honnan": rep.get("honnan"),
+            "legolcsobb_huf": min(osszegek) if osszegek else None}
+
+
+def ut_ment(ki: dict, forras: str = "ügynök") -> int:
+    """Az `ut` eredménye a táblába (DSN nélkül memóriába) → az azonosító."""
+    import pgtar
+    sor = _ut_sor(ki, forras)
+    if not pgtar.van():
+        kid = len(_UT_MEM) + 1
+        _UT_MEM.append({"id": kid, "keresve": datetime.now(timezone.utc).isoformat(timespec="seconds"), **sor,
+                        "eredmeny": json.loads(json.dumps(ki, default=str))})
+        return kid
+    oszl = list(sor)
+    with pgtar.kapcsolat() as k:
+        pgtar.sema(k, "utazas_ut_kereses", UT_SEMA)
+        r = k.execute(f"INSERT INTO utazas_ut_kereses ({', '.join(oszl)}, eredmeny) "
+                      f"VALUES ({', '.join(['%s'] * len(oszl))}, %s) RETURNING id",
+                      [sor[o] for o in oszl] + [pgtar.jsonb(json.loads(json.dumps(ki, default=str)))]).fetchone()
+    return int(r["id"])
+
+
+def _rovid(sor: dict, legjobb, repulo) -> dict:
+    ki = {k: sor.get(k) for k in ("id", "forras", "hova", "hely", "tol", "ig", "felnott", "honnan", "legolcsobb_huf")}
+    ki["keresve"] = sor["keresve"].isoformat() if hasattr(sor.get("keresve"), "isoformat") else sor.get("keresve")
+    ki["legjobb"] = {k: (legjobb or {}).get(k) for k in ("szallas", "szint", "ertekeles", "osszesen_huf")} \
+        if legjobb else None
+    ki["repulo"] = {k: (repulo or {}).get(k) for k in ("honnan", "oda", "vissza", "legitarsasag", "ar_fo_huf")} \
+        if repulo else None
+    return ki
+
+
+def ut_lista(db: int = UT_LISTA_DB) -> list[dict]:
+    """A legutóbbi út-keresések röviden (a legújabb elöl)."""
+    import pgtar
+    db = max(1, min(int(db), 100))
+    if not pgtar.van():
+        return [_rovid(s, s["eredmeny"].get("legjobb_ar_ertek"), ((s["eredmeny"].get("csomagok") or [{}])[0])
+                       .get("repulo")) for s in reversed(_UT_MEM[-db:])]
+    with pgtar.kapcsolat() as k:
+        pgtar.sema(k, "utazas_ut_kereses", UT_SEMA)
+        sorok = k.execute("SELECT id, keresve, forras, hova, hely, tol, ig, felnott, honnan, legolcsobb_huf, "
+                          "eredmeny->'legjobb_ar_ertek' AS legjobb, eredmeny->'csomagok'->0->'repulo' AS repulo "
+                          "FROM utazas_ut_kereses ORDER BY id DESC LIMIT %s", (db,)).fetchall()
+    return [_rovid(s, s.get("legjobb"), s.get("repulo")) for s in sorok]
+
+
+def ut_egy(kid: int) -> dict | None:
+    """Egy mentett út-keresés teljes eredménye, a mentés adataival (`kereses`)."""
+    import pgtar
+    if not pgtar.van():
+        s = next((x for x in _UT_MEM if x["id"] == int(kid)), None)
+    else:
+        with pgtar.kapcsolat() as k:
+            pgtar.sema(k, "utazas_ut_kereses", UT_SEMA)
+            s = k.execute("SELECT * FROM utazas_ut_kereses WHERE id = %s", (int(kid),)).fetchone()
+    if not s:
+        return None
+    return {**(s["eredmeny"] or {}), "kereses": _rovid(s, None, None)}
+
+
+#: HÁTTÉRFUTÁS (12-01 óta a server.py MCP-eszközében; 12-07: a kabin is ezt használja). A teljes `ut` 2–4 perc: a hívó
+#: egy futás-azonosítót kap, és azzal kérdez rá. Egy folyamat fut (Procfile: `python server.py`), így a memóriabeli
+#: lista elég; újraindulás után a futás elveszik, és ezt a válasz ki is mondja (az eredmény addigra már a táblában van).
+FUTAS_MEGORZES_S = 3 * 3600
+FUTASOK: dict[str, dict] = {}
+
+
+def _futas_takarit() -> None:
+    most = time.time()
+    for fid, f in list(FUTASOK.items()):
+        if f["task"].done() and most - f["indult"] > FUTAS_MEGORZES_S:
+            FUTASOK.pop(fid, None)
+
+
+def futas_indit(args: dict) -> str:
+    """Háttérben indítja az eszközt (vagy a már futó azonos kérést adja vissza) → a futás azonosítója."""
+    _futas_takarit()
+    kulcs = json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+    for fid, f in FUTASOK.items():
+        if f["kulcs"] == kulcs and not f["task"].done():
+            return fid                     # a türelmetlen újrahívás ne terhelje kétszer a böngészőt
+    fid = f"ut-{os.urandom(4).hex()}"
+    FUTASOK[fid] = {"kulcs": kulcs, "muvelet": args.get("muvelet"), "indult": time.time(),
+                    "task": asyncio.create_task(vegrehajt(args))}
+    return fid
+
+
+async def futas_var(fid: str, var_s: float) -> dict:
+    """Legfeljebb `var_s` mp-ig vár. → az eredmény (`futas`, `ido_mp` mezővel), vagy {allapot: "fut"}, vagy
+    {error}, ha nincs ilyen futás."""
+    _futas_takarit()
+    f = FUTASOK.get(fid)
+    if f is None:
+        return {"futas": fid, "error": "nincs ilyen futás (lejárt, vagy a Bridge közben újraindult) — indítsd újra "
+                                       "a keresést"}
+    t = f["task"]
+    if not t.done() and var_s > 0:
+        await asyncio.wait({t}, timeout=var_s)
+    if not t.done():
+        return {"futas": fid, "allapot": "fut", "muvelet": f["muvelet"], "eltelt_mp": round(time.time() - f["indult"])}
+    if t.cancelled():
+        return {"futas": fid, "error": "a futás megszakadt — indítsd újra"}
+    if t.exception() is not None:
+        e = t.exception()
+        return {"futas": fid, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+    try:
+        adat = json.loads(t.result())
+    except ValueError:
+        return {"futas": fid, "error": "az eszköz nem JSON-t adott"}
+    return {"futas": fid, "ido_mp": round(time.time() - f["indult"]), **adat} if isinstance(adat, dict) \
+        else {"futas": fid, "eredmeny": adat}
+
+
 async def vegrehajt(args: dict) -> str:
     """Az `utazas` eszköz. Sosem dob: a hibát JSON-ban mondja ki."""
     a = args if isinstance(args, dict) else {}
@@ -1478,6 +1657,15 @@ async def vegrehajt(args: dict) -> str:
             ki = await ut(a["hova"], str(a["hely"]), a["tol"], a["ig"], int(a.get("min_ej") or 3),
                           int(a.get("max_ej") or 7), int(a.get("felnott") or 2), a.get("honnan") or "BUD",
                           float(a.get("min_ertekeles") or 8.5), piacok)
+            if ki.get("csomagok"):          # 12-07: megőrizve, a kabinban kártyákon (`kabin_link`)
+                try:
+                    kid = await asyncio.to_thread(ut_ment, ki, str(a.get("_forras") or "ügynök"))
+                    ki = {"kereses_id": kid, "kabin_link": kabin_link(kid), **ki}
+                    ki["megjegyzes"] += (" KABIN: a `kabin_link` a Kommandant felülete — ott kattintható kártyákon "
+                                         "látja a repülőt (időpontok), a szállásokat szintenként és a foglalási "
+                                         "linkeket: add tovább.")
+                except Exception as e:  # noqa: BLE001 — a mentés hibája ne vigye el az eredményt
+                    logger.warning("utazas ut: a mentés nem sikerült: %s", e)
         elif m == "szallasok":
             if not a.get("hely") or not a.get("checkin") or not a.get("checkout"):
                 return json.dumps({"error": "szallasok: kell `hely` (város/környék), `checkin` és `checkout`"},
