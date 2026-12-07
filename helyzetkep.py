@@ -37,6 +37,9 @@ logger = logging.getLogger("helyzetkep")
 KV_KULCS = "kozos_helyzetkep"
 FRISS_S = 3600              # legfeljebb ennyi másodpercenként (ha volt új üzenet)
 MAX_KAR = 2000              # a helyzetkép plafonja
+ROVID_KAR = 350             # a Faber rövid változata (a Kommandant, 12-07: „Fabernek pedig van épp elég dolga, neki
+                            # csak tényleg valami rövid kell”) — ugyanabból a modellhívásból, a „RÖVID:” sor
+ROVID_JEL = "RÖVID:"
 ANYAG_KAR = 600             # egy üzenetből ennyi megy a frissítéshez
 ANYAG_MAX = 40_000          # egy frissítés anyagának plafonja (a legújabbak maradnak)
 ELSO_ORA = 48               # az első frissítés ennyi órát néz vissza
@@ -58,8 +61,11 @@ RENDSZER = (
     "csatornánként egy bekezdés, „Csatorna:” kezdettel, 1–3 tömör sorban — miről volt szó, mi a döntés (ki döntött), "
     "mi a nyitott kérés vagy ígéret (ki mit vállalt), mi a következő lépés. Azonosítók (ügy, feladat, commit, link, "
     "név, szám) maradjanak. Ami 2 napnál régebbi ÉS lezárult, az essen ki; ami nyitott, maradjon. A rutin (állapot-"
-    "jelzés, nyugta) nem kell. SEMMIT ne találj ki; ha bizonytalan, írd úgy. Magyarul, legfeljebb {max} karakter. "
-    "Csak a helyzetképet add vissza.")
+    "jelzés, nyugta) nem kell. CSAK arról a csatornáról írj, ahol van mit mondani — az üres csatornát NE írd ki "
+    "(„nincs új üzenet” sor nem kell). SEMMIT ne találj ki; ha bizonytalan, írd úgy. Magyarul, legfeljebb {max} "
+    "karakter. A VÉGÉRE egy külön sor: „" + ROVID_JEL + " …” — a rendszer fejlesztőjének (Faber) legfeljebb "
+    "{rovid} karakterben: mi épül vagy élesedett most, ki min dolgozik, mi a nyitott fejlesztési kérés. Csak a "
+    "helyzetképet és ezt a sort add vissza.")
 
 
 def _kv():
@@ -202,6 +208,15 @@ def anyag(conn, eddig_id: int, most: datetime | None = None) -> tuple[list[str],
     return list(reversed(vagott)), int(sorok[-1]["id"])
 
 
+def szetvalaszt(valasz: str) -> tuple[str, str]:
+    """A modell válasza → (helyzetkép, a Faber rövid sora). A „RÖVID:” sor nélkül a rövid üres."""
+    t = str(valasz or "").strip()
+    i = t.rfind(ROVID_JEL)
+    if i < 0:
+        return t[:MAX_KAR], ""
+    return t[:i].strip()[:MAX_KAR], " ".join(t[i + len(ROVID_JEL):].split())[:ROVID_KAR]
+
+
 def esedekes(o: dict, most: datetime | None = None) -> bool:
     d = _ido(o.get("frissitve"))
     most = most or datetime.now(timezone.utc)
@@ -230,7 +245,7 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
             chat = llm_kapu.chat           # közvetlen Anthropic-kapu: kínai modell soha
         mai = most.astimezone(_budapest()).strftime("%Y-%m-%d %H:%M")
         payload = {"messages": [
-            {"role": "system", "content": RENDSZER.format(max=MAX_KAR)},
+            {"role": "system", "content": RENDSZER.format(max=MAX_KAR, rovid=ROVID_KAR)},
             {"role": "user", "content": (f"MOST: {mai} (Budapest)\n\nEDDIGI HELYZETKÉP:\n"
                                          f"{regi.get('szoveg') or '(még nincs)'}\n\nÚJ ÜZENETEK ({len(sorok)}):\n"
                                          + "\n".join(sorok))}],
@@ -240,10 +255,10 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
             logger.warning("helyzetkép: nem készült el: %s", (err or {}).get("code"))
             return None
         import llm_kapu
-        szoveg = llm_kapu.valasz_szoveg(data).strip()[:MAX_KAR]
+        szoveg, rovid = szetvalaszt(llm_kapu.valasz_szoveg(data))
         if not szoveg:
             return None
-        bej = {"szoveg": szoveg, "eddig_id": utolso, "frissitve": most.isoformat(),
+        bej = {"szoveg": szoveg, "rovid": rovid, "eddig_id": utolso, "frissitve": most.isoformat(),
                "uzenetek": int(regi.get("uzenetek") or 0) + len(sorok)}
         kv.ir(KV_KULCS, bej)
         logger.info("helyzetkép frissült: +%d üzenet, %d karakter", len(sorok), len(szoveg))
@@ -287,7 +302,8 @@ async def eszkoz(get_db, *, frissits: bool = False) -> dict:
     if not o.get("szoveg"):
         return {"helyzetkep": None, "megjegyzes": "még nincs helyzetkép (nem volt új üzenet, vagy a frissítés nem "
                                                   "sikerült)"}
-    return {"helyzetkep": o["szoveg"], "frissitve": o.get("frissitve"), "most_frissult": bool(uj),
+    return {"helyzetkep": o["szoveg"], "rovid": o.get("rovid") or "", "frissitve": o.get("frissitve"),
+            "most_frissult": bool(uj),
             "uzenetek_osszesen": o.get("uzenetek"),
             "megjegyzes": "Csatornánként: miről volt szó, döntés, nyitott kérés. Legfeljebb óránként frissül, ha volt "
                           "új üzenet (`frissits`=true: most). A szó szerinti részlet a `session_search`-csel kereshető "

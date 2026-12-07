@@ -130,7 +130,7 @@ def test_az_mcp_eszkoz_kerere_frissit_es_kimondja_az_idot(get_db, monkeypatch):
     assert _run(H.eszkoz(get_db))["helyzetkep"] is None and hatter == [get_db]   # azonnal válaszol, a frissítés háttérben
     _uzen(get_db, [(_ts(5), "web-claus", "cli-claus", "kérdés", "Mit beszélt a Kommandant a Feldwebellel?")])
     v = _run(H.eszkoz(get_db, frissits=True))
-    assert v["most_frissult"] and "Chania-út" in v["helyzetkep"] and v["frissitve"]
+    assert v["most_frissult"] and "Chania-út" in v["helyzetkep"] and v["frissitve"] and v["rovid"] == ""
     v2 = _run(H.eszkoz(get_db))
     assert not v2["most_frissult"] and v2["helyzetkep"] == v["helyzetkep"] and len(chat.hivasok) == 1
 
@@ -158,3 +158,17 @@ def test_a_gep_rest_utja_vedett():
     """A cli-Claus hookja munkáskulccsal olvassa (`X-Bridge-Key`) — belépés vagy kulcs nélkül nem nyílik."""
     import api_kapu
     assert api_kapu.vedett_e("/api/helyzetkep")
+
+
+def test_az_ures_csatorna_kimarad_es_a_fabernek_rovid_sor_jon(get_db):
+    """A Kommandant (12-07): az üres csatornát „nem kell kiírni”; „Fabernek … csak tényleg valami rövid kell”."""
+    kv = pgtar.MemKv()
+    _uzen(get_db, [(_ts(5), "faber", "kommandant", "faber:uzenet", "#34 élesítve")])
+    chat = Chat(valasz="Faber: #34 élesítve.\n\nRÖVID: a #34 (echolot ReadTimeout) élesítve; cli-Claus a helyzetképen dolgozik.")
+    b = _run(H.frissit(get_db, chat=chat, kv=kv, most=MOST))
+    assert b["szoveg"] == "Faber: #34 élesítve." and b["rovid"].startswith("a #34 (echolot ReadTimeout) élesítve")
+    rendszer = chat.hivasok[0][1]["messages"][0]["content"]
+    assert "üres csatornát NE írd ki" in rendszer and "RÖVID:" in rendszer
+    assert "RÖVID" not in H.blokk(claude_kor=True, kv=kv)                # a Feldwebel a teljeset látja, a sort nem
+    assert H.szetvalaszt("csak helyzetkép") == ("csak helyzetkép", "")
+    assert len(H.szetvalaszt("x\nRÖVID: " + "y" * 900)[1]) == H.ROVID_KAR
