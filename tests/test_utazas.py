@@ -1069,7 +1069,9 @@ def test_mas_legitarsasag_jaratara_nem_ragad_a_ryanair_ideje(monkeypatch, memtar
     """Ha ugyanarra az ablakra a Wizz a legolcsóbb, a Ryanair visszaút-ideje és linkje félrevezetne."""
     _ut_hamisok(monkeypatch, legi="Wizz Air")
     rep = json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES))))["csomagok"][0]["repulo"]
-    assert rep["erkezik"] == "08:40" and "vissza_indul" not in rep and "legitarsasag_link" not in rep
+    assert rep["erkezik"] == "08:40" and "vissza_indul" not in rep
+    # 12-07 este: a Wizz-járat a Wizz saját, dátumos foglalóoldalát kapja — nem a Ryanairét
+    assert rep["legitarsasag_link"].startswith("https://wizzair.com/") and rep["foglalas_hol"] == "Wizz Air"
 
 
 def test_piac_arak_a_legolcsobb_hat_es_a_magyar_mindig():
@@ -1168,3 +1170,148 @@ def test_kabin_ut_tervezo_a_kliensben():
     assert "utazasRajzol(S.ref.atirat, { el, api, olvas, ir, relativ, ertesit, ut: n.id })" in js
     assert "get('ut')" in js
     assert ".ut-hotel" in css and ".ut-hol-sor" in css and ".ut-korabbi-sor" in css
+
+
+# ══ 6. EGYSÉGES CSOMAG, FOGLALÓOLDALAK, ÖSSZEVETÉS (12-07 este) ═══════════════════════════════════════════════════
+# A Kommandant: „a google flights linkkel a user nem tud mit csinálni: az alapvetően a légitársaság foglalóoldalára
+# kéne vigyen. Vagy még jobb lenne, ha már kiválogattad, utána adna egy egységes csomagot, és onnan vinne linkekkel
+# egyenesen a foglalóoldalakra. Feltüntethetné azt is mennyit spórol.” — „már csak az utazó ügynökünknek kéne
+# ugyanazt tudnia mint neked”.
+
+def test_a_legitarsasag_sajat_foglalooldala_datummal():
+    r = U.legitarsasag_foglalas("Ryanair", "BUD", "PAR", "2027-04-02", "2027-04-06", 2)
+    assert r["hol"] == "Ryanair" and r["datumos"] and "destinationIata=BVA" in r["link"] and "adults=2" in r["link"]
+    w = U.legitarsasag_foglalas("Wizz Air", "BUD", "ATH", "2027-04-06", "2027-04-13", 2)
+    assert w["link"] == "https://wizzair.com/hu-hu/booking/select-flight/BUD/ATH/2027-04-06/2027-04-13/2/0/0/null"
+    assert U.legitarsasag_foglalas("Wizz Air", "BUD", "ATH", "2027-04-06", "", 1)["link"].endswith("/2027-04-06/null/1/0/0/null")
+    e = U.legitarsasag_foglalas("easyJet", "BUD", "MXP", "2027-04-06", "2027-04-13", 2)
+    assert e["hol"] == "easyJet" and "dd=2027-04-06" in e["link"] and "apax=2" in e["link"]
+    a = U.legitarsasag_foglalas("Aegean", "BUD", "ATH", "2027-04-06", "2027-04-13", 2)
+    assert a == {"link": "https://en.aegeanair.com/", "hol": "Aegean", "datumos": False}
+    assert U.legitarsasag_foglalas("Wizz Air, Ryanair", "BUD", "ATH", "2027-04-06", "2027-04-13") is None   # két jegy
+    assert U.legitarsasag_foglalas("Ismeretlen Air", "BUD", "ATH", "2027-04-06") is None
+    assert U.legitarsasag_foglalas("Pilot Airways", "BUD", "ATH", "2027-04-06") is None       # a „lot” csak szóként
+
+
+def _csomagos_eredmeny():
+    rep = {"honnan": "BTS", "oda": "2027-04-14", "vissza": "2027-04-21", "legitarsasag": "Wizz Air", "ar_fo_huf": 32_117,
+           "ar_osszes_huf": 64_234, "indul": "17:55", "atszallas": 0, "foglalas": "https://www.google.com/travel/flights?q=x"}
+
+    def c(nev, szint, arak, ae):
+        return {"szint": szint, "szallas": nev, "ertekeles": 9.5, "ertekelesek_szama": 844, "fekves": "Chania, 0,3 km-re",
+                "repulo": dict(rep), "szallas_arak": arak, "szallas_legjobb_ar": arak[0], "ar_ertek": ae,
+                "osszesen_huf": 64_234 + arak[0]["ar_huf"], "ej_ar_huf": 40_000}
+    splanzia = c("Splanzia", "kényelmes", [
+        {"hol": "Expedia — US piac (Trivago)", "ar_huf": 261_903, "link": "https://t/us", "piac": "US", "figyelem": "adó nélkül"},
+        {"hol": "Hotels.com — TR piac (Trivago)", "ar_huf": 262_367, "link": "https://t/tr", "piac": "TR",
+         "feltetelek": ["Kahvaltı dâhil"]},
+        {"hol": "ZenHotels.com (Trivago, magyar piac)", "ar_huf": 307_973, "link": "https://t/hu"}], 0.44)
+    manos = c("Urban Studio's Manos 1", "takarékos", [
+        {"hol": "Airbnb (Trivago, magyar piac)", "ar_huf": 142_485, "link": "https://t/airbnb"}], 0.85)
+    kydon = c("Kydon", "kényelmes", [
+        {"hol": "ZenHotels.com (Trivago, magyar piac)", "ar_huf": 315_688, "link": "https://t/zen"},
+        {"hol": "Booking.com (ellenőrizve)", "ar_huf": 350_735, "link": "https://www.booking.com/hotel/gr/kydon.hu.html"}], 0.39)
+    return {"muvelet": "ut", "hova": "CHQ", "hely": "Chania", "felnott": 2, "csomagok": [manos, splanzia, kydon],
+            "legjobb_ar_ertek": {"szallas": "Splanzia"},
+            "repulo_ablakok": [dict(rep), {**rep, "legitarsasag": "Ryanair", "oda": "2027-04-16", "vissza": "2027-04-20"}]}
+
+
+def test_az_egyseges_csomag_a_foglalooldalakra_visz_es_kimondja_a_megtakaritast():
+    r = U.ut_kiegeszit(_csomagos_eredmeny())
+    a = r["ajanlott_csomag"]
+    assert a["szallas"] == "Splanzia" and a["ej"] == 7
+    assert a["repulo"]["foglalas_hol"] == "Wizz Air" and a["repulo"]["foglalas_link"].startswith("https://wizzair.com/")
+    # az amerikai ár adó nélküli lehet: a foglalás az adóval mutatott legolcsóbb (török piac), az amerikai csak „még olcsóbb lehet”
+    assert a["szallas_foglalas"]["hol"].startswith("Hotels.com — TR") and a["osszesen_huf"] == 64_234 + 262_367
+    assert a["megtakaritas"] == {"huf": 307_973 - 262_367, "mihez": "ZenHotels.com (Trivago, magyar piac)", "alap_huf": 307_973}
+    assert a["meg_olcsobb_lehet"]["ar_huf"] == 261_903 and a["ar_ertek_repulovel"] > 0
+    kydon = r["csomagok"][2]
+    assert kydon["megtakaritas"]["mihez"] == "Booking.com (ellenőrizve)" and kydon["megtakaritas"]["huf"] == 350_735 - 315_688
+    assert "megtakaritas" not in r["csomagok"][0]                            # csak egy ár: nincs mihez mérni
+    assert r["repulo_ablakok"][1]["foglalas_hol"] == "Ryanair" and "dateOut=2027-04-16" in r["repulo_ablakok"][1]["legitarsasag_link"]
+    assert U.ut_kiegeszit(json.loads(json.dumps(r))) == r                    # idempotens (a régi mentett eredményre is fut)
+
+
+def test_osszevet_celok_orszagbol_es_listabol():
+    assert U.osszevet_celok("PMO,nap:Napoli", "") == [("PMO", "Palermo"), ("NAP", "Napoli")]
+    ki = U.osszevet_celok("", "IT,GR")
+    assert len(ki) == 8 and ki[:4] == [("BRI", "Bari"), ("ATH", "Athens"), ("CTA", "Catania"), ("CHQ", "Chania")]
+    assert U.osszevet_celok("BRI", "IT")[:2] == [("BRI", "Bari"), ("CTA", "Catania")]          # nincs kétszer
+    with pytest.raises(ValueError, match="helyet"):
+        U.osszevet_celok("XYZ", "")
+    with pytest.raises(ValueError, match="ismeretlen ország"):
+        U.osszevet_celok("", "IT,ZZ")
+
+
+def test_osszevet_rangsort_ad_varosonkent_megorzi_es_az_egyik_hibaja_nem_viszi_el(monkeypatch, memtar):
+    hivasok = []
+
+    async def ut(hova, hely, tol, ig, min_ej, max_ej, felnott, honnan, min_ert):
+        hivasok.append(hova)
+        if hova == "ATH":
+            raise RuntimeError("Google-blokk")
+        r = _csomagos_eredmeny()
+        r.update(hova=hova, hely=hely)
+        if hova == "PMO":                                    # Palermóban olcsóbb a szállás → jobb ár/érték
+            for c in r["csomagok"]:
+                for x in c["szallas_arak"]:
+                    x["ar_huf"] //= 2
+        return r
+    monkeypatch.setattr(U, "ut", ut)
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "osszevet", "celok": "CHQ,PMO,ATH", "tol": "2027-03-20",
+                                            "ig": "2027-04-30", "felnott": 2, "_forras": "MCP"})))
+    assert sorted(hivasok) == ["ATH", "CHQ", "PMO"]
+    assert [x["hova"] for x in v["rangsor"]] == ["PMO", "CHQ", "ATH"] and v["legjobb"]["hova"] == "PMO"
+    pmo = v["rangsor"][0]
+    assert pmo["kabin_link"].startswith("https://bridge.pelda.hu/app/?nezet=utazas&ut=")
+    assert pmo["ajanlott"]["repulo_hol"] == "Wizz Air" and pmo["ajanlott"]["szallas_foglalas"] == "https://t/tr"
+    assert "BTS → CHQ" not in pmo["ajanlott"]["repulo"] and "BTS → PMO ápr. 14. (Sze) 17:55" in pmo["ajanlott"]["repulo"]
+    assert "kényelmes" in pmo["alternativak"] or "takarékos" in pmo["alternativak"]
+    assert "Google-blokk" in v["rangsor"][2]["hiba"] and "kabin_link" not in v["rangsor"][2]
+    assert {s["forras"] for s in U.ut_lista()} == {"MCP"} and len(U.ut_lista()) == 2
+    assert len(json.dumps(v, ensure_ascii=False)) < 6_000                     # rövid: a részletek a kabinban
+    assert "error" in json.loads(asyncio.run(U.vegrehajt({"muvelet": "osszevet", "tol": "2027-03-20", "ig": "2027-04-30"})))
+
+
+def test_a_kabin_link_abszolut_a_railway_domainjevel_is(monkeypatch):
+    monkeypatch.delenv("BRIDGE_PUBLIC_URL", raising=False)
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "claus-bridge.up.railway.app")
+    assert U.kabin_link(7) == "https://claus-bridge.up.railway.app/app/?nezet=utazas&ut=7"
+    monkeypatch.delenv("RAILWAY_PUBLIC_DOMAIN")
+    assert U.kabin_link(7) == "/app/?nezet=utazas&ut=7"
+
+
+def test_a_mentett_regi_eredmeny_olvasaskor_megkapja_a_csomagot(monkeypatch, memtar):
+    kid = U.ut_ment(_csomagos_eredmeny(), "MCP")
+    assert U.ut_egy(kid)["ajanlott_csomag"]["szallas"] == "Splanzia"
+
+
+def test_az_ugynok_utasitasa_es_a_kabin_az_egyseges_csomagot_mutatja():
+    import feladat_ugynok
+    forras = Path(feladat_ugynok.__file__).read_text(encoding="utf-8")
+    assert "`utazas` osszevet" in forras and "ajanlott_csomag" in forras and "LÉGITÁRSASÁG foglalóoldalának" in forras
+    d = U.UTAZAS_DEF["function"]
+    assert "osszevet" in d["parameters"]["properties"]["muvelet"]["enum"] and "muvelet=osszevet" in d["description"]
+    assert "ajanlott_csomag" in d["description"]
+    modul = (Path(__file__).parent.parent / "static" / "app" / "utazas.js").read_text(encoding="utf-8")
+    for szo in ("function csomagKartya", "Ennyit spórolsz", "Ezt választom", "Repülőjegy: ", "ut-szint-chipek",
+                "tUrlapDoboz", "Korábbi keresések ("):
+        assert szo in modul, szo
+
+
+def test_ha_a_legolcsobb_piac_ado_nelkuli_a_legolcsobb_ados_kulfoldi_piac_is_ott_van(monkeypatch, memtar):
+    """12-07, Chania, Splanzia: US 261 903 (adó nélkül lehet), TR 262 367, HU 307 973 — a csomag a török áron megy,
+    nem a magyaron, és kimondja a 45 606 Ft megtakarítást."""
+    _ut_hamisok(monkeypatch)
+
+    async def arbitrazs(nev, ci, co, felnott, piacok, trivago_id=None):
+        arak = {"US": 150_000, "TR": 160_000, "BR": 170_000, "HU": 190_000}      # a Booking (a hamisban) 203 000
+        return {"piacok": [{"piac": p, "legolcsobb": {"elado": "Hotels.com", "ar_huf": a, "link": f"https://t/{p}"}}
+                           for p, a in sorted(arak.items(), key=lambda kv: kv[1])],
+                "megtakaritas_a_magyar_piachoz_huf": 40_000}
+    monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
+    v = json.loads(asyncio.run(U.vegrehajt(dict(UT_KERES))))
+    c = next(x for x in v["csomagok"] if x["szallas"] == "Bontà")
+    assert [x.get("piac") for x in c["szallas_arak"] if x.get("piac")] == ["US", "TR"]
+    assert c["foglalas"]["piac"] == "TR" and c["csomag_ar_huf"] == 2 * 21_030 + 160_000
+    assert c["megtakaritas"] == {"huf": 203_000 - 160_000, "mihez": "Booking.com (ellenőrizve)", "alap_huf": 203_000}

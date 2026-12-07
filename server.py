@@ -7635,7 +7635,7 @@ async def utazas(muvelet: str = "ut", hova: str = "", hely: str = "", tol: str =
                  vissza: str = "", checkin: str = "", checkout: str = "", min_ertekeles: float = 0,
                  max_ar_ej: int = 0, ellenoriz: int = -1, nev: str = "", url: str = "", ellatas: str = "",
                  ejszaka: int = 0, indulas: str = "", tipus: str = "", piacok: str = "", futas: str = "",
-                 caller: str = "") -> str:
+                 celok: str = "", orszag: str = "", caller: str = "") -> str:
     import api_kapu
     if not api_kapu.mcp_zarva():
         return json.dumps({"hiba": "az utazas a Bridge MCP-ajtajának zárása után kapcsol be (BRIDGE_MCP_ZARVA=1)"},
@@ -7650,14 +7650,16 @@ async def utazas(muvelet: str = "ut", hova: str = "", hely: str = "", tol: str =
                  "max_ej": max_ej, "felnott": felnott, "honnan": honnan, "oda": oda, "vissza": vissza,
                  "checkin": checkin, "checkout": checkout, "min_ertekeles": min_ertekeles, "max_ar_ej": max_ar_ej,
                  "ellenoriz": ellenoriz if ellenoriz >= 0 else None, "nev": nev, "url": url, "ellatas": ellatas,
-                 "ejszaka": ejszaka, "indulas": indulas, "tipus": tipus, "piacok": piacok}
+                 "ejszaka": ejszaka, "indulas": indulas, "tipus": tipus, "piacok": piacok, "celok": celok,
+                 "orszag": orszag}
         args = {k: v for k, v in nyers.items() if v not in ("", 0, None)}
         if nyers["ellenoriz"] == 0:
             args["ellenoriz"] = 0
         args["_forras"] = "MCP"        # 12-07: a mentett út-keresésen látszik, ki indította
         adat = await _utazas_mod.futas_var(_utazas_mod.futas_indit(args), UTAZAS_MCP_VAR_S)
     if adat.get("allapot") == "fut":
-        adat["teendo"] = f"Még fut (a teljes `ut` 2–4 perc). Kérdezd újra: utazas(futas=\"{adat['futas']}\")."
+        adat["teendo"] = (f"Még fut (a teljes `ut` 2–4 perc, az `osszevet` 5–8). Kérdezd újra: "
+                          f"utazas(futas=\"{adat['futas']}\").")
     return json.dumps(adat, ensure_ascii=False, default=str)
 
 

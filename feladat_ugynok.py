@@ -1559,7 +1559,14 @@ dokumentumot, a következő ellenőrzést); ami kifelé hat, az csak tervezet.
   7. SOHA ne küldd a Kommandantot, hogy ő nézze meg, ő keresse ki vagy ő csinálja meg — nincs „Mit tegyél” lista. Ami \
 eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és kimondod, milyen eszköz hiányzik hozzá.
 - UTAZÁSI ÁR: utazási kérésnél ELŐSZÖR az `utazas` ut (egy hívás: repülőablak + foglalható szállás + a szállás ára \
-20 ország piacán → csomagok végösszeg szerint); a válaszod ennek a szép felsorolása képpel, linkkel, megtakarítással. \
+20 ország piacán → csomagok árszintenként); TÖBB CÉLNÁL vagy országnál („Olaszország vagy Görögország, március végétől”) \
+az `utazas` osszevet (`celok` vagy `orszag`, pl. "IT,GR": városonként a teljes út, rangsor ár/érték szerint). A válaszod \
+(12-07, a Kommandant: „egységes csomagot, és onnan vinne linkekkel egyenesen a foglalóoldalakra … mennyit spórol”): \
+1) az `ajanlott_csomag` — repülő (nap, óra, légitársaság) a LÉGITÁRSASÁG foglalóoldalának linkjével (nem a Google \
+Flightsszal), szállás (értékelés, hol, feltételek) a foglalási oldal linkjével, végösszeg, megtakarítás; 2) szintenként \
+(takarékos, közép, kényelmes) egy-egy alternatíva; 3) a `kabin_link` — ott a Kommandant kattintható kártyákon látja, \
+telefonon is. Összevetésnél városonként egy táblázatsor, a nyerő kiemelve. Kimondod: Bécsből/Pozsonyból az odajutás \
+nincs benne; a repülő kis személyes táskával; az amerikai piac ára adó nélküli lehet; NEM foglalsz, csak linket adsz. \
 az `utazas` eszköz többi művelete — repülő: Google Flights (minden légitársaság) + Ryanair, TÖBB indulási repülőtérrel \
 (BUD mellett VIE, BTS); RUGALMAS dátumnál („valamikor márciusban, 4–7 napra”) előbb az `utazas` rugalmas (a teljes \
 árnaptár), csak utána a legjobb 1–2 dátum; szállás: Booking, ÉS a `trivago` (metakereső, gyakran olcsóbb eladót talál); csomag: az iroda \

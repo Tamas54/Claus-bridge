@@ -844,10 +844,10 @@ def _kor_kifele(kor: dict) -> dict:
 # A Kommandant: „kéne egy jó kis ui is neki” — az `utazas` eszköz (utazas.py) a kabinból: repülő (Google Flights +
 # Ryanair), szállás (Booking), csomag (irodák), földrajzi arbitrázs (Trivago piaconként). Csak olvas: árat kér le
 # nyilvános oldalakról, semmit nem foglal, nem küld. Egy kérés 15–90 mp (böngésző-render).
-UTAZAS_MUVELETEK = frozenset({"ut", "repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"})
+UTAZAS_MUVELETEK = frozenset({"ut", "osszevet", "repulo", "rugalmas", "szallasok", "szallas", "csomag", "arbitrazs"})
 UTAZAS_MEZOK = frozenset({"muvelet", "tipus", "honnan", "hova", "oda", "vissza", "checkin", "checkout", "felnott", "url",
                           "nev", "ellatas", "ejszaka", "indulas", "piacok", "tol", "ig", "min_ej", "max_ej", "hely",
-                          "min_ertekeles", "max_ar_ej", "ellenoriz"})
+                          "min_ertekeles", "max_ar_ej", "ellenoriz", "celok", "orszag"})
 
 
 #: 12-07: a teljes `ut` 2–4 perc — háttérfutás (utazas.futas_indit), a kabin `{futas}`-szal kérdez rá; egy kérés
@@ -870,7 +870,7 @@ async def api_utazas(request: Request):
         return JSONResponse({"error": "ismeretlen művelet"}, status_code=400)
     args = {k: (v if isinstance(v, (int, float)) else str(v)[:500]) for k, v in body.items()
             if k in UTAZAS_MEZOK and v not in (None, "")}
-    if args["muvelet"] == "ut":
+    if args["muvelet"] in ("ut", "osszevet"):
         return JSONResponse(await utazas.futas_var(utazas.futas_indit({**args, "_forras": "kabin"}),
                                                    UTAZAS_KABIN_VAR_S))
     try:
