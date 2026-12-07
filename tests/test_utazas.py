@@ -1331,3 +1331,57 @@ def test_nem_utazasi_mondat_nem_tolti_be_az_utazast(uzenet):
     from feldwebel import eszkoz_ut
     norm = "".join(c for c in unicodedata.normalize("NFKD", uzenet.lower()) if not unicodedata.combining(c))
     assert not re.search(eszkoz_ut.KATEGORIAK["web_melyebb"]["minta"], norm)
+
+
+def test_az_engine_gf_kerese_sorban_all_es_a_foglalt_kulcsra_ujraprobal(monkeypatch):
+    """12-07 este, éles `osszevet` (IT+GR): „this key already has 2 requests in flight” — a GF-ablakok a böngészőre
+    estek. Most legfeljebb GF_ENGINE_PARHUZAM fut egyszerre, és a foglalt kulcsra rövid várakozás után újrapróba."""
+    import engine_client as E
+    monkeypatch.setattr(U, "_gf_engine", _VALODI_GF_ENGINE)
+    monkeypatch.setattr(U, "GF_ENGINE_UJRA_S", (0.01, 0.01))
+    monkeypatch.setattr(E, "enabled", lambda: True)
+    egyszerre, csucs, hivasok = 0, 0, []
+    lap = _olvas("gflights_engine_bri_1207.md")
+
+    async def hivas(muv, args, max_chars=0):
+        nonlocal egyszerre, csucs
+        egyszerre += 1
+        csucs = max(csucs, egyszerre)
+        hivasok.append(args["url"])
+        try:
+            await asyncio.sleep(0.01)
+            if args["url"].endswith("foglalt") and hivasok.count(args["url"]) == 1:
+                return {"error": "this key already has 2 requests in flight (search/scrape/map/extract)"}
+            return {"data": {"markdown": lap}}
+        finally:
+            egyszerre -= 1
+    monkeypatch.setattr(E, "hivas", hivas)
+
+    async def menet():
+        return await asyncio.gather(*(U._gf_engine(f"https://gf/{i}") for i in range(6)), U._gf_engine("https://gf/foglalt"))
+    ki = asyncio.run(menet())
+    assert all(U.jaratok_elemez(x)["jaratok"] for x in ki)
+    assert csucs <= U.GF_ENGINE_PARHUZAM and hivasok.count("https://gf/foglalt") == 2
+
+
+def test_gyanus_booking_talalathoz_nem_mer_megtakaritast_es_a_majdnem_ugyanannyi_kulfoldi_helyett_magyar():
+    """12-07 este, a Leutnant éles próbája (Athén, NOOS Acropolis): Airbnb ID-piac 113 664, magyar 113 695, a Booking-
+    „találat” 499 960 (más szállás/szoba) → hamis 386 ezres megtakarítás és egy indonéz link 31 Ft-ért."""
+    r = _csomagos_eredmeny()
+    r["csomagok"][0]["szallas_arak"] = [
+        {"hol": "Airbnb — US piac (Trivago)", "ar_huf": 93_134, "link": "https://t/us", "piac": "US", "figyelem": "adó"},
+        {"hol": "Airbnb — ID piac (Trivago)", "ar_huf": 113_664, "link": "https://t/id", "piac": "ID"},
+        {"hol": "Airbnb (Trivago, magyar piac)", "ar_huf": 113_695, "link": "https://t/hu"},
+        {"hol": "Booking.com (ellenőrizve)", "ar_huf": 499_960, "link": "https://www.booking.com/x"}]
+    c = U.ut_kiegeszit(r)["csomagok"][0]
+    assert c["foglalas"]["link"] == "https://t/hu" and "megtakaritas" not in c
+    # a rendes Booking-felár (Catania Inn: magyar 161 700, Booking 268 065 = 1,66×) továbbra is megtakarítás
+    r = _csomagos_eredmeny()
+    r["csomagok"][0]["szallas_arak"] = [{"hol": "Hotel weboldala (Trivago, magyar piac)", "ar_huf": 161_700, "link": "https://t/hu"},
+                                        {"hol": "Booking.com (ellenőrizve)", "ar_huf": 268_065, "link": "https://www.booking.com/y"}]
+    assert U.ut_kiegeszit(r)["csomagok"][0]["megtakaritas"]["huf"] == 268_065 - 161_700
+
+
+def test_az_osszevet_repulo_sora_kimondja_a_letszamot():
+    r = U.ut_kiegeszit(_csomagos_eredmeny())
+    assert "64234 Ft (2 főre, oda-vissza)" in U._ut_rovid(r)["ajanlott"]["repulo"]

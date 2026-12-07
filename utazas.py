@@ -157,6 +157,23 @@ def gf_md_szoveg(md: str) -> str:
 _GF_ENGINE_OK: dict = {}
 
 
+#: 12-07 este (éles `osszevet`, Olaszország + Görögország): az Engine-kulcs egyszerre 2 kérést enged („this key
+#: already has 2 requests in flight”) — a párhuzamos ablakok (2 város × 4 ablak) a böngészőre estek, 15–45 mp-cel
+#: ablakonként a ~2 helyett, és a Google-blokk kockázatával. Most a 2 helyért sorban állnak, és a „foglalt” válaszra
+#: (a kulcsot más is használhatja) rövid várakozás után újra próbál, mielőtt a böngésző jön.
+GF_ENGINE_PARHUZAM = 2
+GF_ENGINE_FOGLALT = re.compile(r"requests? in flight|too many (concurrent|requests)|rate.?limit", re.I)
+GF_ENGINE_UJRA_S = (1.5, 3.0)
+_GF_ENGINE_SOR: dict = {}
+
+
+def _gf_engine_sor() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    if _GF_ENGINE_SOR.get("loop") is not loop:
+        _GF_ENGINE_SOR.update(loop=loop, sem=asyncio.Semaphore(GF_ENGINE_PARHUZAM))
+    return _GF_ENGINE_SOR["sem"]
+
+
 async def _gf_engine(url: str) -> str:
     """A Google Flights lap az Echolot Engine sima http-útján (SOCS-sütivel), a JARAT-nak való szövegként; "" ha az
     Engine nincs bekötve, hibázott, vagy a lap nem adott járatot (az ok: `_GF_ENGINE_OK[url]`). Sosem dob."""
@@ -166,9 +183,16 @@ async def _gf_engine(url: str) -> str:
         if not E.enabled():
             ok = "nincs bekötve"
             return ""
-        d = await asyncio.wait_for(E.hivas("scrape", {"url": url, "formats": ["markdown"], "onlyMainContent": False,
-                                                      "proxy": "basic", "headers": dict(GF_ENGINE_FEJLEC)},
-                                           max_chars=300_000), GF_ENGINE_TIMEOUT_S)
+        async with _gf_engine_sor():
+            for varj in (0.0, *GF_ENGINE_UJRA_S):
+                if varj:
+                    await asyncio.sleep(varj)
+                d = await asyncio.wait_for(E.hivas("scrape", {"url": url, "formats": ["markdown"],
+                                                              "onlyMainContent": False, "proxy": "basic",
+                                                              "headers": dict(GF_ENGINE_FEJLEC)},
+                                                   max_chars=300_000), GF_ENGINE_TIMEOUT_S)
+                if not (isinstance(d, dict) and GF_ENGINE_FOGLALT.search(str(d.get("error") or ""))):
+                    break
         if not isinstance(d, dict) or d.get("error"):
             ok = f"hiba: {(d or {}).get('error') if isinstance(d, dict) else '?'}"
             return ""
@@ -1494,6 +1518,12 @@ def _nap(iso: str | None) -> str:
     return f"{HONAPOK[d.month - 1]}. {d.day}. ({HET_NAPJAI[d.weekday()]})"
 
 
+#: a magyar piac ezen belül (vagy 1000 Ft-on belül) „ugyanannyi” — akkor a magyar oldalon foglaljon
+MAGYAR_TURES = 0.01
+#: a Booking-„ellenőrzött” ár ennél többszöröse a magyar piacinak: más szállás vagy szoba — nem mérünk hozzá
+BOOKING_GYANUS_SZOROS = 2.0
+
+
 def ut_kiegeszit(r: dict) -> dict:
     """Az `ut` eredménye a foglaláshoz: a repülő a légitársaság foglalóoldalára, csomagonként a foglalandó szállás-ajánlat
     (az ADÓVAL mutatott legolcsóbb — az amerikai ár adó nélküli lehet), a csomag ára, a megtakarítás (a Booking.com
@@ -1510,10 +1540,18 @@ def ut_kiegeszit(r: dict) -> dict:
         f = next((x for x in arak if not x.get("figyelem")), arak[0] if arak else None)
         if not f:
             continue
+        hu = next((x for x in arak if "magyar piac" in str(x.get("hol", ""))), None)
+        # 12-07 este (Leutnant, Athén): az indonéz piac 31 Ft-tal volt olcsóbb a magyarnál — ilyenkor a magyar oldal
+        if hu and f is not hu and hu["ar_huf"] - f["ar_huf"] <= max(1000, hu["ar_huf"] * MAGYAR_TURES):
+            f = hu
         c["foglalas"] = f
         c["csomag_ar_huf"] = int((c.get("repulo") or {}).get("ar_osszes_huf") or 0) + int(f["ar_huf"])
-        alap = next((x for x in arak if str(x.get("hol", "")).startswith("Booking.com (ellenőrizve)")), None) or \
-            next((x for x in arak if "magyar piac" in str(x.get("hol", ""))), None)
+        bk = next((x for x in arak if str(x.get("hol", "")).startswith("Booking.com (ellenőrizve)")), None)
+        # 12-07 este (Athén, NOOS Acropolis): Airbnb 113 695 Ft, a Booking-„találat” 499 960 — más szállás vagy szoba;
+        # ebből lett egy hamis 386 ezres megtakarítás. A Booking ára a magyar piacinak rendesen 0,9–1,7-szerese.
+        if bk and bk["ar_huf"] > BOOKING_GYANUS_SZOROS * (hu or f)["ar_huf"]:
+            bk = None
+        alap = bk or hu
         if alap and alap["ar_huf"] > f["ar_huf"]:
             c["megtakaritas"] = {"huf": alap["ar_huf"] - f["ar_huf"], "mihez": alap["hol"], "alap_huf": alap["ar_huf"]}
         else:
@@ -1611,7 +1649,7 @@ def _ut_rovid(r: dict) -> dict:
         "repulo": (f"{rep.get('honnan')} → {r.get('hova')} {_nap(rep.get('oda'))}"
                    f"{' ' + rep['indul'] if rep.get('indul') else ''}{'–' + rep['erkezik'] if rep.get('erkezik') else ''}, "
                    f"vissza {_nap(rep.get('vissza'))}{' ' + rep['vissza_indul'] if rep.get('vissza_indul') else ''} · "
-                   f"{rep.get('legitarsasag')} · {rep.get('ar_osszes_huf')} Ft"),
+                   f"{rep.get('legitarsasag')} · {rep.get('ar_osszes_huf')} Ft ({r.get('felnott') or 2} főre, oda-vissza)"),
         "repulo_foglalas": rep.get("foglalas_link"), "repulo_hol": rep.get("foglalas_hol"),
         "szallas_hol": a["szallas_foglalas"].get("hol"), "szallas_ar_huf": a["szallas_foglalas"].get("ar_huf"),
         "szallas_foglalas": a["szallas_foglalas"].get("link"),
