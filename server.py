@@ -12402,13 +12402,15 @@ async def capture_send_email(
 
 @mcp.tool()
 async def capture_inbox(limit: int = 10, query: str = "is:unread category:primary",
-                        caller: str = "") -> str:
+                        caller: str = "", torzs: int = 0) -> str:
     """Read Gmail inbox messages without triggering capture events. For browsing email.
 
     Args:
         limit: Max messages (default 10)
         query: Gmail search query (default: unread primary)
         caller: Instance ID for permission check
+        torzs: >0 → each message carries its FULL text (`body`, at most this many chars) and `erkezett_utc` instead of
+            the ~200-char snippet; 0 = snippet only (default)
     """
     denied = _enforce(caller, "capture_inbox")
     if denied:
@@ -12439,6 +12441,11 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
                 "snippet": msg.get("snippet", ""),
                 "attachments": att_info,
             })
+            if torzs:   # 12-08 (Faber #35): a teljes levélszöveg a kivonat helyett (levelolvaso.py)
+                import levelolvaso
+                messages[-1].pop("snippet")
+                messages[-1].update(levelolvaso.torzs_mezok(_gmail_torzs_szoveg(payload, msg.get("snippet", "")),
+                                                            torzs, msg.get("internalDate")))
         return json.dumps({"count": len(messages), "messages": messages}, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"error": str(e)})
