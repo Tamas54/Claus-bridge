@@ -190,6 +190,13 @@ TOOLS = [
             "message_id": {"type": "string", "description": "Gmail message ID (gmail_search eredményéből)"},
             "attachment_index": {"type": "integer", "description": "Hanyadik csatolmány (0 = első)", "default": 0},
         }, "required": ["message_id"]}}},
+    # ── Studio-dokumentum Markdownból (12-08 este): a nyers wordcraft-építés háromszor bukott egy felkészítőnél ──
+    {"type": "function", "function": {
+        "name": "studio_dokumentum", "description": "ÚJ Word-dokumentum a Studióban Markdownból (címsorok, listák, táblázat, félkövér), egy hívással, AI-lépés nélkül; az eredményben az edit_url.",
+        "parameters": {"type": "object", "properties": {
+            "cim": {"type": "string", "description": "A dokumentum címe (a fájl neve is ez)"},
+            "markdown": {"type": "string", "description": "A teljes tartalom Markdownban, # címmel kezdve"},
+        }, "required": ["cim", "markdown"]}}},
     # ── Naptár ──
     {"type": "function", "function": {
         "name": "calendar_poll", "description": "Naptár frissítése — mai események lekérése.",
@@ -2553,6 +2560,12 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return result
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    if name == "studio_dokumentum":   # 12-08 este: a Nachtschicht/feladat-ügynök determinisztikus útja (feltöltés → docx)
+        import nachtschicht as _ns
+        r = await _ns.studio_dokumentum(_ns.BridgeForras(ctx, getattr(ctx, "get_db", None)), args.get("cim"),
+                                        args.get("markdown"), modell or "")
+        return json.dumps(r, ensure_ascii=False)
 
     if name == "read_gmail_attachment":
         message_id = args.get("message_id", "")

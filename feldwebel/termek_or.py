@@ -97,9 +97,8 @@ def jegyzet(hianyzik: list[str]) -> str:
                      "fejlemény, az ellenhang, a háttér és a magyar vonatkozás — forrással. A levél vagy a kérés "
                      "szövegét ne csak átírd.")
     if "dokumentum" in hianyzik:
-        sorok.append("- A kész anyag DOKUMENTUM a Studióban: a `studio` eszközzel (új Word Markdownból: convert, "
-                     "source_format=\"md\", target_format=\"docx\"; vagy wordcraft), formázva (címsorok, felsorolás). Ha "
-                     "a `studio` nincs betöltve, töltsd be a `dokumentum` kategóriát. A válaszba csak 3–6 soros "
-                     "összefoglaló és az edit_url megy, a teljes szöveg nem.")
+        sorok.append("- A kész anyag DOKUMENTUM a Studióban: `studio_dokumentum` (cim + a TELJES szöveg Markdownban, "
+                     "# címmel, címsorokkal és felsorolással) — egy hívás. Ha nincs betöltve, töltsd be a `dokumentum` "
+                     "kategóriát. A válaszba csak 3–6 soros összefoglaló és az edit_url megy, a teljes szöveg nem.")
     sorok.append("Ne kérdezz, ne ígérj: csináld meg, és a kész eredményt add át.")
     return "\n".join(sorok)

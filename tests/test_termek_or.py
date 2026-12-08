@@ -122,3 +122,28 @@ def test_elszabadult_valasz_plafonja_kimondva(kor):  # noqa: F811
     from feldwebel import responder
     _, _, kuldott, _ = _kor(["y" * (responder.TG_VALASZ_MAX + 500)], "mi a helyzet a forinttal?")
     assert kuldott[-1].rstrip().endswith("[… a teljes válasz a kabinban]")
+
+
+# ── 4. a Feldwebel Studio-dokumentuma: egy hívás, AI-lépés nélkül (12-08 este: a nyers wordcraft háromszor bukott) ──
+
+def test_a_dokumentum_kategoria_hozza_a_studio_dokumentumot():
+    from feldwebel import eszkoz_ut, responder
+    assert any(t["function"]["name"] == "studio_dokumentum" for t in responder.TOOLS)
+    assert "dokumentum" in eszkoz_ut.szandek(VALOS)                       # a valós kérés előtölti a kategóriát
+    assert eszkoz_ut.KATEGORIAK["dokumentum"]["eszkozok"][0] == "studio_dokumentum"
+
+
+def test_a_studio_dokumentum_a_nachtschicht_determinisztikus_utjan_megy(kor, monkeypatch):  # noqa: F811
+    import nachtschicht
+    from feldwebel import get_ctx, responder
+    kapott = {}
+
+    async def hamis(forras, cim, markdown, modell=""):
+        kapott.update(cim=cim, markdown=markdown, forras=type(forras).__name__)
+        return {"file_id": "f9", "name": f"{cim}.docx", "edit_url": "https://studio/edit/f9"}
+    monkeypatch.setattr(nachtschicht, "studio_dokumentum", hamis)
+    ki = _run(responder._execute_tool("studio_dokumentum", {"cim": "Felkészítő", "markdown": "# Felkészítő\n\n- egy"},
+                                      get_ctx(), kor={"chat_id": "42", "text": VALOS}))
+    assert kapott == {"cim": "Felkészítő", "markdown": "# Felkészítő\n\n- egy", "forras": "BridgeForras"}
+    assert json.loads(ki)["edit_url"] == "https://studio/edit/f9"
+    assert T.termek("studio_dokumentum", ki)

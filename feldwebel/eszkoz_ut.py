@@ -149,7 +149,8 @@ yfinance {symbol, action:"history", period}; összefüggés: ugyanez `compare`-r
 Makronóm számolja (`comparison`), cikkből ne idézd. Jegybanki döntés dátuma: econ_calendar."""
 
 U_DOKUMENTUM = """DOKUMENTUM, FÁJL, KÉP:
-- Ha az eredmény dokumentum, táblázat, prezentáció, kép vagy videó: a `studio`-ban készítsd, és add át az edit_url-t.
+- ÚJ Word-dokumentum (jelentés, felkészítő, összefoglaló): `studio_dokumentum` (cim + a TELJES Markdown) — egy hívás,
+  és add át az edit_url-t. Táblázat, prezentáció, kép, videó és meglévő fájl szerkesztése: a `studio`.
 - SZERKESZTÉS (a Kommandant, 11-23: „nehogy nekem kelljen megmondani”): meglévő dokumentumot a `studio` Word-
   szerkesztőjével (`wordcraft`) szerkessz, követett változással — magadtól, kérdés nélkül. Az eszközeink azért vannak,
   hogy használd őket; a Kommandant TUDÁSBÁZIS-találatát viszont ne másold kínai ügynöknek szóló feladatba.
@@ -407,7 +408,7 @@ KATEGORIAK: dict[str, dict] = {
     },
     "dokumentum": {
         "leiras": "Word, PPT, PDF, kép, videó (Studio), AI-feladat exportja, képelemzés",
-        "eszkozok": ("studio", "telegram_fajl", "export_task", "analyze_upload", "helyi_fajl"),
+        "eszkozok": ("studio_dokumentum", "studio", "telegram_fajl", "export_task", "analyze_upload", "helyi_fajl"),
         "minta": r"dokumentum|\bword\b|docx|\bpdf|prezentaci|pptx|\bexcel|xlsx|\bkep(et|en|rol|ek|be)?\b|\bfoto|"
                  r"telegram(ra|on)|diasor|pakli|keynote|"
                  r"video|#\s?\d|mellekle|csatolt|\bfajl|export|studio|tablazat|"

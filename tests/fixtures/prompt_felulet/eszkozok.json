@@ -282,6 +282,28 @@
  },
  {
   "defer_loading": true,
+  "description": "ÚJ Word-dokumentum a Studióban Markdownból (címsorok, listák, táblázat, félkövér), egy hívással, AI-lépés nélkül; az eredményben az edit_url.",
+  "input_schema": {
+   "properties": {
+    "cim": {
+     "description": "A dokumentum címe (a fájl neve is ez)",
+     "type": "string"
+    },
+    "markdown": {
+     "description": "A teljes tartalom Markdownban, # címmel kezdve",
+     "type": "string"
+    }
+   },
+   "required": [
+    "cim",
+    "markdown"
+   ],
+   "type": "object"
+  },
+  "name": "studio_dokumentum"
+ },
+ {
+  "defer_loading": true,
   "description": "Naptáresemény JAVASLATA: a hívás még NEM ír be semmit — a Kommandant egyszavas igenje („igen”, „mehet”) után kerül a naptárba. A válaszodban mondd el, mit írnál be, és kérdezd meg.",
   "input_schema": {
    "properties": {

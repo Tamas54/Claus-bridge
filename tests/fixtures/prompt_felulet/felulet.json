@@ -1,9 +1,10 @@
 {
  "feldwebel": {
-  "eszkoz_db": 91,
+  "eszkoz_db": 92,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
+   "studio_dokumentum",
    "calendar_create",
    "tweet_tervezet",
    "hog_keszit",
@@ -101,10 +102,11 @@
   "rendszer_token": 5357
  },
  "leutnant": {
-  "eszkoz_db": 91,
+  "eszkoz_db": 92,
   "halasztott": [
    "send_email",
    "read_gmail_attachment",
+   "studio_dokumentum",
    "calendar_create",
    "tweet_tervezet",
    "hog_keszit",
