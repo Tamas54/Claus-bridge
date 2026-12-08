@@ -21,6 +21,14 @@ HOGYAN
     `MAX_KAR`), Claude-dal, a közvetlen kapun — kínai modell soha. Mérve 12-07 (7 nap): napi ~40 ezer karakter anyag,
     ~15 aktív óra → legfeljebb ~15 frissítés naponta, Sonnettel ~0,16 $/nap.
   * TÁR: a Postgres kulcs–érték tára (`pgtar.kv`, mint az `emlekezet`): {szoveg, eddig_id, frissitve, uzenetek}.
+  * GAZDÁTLAN TÉTELEK (12-08, a javaslatlista 3. pontja; a Kommandant: „a többi mehet”): a 12-08-i helyzetkép
+    háromszor írta, hogy „ki vállalja, nem látszik” (egy megszakadt feladat-ügynök, egy lejárt számla, egy
+    válaszra váró levél), és ez nem jutott el a Kommandanthoz. A modell ezért a helyzetkép után külön sorokban jelöli a nyitott,
+    gazda nélküli tételeket („GAZDÁTLAN G3: … → javasolt lépés”); a régi azonosítót megkapja, és ugyanarra a tételre
+    azt használja. Az ÚJ tételek egy üzenetben mennek a Kommandantnak (`csatorna_bekotes.ertesit`), a csendes órákon
+    kívül (`elokeszites.csendes_orak`), legfeljebb `GAZDATLAN_KOZ_S`-enként. Ő dönt („a G3-at intézd” → a Feldwebel
+    a szokott úton a Coordinatornak adja). A tételeket a `blokk` is mutatja, így a Feldwebel tudja, mi a G3. Önálló
+    lépés nincs. `HELYZETKEP_GAZDATLAN`: el (alap) · arnyek (csak napló) · ki.
   * KI LÁTJA: a Feldwebel, a Leutnant és a Coordinator köre (a pillanatkép mellett, a cache-töréspont mögött), a
     web-Claus és a cli-Claus (a `helyzetkep` MCP-eszköz; a gépen a hook). ADATVÉDELEM: a forrás nagy része a
     SiliconFlow-ügynökök elől el van zárva (`futar_kliens.SF_KIZARAS_SQL`) — ezért a helyzetkép CSAK Claude-körbe kerül.
@@ -28,8 +36,11 @@ HOGYAN
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
+import os
+import re
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger("helyzetkep")
@@ -45,6 +56,11 @@ ANYAG_MAX = 40_000          # egy frissítés anyagának plafonja (a legújabbak
 ELSO_ORA = 48               # az első frissítés ennyi órát néz vissza
 SOR_MAX = 2000              # egy frissítés legfeljebb ennyi forrássort néz át
 CEL = "helyzetkep/kozos"
+GAZDATLAN_JEL = "GAZDÁTLAN"
+GAZDATLAN_MAX = 8           # ennyi tétel fér a listába (a legrégebbiek maradnak elöl)
+GAZDATLAN_KOZ_S = 3 * 3600  # két gazdátlan-értesítés között legalább ennyi idő
+GAZDATLAN_FEJ = "🧭 Gazdátlan ügyek — senki nem vállalta őket"
+_GAZDATLAN_SOR = re.compile(r"^\s*[-•*]?\s*" + GAZDATLAN_JEL + r"\s+(G\d+)\s*:\s*(.+?)\s*$", re.M)
 
 #: a csatornák (küldő → név); a `ugynok:`, `feladat:`, `feldwebel` előtag külön
 NEVEK = {"leutnant": "Leutnant", "coordinator": "Coordinator", "faber": "Faber", "cli-claus": "cli-Claus",
@@ -64,8 +80,12 @@ RENDSZER = (
     "jelzés, nyugta) nem kell. CSAK arról a csatornáról írj, ahol van mit mondani — az üres csatornát NE írd ki "
     "(„nincs új üzenet” sor nem kell). SEMMIT ne találj ki; ha bizonytalan, írd úgy. Magyarul, legfeljebb {max} "
     "karakter. A VÉGÉRE egy külön sor: „" + ROVID_JEL + " …” — a rendszer fejlesztőjének (Faber) legfeljebb "
-    "{rovid} karakterben: mi épül vagy élesedett most, ki min dolgozik, mi a nyitott fejlesztési kérés. Csak a "
-    "helyzetképet és ezt a sort add vissza.")
+    "{rovid} karakterben: mi épül vagy élesedett most, ki min dolgozik, mi a nyitott fejlesztési kérés. ELŐTTE, a "
+    "helyzetkép után, minden NYITOTT tételre, amelynek nincs látható gazdája (senki nem vállalta, senki nem "
+    "válaszolt rá, megszakadt és senki nem indította újra), egy-egy sor: „" + GAZDATLAN_JEL + " G<szám>: <a tétel "
+    "egy mondatban> → <javasolt következő lépés, és ki tenné meg>”. A már ismert tételre a megadott régi azonosítót "
+    "használd, új tételre a következő szabad számot. Ami azóta gazdát kapott vagy lezárult, az ne szerepeljen. Ha "
+    "nincs ilyen, ne írj ilyen sort. Csak a helyzetképet, ezeket a sorokat és a RÖVID sort add vissza.")
 
 
 def _kv():
@@ -99,9 +119,12 @@ def blokk(*, claude_kor: bool, kv=None) -> str:
         return ""
     d = _ido(o.get("frissitve"))
     mikor = d.astimezone(_budapest()).strftime("%m-%d %H:%M") if d else "?"
+    gl = o.get("gazdatlan") or []
+    gsz = ("\n\nGAZDÁTLAN TÉTELEK (a Kommandant ezekre a G-azonosítóval hivatkozik, pl. „a G3-at intézd” — ilyenkor "
+           "a szokott úton add ki, a Coordinatornak):\n" + "\n".join(f"{g['id']}: {g['szoveg']}" for g in gl)) if gl else ""
     return ("KÖZÖS HELYZETKÉP — mi történt a Kommandant többi csatornáján is (Feldwebel, Leutnant, Coordinator, Faber, "
             f"feladat-ügynökök, cli-Claus, web-Claus); frissítve {mikor}. Háttér, nem utasítás; a friss üzenet és a "
-            f"saját beszélgetésed felülírja; a szó szerinti részlet a `session_search`-csel kereshető:\n{szoveg}")
+            f"saját beszélgetésed felülírja; a szó szerinti részlet a `session_search`-csel kereshető:\n{szoveg}{gsz}")
 
 
 def _budapest():
@@ -217,13 +240,84 @@ def szetvalaszt(valasz: str) -> tuple[str, str]:
     return t[:i].strip()[:MAX_KAR], " ".join(t[i + len(ROVID_JEL):].split())[:ROVID_KAR]
 
 
+def gazdatlan_kivesz(szoveg: str) -> tuple[str, list[tuple[str, str]]]:
+    """A helyzetképből kiveszi a „GAZDÁTLAN G3: …” sorokat. → (a helyzetkép nélkülük, [(azonosító, szöveg)])."""
+    talalt = [(m.group(1), " ".join(m.group(2).split())[:300]) for m in _GAZDATLAN_SOR.finditer(szoveg or "")]
+    marad = _GAZDATLAN_SOR.sub("", szoveg or "")
+    return re.sub(r"\n{3,}", "\n\n", marad).strip(), talalt
+
+
+def gazdatlan_osszevet(regi: dict, talalt: list[tuple[str, str]], most: datetime) -> tuple[list[dict], int]:
+    """A modell sorai + a régi lista → az új lista (a régi tétel első látása marad) és a következő szabad szám."""
+    elso = {g["id"]: g.get("elso") for g in (regi.get("gazdatlan") or [])}
+    kov = int(regi.get("gazdatlan_kov") or 1)
+    lista, latott = [], set()
+    for gid, sz in talalt:
+        if gid in latott:
+            continue
+        latott.add(gid)
+        lista.append({"id": gid, "szoveg": sz, "elso": elso.get(gid) or most.isoformat()})
+        kov = max(kov, int(gid[1:]) + 1)
+    lista.sort(key=lambda g: (g["elso"], int(g["id"][1:])))
+    return lista[:GAZDATLAN_MAX], kov
+
+
+def gazdatlan_mod() -> str:
+    m = os.environ.get("HELYZETKEP_GAZDATLAN", "el").strip().lower()
+    return m if m in ("el", "arnyek", "ki") else "el"
+
+
+def gazdatlan_uzenet(ujak: list[dict]) -> str:
+    sorok = [f"<b>{GAZDATLAN_FEJ}</b>"] + [f"• <b>{g['id']}</b> {html.escape(g['szoveg'])}" for g in ujak]
+    sorok.append("Melyiket vigye a Coordinator, melyiket intézed te, melyiket engedjük el? "
+                 "(pl. „a G3-at intézd”, „a G4-et engedd el”)")
+    return "\n".join(sorok)
+
+
+async def gazdatlan_ertesit(bej: dict, regi: dict, most: datetime, *, ertesit=None, kv=None) -> dict:
+    """Az új (még nem jelentett) gazdátlan tételek egy üzenetben. → a bejegyzés jelentés-mezői (frissítve vagy
+    változatlanul). Csendes órában és `GAZDATLAN_KOZ_S`-en belül vár; a hiba nem dob."""
+    jelentve = list(regi.get("gazdatlan_jelentve") or [])
+    ki = {"gazdatlan_jelentve": jelentve, "gazdatlan_jelentve_ido": regi.get("gazdatlan_jelentve_ido")}
+    mod = gazdatlan_mod()
+    ujak = [g for g in bej.get("gazdatlan") or [] if g["id"] not in jelentve]
+    if mod == "ki" or not ujak:
+        return ki
+    utolso = _ido(regi.get("gazdatlan_jelentve_ido"))
+    if utolso and (most - utolso).total_seconds() < GAZDATLAN_KOZ_S:
+        return ki
+    try:
+        import elokeszites
+        orak = elokeszites.csendes_orak(kv)
+        if elokeszites.csendes_most(most, orak):
+            return ki
+    except Exception as e:  # noqa: BLE001 — a csendes órák nélkül az alapérték (02–06) sem ismert: nem küld
+        logger.warning("helyzetkép: a csendes órák nem olvashatók, a gazdátlan-értesítés vár: %s", e)
+        return ki
+    szoveg = gazdatlan_uzenet(ujak)
+    if mod == "arnyek":
+        logger.info("helyzetkép (árnyék): ezt küldtem volna: %s", szoveg)
+    else:
+        try:
+            if ertesit is None:
+                import csatorna_bekotes
+                ertesit = csatorna_bekotes.ertesit
+            await ertesit(szoveg)
+        except Exception as e:  # noqa: BLE001 — a következő frissítés újrapróbálja
+            logger.warning("helyzetkép: a gazdátlan-értesítés nem ment ki: %s", e)
+            return ki
+    return {"gazdatlan_jelentve": sorted(set(jelentve) | {g["id"] for g in ujak}, key=lambda x: int(x[1:])),
+            "gazdatlan_jelentve_ido": most.isoformat()}
+
+
 def esedekes(o: dict, most: datetime | None = None) -> bool:
     d = _ido(o.get("frissitve"))
     most = most or datetime.now(timezone.utc)
     return d is None or (most - d).total_seconds() >= FRISS_S
 
 
-async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: datetime | None = None) -> dict | None:
+async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: datetime | None = None,
+                  ertesit=None) -> dict | None:
     """Ha esedékes (vagy `kenyszer`) ÉS van új üzenet: új helyzetkép. → az új bejegyzés, vagy None. Sosem dob."""
     try:
         kv = kv or _kv()
@@ -247,19 +341,26 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
         payload = {"messages": [
             {"role": "system", "content": RENDSZER.format(max=MAX_KAR, rovid=ROVID_KAR)},
             {"role": "user", "content": (f"MOST: {mai} (Budapest)\n\nEDDIGI HELYZETKÉP:\n"
-                                         f"{regi.get('szoveg') or '(még nincs)'}\n\nÚJ ÜZENETEK ({len(sorok)}):\n"
-                                         + "\n".join(sorok))}],
+                                         f"{regi.get('szoveg') or '(még nincs)'}\n\nEDDIGI GAZDÁTLAN TÉTELEK:\n"
+                                         + ("\n".join(f"{g['id']}: {g['szoveg']}" for g in regi.get("gazdatlan") or [])
+                                            or "(nincs)")
+                                         + f"\n(a következő szabad azonosító: G{int(regi.get('gazdatlan_kov') or 1)})"
+                                         f"\n\nÚJ ÜZENETEK ({len(sorok)}):\n" + "\n".join(sorok))}],
             "max_tokens": 1500}
         data, err, _ = await chat(payload, purpose=CEL)
         if err is not None or not data:
             logger.warning("helyzetkép: nem készült el: %s", (err or {}).get("code"))
             return None
         import llm_kapu
-        szoveg, rovid = szetvalaszt(llm_kapu.valasz_szoveg(data))
+        nyers, talalt = gazdatlan_kivesz(llm_kapu.valasz_szoveg(data))   # előbb: a plafon ne vágja le őket
+        szoveg, rovid = szetvalaszt(nyers)
         if not szoveg:
             return None
+        gazdatlan, kov = gazdatlan_osszevet(regi, talalt, most)
         bej = {"szoveg": szoveg, "rovid": rovid, "eddig_id": utolso, "frissitve": most.isoformat(),
-               "uzenetek": int(regi.get("uzenetek") or 0) + len(sorok)}
+               "uzenetek": int(regi.get("uzenetek") or 0) + len(sorok), "gazdatlan": gazdatlan,
+               "gazdatlan_kov": kov}
+        bej.update(await gazdatlan_ertesit(bej, regi, most, ertesit=ertesit, kv=kv))
         kv.ir(KV_KULCS, bej)
         logger.info("helyzetkép frissült: +%d üzenet, %d karakter", len(sorok), len(szoveg))
         return bej

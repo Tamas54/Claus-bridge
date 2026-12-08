@@ -172,3 +172,65 @@ def test_az_ures_csatorna_kimarad_es_a_fabernek_rovid_sor_jon(get_db):
     assert "RÖVID" not in H.blokk(claude_kor=True, kv=kv)                # a Feldwebel a teljeset látja, a sort nem
     assert H.szetvalaszt("csak helyzetkép") == ("csak helyzetkép", "")
     assert len(H.szetvalaszt("x\nRÖVID: " + "y" * 900)[1]) == H.ROVID_KAR
+
+
+class Ertesito:
+    def __init__(self, hiba=None):
+        self.ki, self.hiba = [], hiba
+
+    async def __call__(self, szoveg):
+        if self.hiba:
+            raise RuntimeError(self.hiba)
+        self.ki.append(szoveg)
+
+
+def test_a_gazdatlan_tetelek_egyszer_mennek_ki_es_a_feldwebel_latja_oket(get_db, monkeypatch):
+    """12-08: a helyzetkép háromszor írta, hogy „ki vállalja, nem látszik” — ez most a Kommandant elé kerül."""
+    monkeypatch.setenv("HELYZETKEP_GAZDATLAN", "el")
+    kv, e = pgtar.MemKv(), Ertesito()
+    nappal = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)                    # 13:00 Budapest
+    _uzen(get_db, [((nappal - timedelta(minutes=5)).isoformat(), "kommandant", "bridge", "Telegram: x", "Utazás?")])
+    chat = Chat(valasz="Feldwebel: az utazási ügynök megszakadt.\n\nGAZDÁTLAN G1: az utazási ügynök (ugynok:35) "
+                       "11:38-kor megszakadt → a Feldwebel újraindítja, ha a Kommandant kéri\n"
+                       "GAZDÁTLAN G2: egy partner levele mára választ vár → a Feldwebel piszkozatot ír\n\n"
+                       "RÖVID: semmi új.")
+    b = _run(H.frissit(get_db, chat=chat, kv=kv, most=nappal, ertesit=e))
+    assert b["szoveg"] == "Feldwebel: az utazási ügynök megszakadt." and b["rovid"] == "semmi új."
+    assert [g["id"] for g in b["gazdatlan"]] == ["G1", "G2"] and b["gazdatlan_kov"] == 3
+    assert len(e.ki) == 1 and "<b>G1</b> az utazási ügynök" in e.ki[0] and "G2" in e.ki[0] and "a G3-at intézd" in e.ki[0]
+    assert b["gazdatlan_jelentve"] == ["G1", "G2"]
+    rendszer, user = (m["content"] for m in chat.hivasok[0][1]["messages"])
+    assert "GAZDÁTLAN G<szám>" in rendszer and "a következő szabad azonosító: G1" in user
+    blokk = H.blokk(claude_kor=True, kv=kv)
+    assert "GAZDÁTLAN TÉTELEK" in blokk and "G2: egy partner levele" in blokk and "GAZDÁTLAN G" not in b["szoveg"]
+
+    # egy óra múlva: a G1 megoldódott, a G2 marad, új a G3 — de 3 órán belül nem megy ki újra
+    _uzen(get_db, [((nappal + timedelta(minutes=55)).isoformat(), "kommandant", "bridge", "Telegram: x", "indítsd újra")])
+    chat.valasz = ("Feldwebel: az utazási ügynök újraindult.\nGAZDÁTLAN G2: egy partner levele választ vár → piszkozat\n"
+                   "GAZDÁTLAN G3: egy lejárt számla → a Kommandant fizeti\nRÖVID: -")
+    b = _run(H.frissit(get_db, chat=chat, kv=kv, most=nappal + timedelta(hours=1), ertesit=e))
+    assert [g["id"] for g in b["gazdatlan"]] == ["G2", "G3"] and len(e.ki) == 1
+    assert "EDDIGI GAZDÁTLAN TÉTELEK:\nG1: az utazási" in chat.hivasok[1][1]["messages"][1]["content"]
+    assert b["gazdatlan"][0]["elso"] == nappal.isoformat()                      # a G2 első látása megmarad
+
+    # 3 óra múlva (új üzenettel): csak az új G3 megy ki
+    _uzen(get_db, [((nappal + timedelta(hours=3, minutes=55)).isoformat(), "faber", "kommandant", "faber:uzenet", "x")])
+    b = _run(H.frissit(get_db, chat=chat, kv=kv, most=nappal + timedelta(hours=4), ertesit=e))
+    assert len(e.ki) == 2 and "G3" in e.ki[1] and "G2" not in e.ki[1] and b["gazdatlan_jelentve"] == ["G1", "G2", "G3"]
+
+
+def test_gazdatlan_csendes_oraban_var_arnyekban_nem_kuld_hibanal_ujraprobal(get_db, monkeypatch):
+    kv = pgtar.MemKv()
+    ejjel = datetime(2026, 12, 8, 2, 0, tzinfo=timezone.utc)                     # 03:00 Budapest: csendes óra
+    bej = {"gazdatlan": [{"id": "G1", "szoveg": "x → y", "elso": ejjel.isoformat()}]}
+    e = Ertesito()
+    assert _run(H.gazdatlan_ertesit(bej, {}, ejjel, ertesit=e, kv=kv))["gazdatlan_jelentve"] == [] and not e.ki
+    nappal = ejjel + timedelta(hours=8)
+    monkeypatch.setenv("HELYZETKEP_GAZDATLAN", "arnyek")
+    assert _run(H.gazdatlan_ertesit(bej, {}, nappal, ertesit=e, kv=kv))["gazdatlan_jelentve"] == ["G1"] and not e.ki
+    monkeypatch.setenv("HELYZETKEP_GAZDATLAN", "ki")
+    assert _run(H.gazdatlan_ertesit(bej, {}, nappal, ertesit=e, kv=kv))["gazdatlan_jelentve"] == []
+    monkeypatch.setenv("HELYZETKEP_GAZDATLAN", "el")
+    assert _run(H.gazdatlan_ertesit(bej, {}, nappal, ertesit=Ertesito("nincs Telegram"), kv=kv))["gazdatlan_jelentve"] == []
+    assert H.gazdatlan_kivesz("a\n\nGAZDÁTLAN G7: <b>x</b> → y\nb") == ("a\n\nb", [("G7", "<b>x</b> → y")])
+    assert "&lt;b&gt;x&lt;/b&gt;" in H.gazdatlan_uzenet([{"id": "G7", "szoveg": "<b>x</b>"}])
