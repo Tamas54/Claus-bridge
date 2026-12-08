@@ -102,6 +102,8 @@ import forras_cimke as _forras_cimke
 from feldwebel import visszadobas as _visszadobas
 # TERMÉK-ŐR (12-08 este, feldwebel/termek_or.py): a kért Studio-dokumentum / felkészítő anyag nélkül a kör nem zárul
 from feldwebel import termek_or as _termek_or
+# ÍGÉRET-ŐR (12-08 este, feldwebel/igeret_or.py): nem állíthat végre nem hajtott lépést („lezárom”, „Faber elé teszem”)
+from feldwebel import igeret_or as _igeret_or
 # 11-30: a COORDINATOR (az ügygazda): az átadó ágak (faber, ai_task, ugynok, feladat, HOPSZ) ügyet nyitnak, az ígért
 # későbbi lépés várakozó ügy lesz — modell nélkül; a követés és a jelentés a coordinator.py-ban
 import coordinator as _coordinator
@@ -1204,6 +1206,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     termek_kert = _termek_or.keres(text) if hatter is None else frozenset()
     termek_megvan = kutatott = False
     termek_or: list | None = None
+    #: ÍGÉRET-ŐR (12-08 este): a teljesítetlen cselekvés-állítások, ha a kör már egyszer újrafutott miattuk
+    igeret: list | None = None
     #: a végrehajtó kör-adatai (a Feldwebelé változatlan: chat_id + a Kommandant szövege)
     kor_adat = {"chat_id": chat_id, "text": text}
     if sz is not FELDWEBEL:
@@ -1429,6 +1433,22 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 messages.append({"role": "system", "content": _termek_or.jegyzet(hianyzik)})
                 final_content = ""
                 continue
+        # ÍGÉRET-ŐR (12-08 este, feldwebel/igeret_or.py): a válasz olyan lépést állít („lezárom a #F123-at”, „Faber elé
+        # teszem”), amit a körben egyetlen eszköz sem hajtott végre → a kör EGYSZER újrafut a javító jegyzettel
+        if hatter is None and igeret is None and round_num < MAX_KOR - 3:
+            hiany = _igeret_or.hianyzo(content, eszkoz_nevek)
+            if hiany:
+                logger.info("%s ígéret-őr (%s) — a kör egyszer újrafut", sz.fej, ",".join(n for n, _ in hiany))
+                igeret = hiany
+                if _nyom is not None:
+                    try:
+                        _nyom.jel("igeret_or", {"szabalyok": [n for n, _ in hiany]})
+                    except Exception:  # noqa: BLE001
+                        pass
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "system", "content": _igeret_or.jegyzet(hiany)})
+                final_content = ""
+                continue
         break
 
     # Last-resort synthesis: V4-Pro on SiliconFlow occasionally exits the loop
@@ -1478,6 +1498,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
         except Exception as e:
             logger.error("Feldwebel last-resort synthesis failed: %s: %s",
                          type(e).__name__, e)
+
+    # ÍGÉRET-ŐR, végső öv: ami az újrafutás után is teljesítetlen állítás maradt, az a válasz végén kimondva megy ki
+    if hatter is None and final_content:
+        _maradt = _igeret_or.hianyzo(final_content, eszkoz_nevek)
+        if _maradt:
+            final_content += _igeret_or.megjegyzes(_maradt)
 
     if visszadobas is not None:
         if not final_content.strip():

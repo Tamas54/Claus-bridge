@@ -147,3 +147,35 @@ def test_a_studio_dokumentum_a_nachtschicht_determinisztikus_utjan_megy(kor, mon
     assert kapott == {"cim": "Felkészítő", "markdown": "# Felkészítő\n\n- egy", "forras": "BridgeForras"}
     assert json.loads(ki)["edit_url"] == "https://studio/edit/f9"
     assert T.termek("studio_dokumentum", ki)
+
+
+# ── 5. a sor eleji évszám nem lesz számozott lista (12-08 este: a felkészítő dátumsora így csúszott el) ─────────
+
+@pytest.mark.parametrize("be, ki", [
+    ("2026. december 9. (szerda), 13–14", "2026\\. december 9. (szerda), 13–14"),
+    ("1. Kalinyingrád\n2. NATO\n10. pont", "1. Kalinyingrád\n2. NATO\n10. pont"),      # a valódi lista marad
+    ("A 2026. év vége", "A 2026. év vége"),                                             # nem sor eleji
+    ("# Cím\n\n1999. május 1.", "# Cím\n\n1999\\. május 1."),
+])
+def test_evszam_vedve(be, ki):
+    import nachtschicht
+    assert nachtschicht.evszam_vedve(be) == ki
+
+
+def test_a_studio_dokumentum_a_vedett_szoveget_tolti_fel():
+    import nachtschicht
+
+    class Forras:
+        feltoltott = b""
+
+        async def studio(self, eszkoz, parameterek, modell):
+            if parameterek.get("action") == "upload_link":
+                return json.dumps({"url": "https://studio/upload/x"})
+            return json.dumps({"file_id": "f1", "edit_url": "https://studio/edit/f1"})
+
+        async def feltolt(self, url, tartalom):
+            Forras.feltoltott = tartalom
+            return {"file_id": "md1"}
+    r = _run(nachtschicht.studio_dokumentum(Forras(), "Felkészítő", "# Felkészítő\n\n2026. december 9."))
+    assert r["edit_url"] == "https://studio/edit/f1"
+    assert Forras.feltoltott.decode() == "# Felkészítő\n\n2026\\. december 9."

@@ -898,12 +898,23 @@ class Termes:
     plafon: int = MAX_HIVAS_ESZKOZONKENT
 
 
+#: 12-08 este: a sor eleji magyar évszámos dátum („2026. december 9.”) a Markdownban számozott lista lett („2026.” mint
+#: listaszám) — egy felkészítő dátumsora így csúszott el. A sor eleji négyjegyű évszám pontja védve megy.
+_EVSZAM_SOR = re.compile(r"^(\s*)(1[89]\d\d|2\d\d\d)\.(?=\s)", re.M)
+
+
+def evszam_vedve(markdown: str) -> str:
+    """A sor eleji évszám („2026. december”) ne legyen számozott lista: `2026\\.`. A valódi lista (1., 2., 10.) marad."""
+    return _EVSZAM_SOR.sub(lambda m: f"{m.group(1)}{m.group(2)}\\.", str(markdown or ""))
+
+
 async def studio_dokumentum(forras, cim: str, markdown: str, modell: str = "") -> dict:
     """Markdown → Word a Studióban, determinisztikusan: `files(upload_link)` → feltöltés → `convert(docx)`.
     A feltöltő link egyszer használatos titok: sem a naplóba, sem az eredménybe nem kerül."""
     cim = re.sub(r"[\\/:*?\"<>|\n\r]+", " ", str(cim or "Nachtschicht")).strip()[:90] or "Nachtschicht"
     if not str(markdown or "").strip():
         return {"error": "üres a dokumentum"}
+    markdown = evszam_vedve(markdown)
 
     async def _studio(eszkoz, parameterek):
         ok = studio_engedett(eszkoz, parameterek)
