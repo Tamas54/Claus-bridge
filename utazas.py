@@ -626,6 +626,13 @@ def _honapok(tol: str, ig: str) -> list[str]:
 #: (BUD–HRG: üres, ott csak a Wizz repül). Most a Ryanair legjobb ablakai a Google Flightson is (minden légitársaság),
 #: és ahol a Ryanair nem repül, a Google Flights mintavétellel az időszakból.
 GF_ABLAK = 4
+#: 12-08, a Kommandant: „a chatgpt minden eszköz nélkül jobb repjegyet talált 3 ezer forinttal”. BUD–ATH: a mi
+#: ajánlatunk ápr. 6–11. volt (Wizz, 25 164 Ft/fő), a ChatGPT-é ápr. 6–12. (Wizz, 23 680 Ft/fő). A 6–12-es ablak a
+#: Ryanairnél drága (37 973 Ft/fő), ezért a Ryanair-naptár legjobb ablakai közé be sem került, így a Google Flightson
+#: sem néztük meg. Most a legjobb Google-ablak ±1 napos szomszédai is mennek (körönként legfeljebb ennyi, legfeljebb
+#: `GF_SZOMSZED_KOR` kör, és csak akkor tovább, ha a kör javított).
+GF_SZOMSZED = 4
+GF_SZOMSZED_KOR = 2
 #: városkód → a Ryanair repülőtere (a Google Flights a városkódot érti, a Ryanair-naptár csak a repülőteret)
 RYANAIR_VAROS = {"PAR": "BVA", "LON": "STN", "MIL": "BGY", "ROM": "CIA", "BRU": "CRL", "STO": "NYO", "OSL": "TRF",
                  "BER": "BER", "FRA": "HHN", "BCN": "BCN", "VCE": "TSF"}
@@ -668,6 +675,21 @@ def _het_napjai_ablakok(gf: list[dict], tol: str, ig: str, min_ej: int, max_ej: 
         lepes = (len(jelolt) - 1) / max(1, db - 1)
         jelolt = [jelolt[round(i * lepes)] for i in range(db)]
     return [(honnan, d.isoformat(), (d + dt.timedelta(days=ej)).isoformat()) for d in jelolt]
+
+
+def _szomszed_ablakok(legjobb: dict, tol: str, ig: str, min_ej: int, max_ej: int, volt: set, db: int) -> list[tuple]:
+    """A legjobb ablak ±1 napos szomszédai: előbb a hossz változik (vissza +1, oda −1, vissza −1, oda +1), aztán az
+    egész út csúszik egy nappal. Csak az időszakon és az éjszakaszám-határon belül, és ami még nem volt."""
+    import datetime as dt
+    h, o, v = legjobb["honnan"], dt.date.fromisoformat(legjobb["oda"]), dt.date.fromisoformat(legjobb["vissza"])
+    a, b = dt.date.fromisoformat(tol), dt.date.fromisoformat(ig)
+    nap = dt.timedelta(days=1)
+    ki = []
+    for oo, vv in ((o, v + nap), (o - nap, v), (o, v - nap), (o + nap, v), (o - nap, v - nap), (o + nap, v + nap)):
+        t = (h, oo.isoformat(), vv.isoformat())
+        if a <= oo <= b and min_ej <= (vv - oo).days <= max_ej and t not in volt and t not in ki:
+            ki.append(t)
+    return ki[:db]
 
 
 async def _gf_ablak(honnan: str, hova: str, oda: str, vissza: str, felnott) -> dict:
@@ -793,6 +815,23 @@ async def rugalmas(honnan, hova: str, tol: str, ig: str, min_ej: int = 3, max_ej
                     ki["google_flights"] = {"allapot": "blokkolva", "miert": GF_BLOKK,
                                             "nyisd_meg_magad": [g["forras"] for g in gf[:4]]}
         jo = sorted((g for g in gf if g.get("legolcsobb")), key=lambda g: g["legolcsobb"]["ar_fo_huf"])
+        # a legjobb Google-ablak szomszédai (lásd GF_SZOMSZED): a Ryanair-naptár nem látja a Wizz olcsó napjait
+        szomszed_db = 0
+        for _kor in range(GF_SZOMSZED_KOR):
+            if not jo or gf_szunetel():
+                break
+            volt = {(g["honnan"], g["oda"], g["vissza"]) for g in gf}
+            uj = _szomszed_ablakok(jo[0], tol, ig, min_ej, max_ej, volt, GF_SZOMSZED)
+            if not uj:
+                break
+            gf += await asyncio.gather(*(_gf_ablak(h, hova, o, v, n) for h, o, v in uj))
+            szomszed_db += len(uj)
+            elozo = jo[0]["legolcsobb"]["ar_fo_huf"]
+            jo = sorted((g for g in gf if g.get("legolcsobb")), key=lambda g: g["legolcsobb"]["ar_fo_huf"])
+            if jo[0]["legolcsobb"]["ar_fo_huf"] >= elozo:
+                break
+        if szomszed_db:
+            mod += f"; a legjobb ablak ±1 napos szomszédai (+{szomszed_db} ablak)"
         ki["minden_legitarsasag"] = {"mod": mod, "ablakok": jo + [g for g in gf if not g.get("legolcsobb")],
                                      "legjobb": jo[0] if jo else None}
         if jo and (not mind or jo[0]["legolcsobb"]["ar_fo_huf"] < mind[0]["ar_fo_huf"]):

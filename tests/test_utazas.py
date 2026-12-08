@@ -544,7 +544,8 @@ def test_rugalmas_a_legjobb_ablakok_minden_legitarsasaggal(monkeypatch):
     monkeypatch.setattr(U, "_ryanair_honap", honap)
     monkeypatch.setattr(U, "_gf_ablak", gf)
     v = asyncio.run(U.rugalmas("BUD", "BRI", "2027-03-01", "2027-03-31", 4, 4, felnott=2))
-    assert gf.hivott[0] == ("BUD", "2027-03-05", "2027-03-09") and len(gf.hivott) <= U.GF_ABLAK
+    assert gf.hivott[0] == ("BUD", "2027-03-05", "2027-03-09")
+    assert len(gf.hivott) <= U.GF_ABLAK + U.GF_SZOMSZED * U.GF_SZOMSZED_KOR
     assert v["legjobb"][0]["ar_fo_huf"] == 18_000
     ml = v["minden_legitarsasag"]
     assert "Ryanair legjobb ablakai" in ml["mod"] and ml["legjobb"]["legolcsobb"]["legitarsasag"] == "Wizz Air"
@@ -619,7 +620,9 @@ def test_rugalmas_mintavetel_utan_a_kozvetlen_jarat_napjain_tovabb(monkeypatch):
     monkeypatch.setattr(U, "_ryanair_honap", honap)
     monkeypatch.setattr(U, "_gf_ablak", gf)
     v = asyncio.run(U.rugalmas("BUD", "HRG", "2027-04-01", "2027-04-29", 7, 7, felnott=2))
-    masodik = [o for _, o, _ in gf.hivott[U.GF_ABLAK + 2:]]
+    import re
+    k2 = int(re.search(r"napjain \(\+(\d+) ablak\)", v["minden_legitarsasag"]["mod"]).group(1))
+    masodik = [o for _, o, _ in gf.hivott[U.GF_ABLAK + 2:U.GF_ABLAK + 2 + k2]]   # utána a szomszéd napok jönnek
     import datetime as dt
     assert masodik and all(dt.date.fromisoformat(o).weekday() == 3 for o in masodik)      # csütörtök
     assert "2027-04-15" in masodik and "2027-04-01" not in masodik
@@ -1726,3 +1729,24 @@ def test_csaladi_es_csoportos_mondat_is_betolti_az_utazast(uzenet):
     from feldwebel import eszkoz_ut
     norm = "".join(c for c in unicodedata.normalize("NFKD", uzenet.lower()) if not unicodedata.combining(c))
     assert re.search(eszkoz_ut.KATEGORIAK["web_melyebb"]["minta"], norm)
+
+
+def test_rugalmas_a_legjobb_google_ablak_szomszedos_napjai(monkeypatch):
+    """12-08, a Kommandant: „a chatgpt minden eszköz nélkül jobb repjegyet talált 3 ezer forinttal”. BUD–ATH, április:
+    a Ryanair-naptár legjobb ablaka ápr. 6–11. (a 6–12. a Ryanairnél drága, ezért nem került a Google elé), a Wizz
+    viszont 6–12-én olcsóbb (23 680 vs 25 164 Ft/fő). A szomszédos napok kerese megtalálja."""
+    async def honap(honnan, hova, h):
+        return ({"2027-04-06": {"ar_fo_huf": 14000, "indul": "18:30"}} if honnan == "BUD" else
+                {"2027-04-11": {"ar_fo_huf": 14654, "indul": "22:10"}, "2027-04-12": {"ar_fo_huf": 23973, "indul": "22:10"}})
+    gf = _gf_hamis({("2027-04-06", "2027-04-11"): (25_164, "Wizz Air"), ("2027-04-06", "2027-04-12"): (23_680, "Wizz Air")})
+    monkeypatch.setattr(U, "_ryanair_honap", honap)
+    monkeypatch.setattr(U, "_gf_ablak", gf)
+    v = asyncio.run(U.rugalmas("BUD", "ATH", "2027-04-01", "2027-04-30", 3, 6, felnott=2))
+    assert ("BUD", "2027-04-06", "2027-04-12") in gf.hivott
+    leg = v["legolcsobb_osszesen"]
+    assert (leg["oda"], leg["vissza"], leg["legolcsobb"]["ar_fo_huf"]) == ("2027-04-06", "2027-04-12", 23_680)
+    assert "szomszédai" in v["minden_legitarsasag"]["mod"]
+    # az éjszakaszám-határon és az időszakon kívülre nem lép
+    sz = U._szomszed_ablakok({"honnan": "BUD", "oda": "2027-04-01", "vissza": "2027-04-07"}, "2027-04-01",
+                             "2027-04-30", 3, 6, set(), 10)
+    assert all(o >= "2027-04-01" for _, o, _ in sz) and ("BUD", "2027-04-01", "2027-04-08") not in sz
