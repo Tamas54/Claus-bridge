@@ -94,6 +94,7 @@ from email.utils import parseaddr
 from typing import Awaitable, Callable
 
 import bizalom
+import levelolvaso
 import nachtschicht
 import nyom
 import pgtar
@@ -584,7 +585,7 @@ class BridgeForras:
                 "from_raw": h.get("from", ""), "subject": h.get("subject", ""), "date": h.get("date", ""),
                 "snippet": m.get("snippet", ""), "labels": m.get("labelIds", [])}
 
-    async def level(self, message_id: str) -> dict:
+    async def level(self, message_id: str, tol: int = 0) -> dict:
         svc = self._svc("gmail_service")
 
         def _f():
@@ -594,7 +595,8 @@ class BridgeForras:
             return {"id": m.get("id"), "threadId": m.get("threadId"), "from": h.get("from", ""), "to": h.get("to", ""),
                     "cc": h.get("cc", ""), "subject": h.get("subject", ""), "date": h.get("date", ""),
                     "labels": m.get("labelIds", []),
-                    "body": (nachtschicht._level_szoveg(p) or m.get("snippet", ""))[:8000]}
+                    # 12-08: egészben, lapozva (levelolvaso.lap), nem 8000-nél némán vágva
+                    **levelolvaso.lap(nachtschicht._level_szoveg(p) or m.get("snippet", ""), tol)}
         return await asyncio.to_thread(_f)
 
     # ── naptár ──
@@ -1236,7 +1238,8 @@ def megfigyelo_vegrehajto(forras, *, koteg: dict, tar, mentett: list, most: floa
                 return json.dumps(ugy_ment(args, koteg=koteg, tar=tar, kor_id=gy.nyom.kor_id if gy else "", most=most,
                                            mentett=mentett), ensure_ascii=False)
             if nev == "gmail_level":
-                return json.dumps(await forras.level(str(args.get("message_id") or "")), ensure_ascii=False)
+                mid, tol = str(args.get("message_id") or ""), args.get("tol") or 0
+                return json.dumps(await (forras.level(mid, tol) if tol else forras.level(mid)), ensure_ascii=False)
             if nev == "naptar":
                 tol = _dt(args.get("tol")) or datetime.now(timezone.utc)
                 ig = _dt(args.get("ig")) or tol + timedelta(days=2)

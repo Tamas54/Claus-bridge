@@ -171,7 +171,7 @@ TOOLS = [
     # ── Email ──
     {"type": "function", "function": {
         "name": "gmail_search", "description": "Keress emaileket a Gmail-ben. Személynév, tárgy, dátum alapján.",
-        "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Gmail query: from:Darvas, subject:EdTech, newer_than:1d"}}, "required": ["query"]}}},
+        "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Gmail query: from:Darvas, subject:EdTech, newer_than:1d"}, "message_id": {"type": "string"}}}}},
     {"type": "function", "function": {
         "name": "gmail_poll", "description": "Gmail inbox frissítése — új emailek lekérése.",
         "parameters": {"type": "object", "properties": {}}}},
@@ -2278,11 +2278,15 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
 
     if name == "gmail_search":
         query = args.get("query", "")
-        if not query:
-            return json.dumps({"error": "Nincs keresési query"})
+        message_id = str(args.get("message_id") or "").strip()
+        if not query and not message_id:
+            return json.dumps({"error": "Nincs keresési query (vagy message_id)"})
         if not ctx.capture_state.get("_capture_inbox_func"):
             return json.dumps({"error": "Gmail nem elérhető"})
         try:
+            if message_id:   # 12-08: egy levél egészben, lapozva (levelolvaso.lap)
+                return await ctx.capture_state["_capture_inbox_func"](
+                    message_id=message_id, tol=args.get("tol") or 0, caller="feldwebel")   # a tol a sémában nincs (plafon)
             result = await ctx.capture_state["_capture_inbox_func"](
                 limit=10, query=query, caller="feldwebel", torzs=_levelolvaso.TORZS_MAX_KAR
             )

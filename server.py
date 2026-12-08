@@ -12402,7 +12402,7 @@ async def capture_send_email(
 
 @mcp.tool()
 async def capture_inbox(limit: int = 10, query: str = "is:unread category:primary",
-                        caller: str = "", torzs: int = 0) -> str:
+                        caller: str = "", torzs: int = 0, message_id: str = "", tol: int = 0) -> str:
     """Read Gmail inbox messages without triggering capture events. For browsing email.
 
     Args:
@@ -12411,6 +12411,9 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
         caller: Instance ID for permission check
         torzs: >0 → each message carries its FULL text (`body`, at most this many chars) and `erkezett_utc` instead of
             the ~200-char snippet; 0 = snippet only (default)
+        message_id: ONE message read whole (query and limit ignored): its full text in pages of 30 000 chars —
+            `body_hossz`, and `kovetkezo_tol` when there is more
+        tol: with message_id, the char offset of the page (the previous page's `kovetkezo_tol`)
     """
     denied = _enforce(caller, "capture_inbox")
     if denied:
@@ -12418,6 +12421,26 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
     svc = _capture_state.get("gmail_service")
     if not svc:
         return json.dumps({"error": "Gmail not initialized."})
+
+    if message_id:   # 12-08: EGY levél egészben, lapozva (levelolvaso.lap) — „ha érdekes, egészben olvassa”
+        import levelolvaso
+        try:
+            msg = svc.users().messages().get(userId="me", id=str(message_id).strip(), format="full").execute()
+            payload = msg.get("payload", {})
+            headers = {h["name"]: h["value"] for h in payload.get("headers", [])}
+            sender_name, sender_email = parseaddr(headers.get("From", ""))
+            egy = {"id": msg.get("id"), "threadId": msg.get("threadId"), "subject": headers.get("Subject", ""),
+                   "from": sender_name or sender_email, "from_email": sender_email, "to": headers.get("To", ""),
+                   "cc": headers.get("Cc", ""), "date": headers.get("Date", ""),
+                   "attachments": [{"filename": a["filename"], "mime_type": a["mime_type"], "size": a["size"]}
+                                   for a in _extract_attachments(payload)]}
+            erk = levelolvaso.erkezett_utc(msg.get("internalDate"))
+            if erk:
+                egy["erkezett_utc"] = erk
+            egy.update(levelolvaso.lap(_gmail_torzs_szoveg(payload, msg.get("snippet", "")), tol))
+            return json.dumps({"count": 1, "messages": [egy]}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"error": str(e)})
 
     try:
         results = svc.users().messages().list(userId="me", q=query, maxResults=limit).execute()
@@ -12445,7 +12468,7 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
                 import levelolvaso
                 messages[-1].pop("snippet")
                 messages[-1].update(levelolvaso.torzs_mezok(_gmail_torzs_szoveg(payload, msg.get("snippet", "")),
-                                                            torzs, msg.get("internalDate")))
+                                                            torzs, msg.get("internalDate"), stub["id"]))
         return json.dumps({"count": len(messages), "messages": messages}, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"error": str(e)})

@@ -212,3 +212,69 @@ def test_a_feldwebel_kore_a_teljes_levelet_latja_es_csak_claude_dal_megy(fw, mon
         assert resz in level, resz
     # a levélszöveg személyes adat: a levelet hozó eszközkör után a kör csak Claude-dal megy (kínai modell nem kapja)
     assert modell.csak_claude == [False, True]
+
+
+# ── 5. EGY levél egészben (12-08 este): „ha érdekes, egészben olvassa” — a valódi producerlevél 17 606 karakter volt ──
+#: a 12-08-i producerlevél hossza: a kereső (8000) és a régi gmail_level (8000, némán) is csonkolta
+VALODI_HOSSZ = 17_606
+HOSSZU = (LEVEL + "\n\n" + "3. téma háttere: " + "x" * VALODI_HOSSZ)[:VALODI_HOSSZ - 10] + "\nVÉGE-TÉMA"
+
+
+def test_egy_level_egeszben_a_message_id_vel(gmail):
+    gmail(_gmail({"mimeType": "text/plain", "body": {"data": _b64(HOSSZU)}}))
+    m = _inbox(message_id="lev-1")["messages"][0]
+    assert len(HOSSZU) == VALODI_HOSSZ
+    assert m["body"] == HOSSZU and m["body"].endswith("VÉGE-TÉMA")     # a levél vége is megvan
+    assert m["body_hossz"] == VALODI_HOSSZ and "kovetkezo_tol" not in m
+    assert m["erkezett_utc"] == "2026-12-08 18:24 UTC" and m["subject"] == TARGY and m["id"] == "lev-1"
+
+
+def test_egy_level_lapozva_nema_vagas_nelkul(gmail, monkeypatch):
+    gmail()
+    monkeypatch.setattr(L, "LAP_KAR", 100)
+    m1 = _inbox(message_id="lev-1")["messages"][0]
+    assert m1["body"] == LEVEL[:100] and m1["kovetkezo_tol"] == 100 and m1["body_hossz"] == len(LEVEL)
+    assert m1["body_folytatas"] == f"a levél {len(LEVEL)} karakter, ez a 1–100. karakter; a folytatás: tol=100"
+    reszek, tol = [m1["body"]], m1["kovetkezo_tol"]
+    while tol:
+        m = _inbox(message_id="lev-1", tol=tol)["messages"][0]
+        reszek.append(m["body"])
+        tol = m.get("kovetkezo_tol")
+    assert "".join(reszek) == LEVEL                                  # a lapok együtt pontosan a levél
+
+
+def test_a_vagott_keresosor_megmondja_hogyan_jon_egeszben(gmail):
+    gmail()
+    m = _inbox(query="x", torzs=100)["messages"][0]
+    assert 'message_id="lev-1"' in m["teljes_szoveg"]
+
+
+@pytest.mark.parametrize("tol, body, kov", [(0, "abcdef", None), (4, "ef", None), (99, "", None), ("x", "abcdef", None),
+                                            (-3, "abcdef", None)])
+def test_lap_szelei(tol, body, kov):
+    d = L.lap("abcdef", tol, 10)
+    assert d["body"] == body and d["body_hossz"] == 6 and d.get("kovetkezo_tol") == kov
+
+
+def test_feldwebel_egy_levelet_egeszben_ker(fw, gmail):
+    ctx, hivasok = fw
+    gmail(_gmail({"mimeType": "text/plain", "body": {"data": _b64(HOSSZU)}}))
+    ki = json.loads(asyncio.run(responder._execute_tool("gmail_search", {"message_id": "lev-1"}, ctx,
+                                                        kor={"chat_id": CHAT, "text": "kérek felkészítő anyagot"})))
+    assert hivasok[-1]["message_id"] == "lev-1" and hivasok[-1]["caller"] == "feldwebel"
+    assert ki["messages"][0]["body"] == HOSSZU
+    assert L.tartalom("gmail_search", json.dumps(ki))                 # a kör védett: csak Claude-dal megy tovább
+
+
+def test_az_ugynokok_gmail_level_je_egeszben_hozza():
+    """nachtschicht.BridgeForras.level (a feladat-ügynök, a Nachtschicht és az előkészítés gmail_level-je): a régi
+    8000-es néma vágás helyett egészben, lapozva."""
+    import nachtschicht
+    svc = _gmail({"mimeType": "text/plain", "body": {"data": _b64(HOSSZU)}})
+
+    class Ctx:
+        capture_state = {"gmail_service": svc}
+    d = asyncio.run(nachtschicht.BridgeForras(Ctx(), None).level("lev-1"))
+    assert d["body"] == HOSSZU and d["body_hossz"] == VALODI_HOSSZ and "kovetkezo_tol" not in d
+    d2 = asyncio.run(nachtschicht.BridgeForras(Ctx(), None).level("lev-1", 17_000))
+    assert d2["body"] == HOSSZU[17_000:] and d2["body_tol"] == 17_000

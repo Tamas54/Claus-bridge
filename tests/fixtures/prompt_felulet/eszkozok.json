@@ -3,14 +3,14 @@
   "description": "Keress emaileket a Gmail-ben. Személynév, tárgy, dátum alapján.",
   "input_schema": {
    "properties": {
+    "message_id": {
+     "type": "string"
+    },
     "query": {
      "description": "Gmail query: from:Darvas, subject:EdTech, newer_than:1d",
      "type": "string"
     }
    },
-   "required": [
-    "query"
-   ],
    "type": "object"
   },
   "name": "gmail_search"

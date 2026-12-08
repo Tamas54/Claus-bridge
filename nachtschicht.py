@@ -68,6 +68,7 @@ from email.mime.text import MIMEText
 from email.utils import parseaddr
 from typing import Callable
 
+import levelolvaso
 import nyom
 
 import bizalom
@@ -237,10 +238,11 @@ SAJAT_DEFS = [
         }}}},
     {"type": "function", "function": {
         "name": "gmail_level",
-        "description": "Egy levél teljes szövege (fejlécek, szálazonosító, sima szöveg) a gmail_search `id`-je alapján. "
-                       "Csak olvas.",
+        "description": "Egy levél TELJES szövege (fejlécek, szálazonosító, sima szöveg) a gmail_search `id`-je alapján, "
+                       "hosszú levélnél lapozva: `body_hossz`, és ha van még, `kovetkezo_tol`. Csak olvas.",
         "parameters": {"type": "object", "properties": {
             "message_id": {"type": "string", "description": "A levél azonosítója (gmail_search: id)"},
+            "tol": {"type": "integer", "description": "A lap kezdete (az előző válasz `kovetkezo_tol`-ja); alap 0"},
         }, "required": ["message_id"]}}},
     {"type": "function", "function": {
         "name": "gmail_tervezet",
@@ -999,7 +1001,8 @@ def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
                 return json.dumps({"esemenyek": await forras.naptar(tol, min(ig, tol + timedelta(days=14)))},
                                   ensure_ascii=False)
             if nev == "gmail_level":
-                return json.dumps(await forras.level(str(args.get("message_id") or "")), ensure_ascii=False)
+                mid, tol = str(args.get("message_id") or ""), args.get("tol") or 0
+                return json.dumps(await (forras.level(mid, tol) if tol else forras.level(mid)), ensure_ascii=False)
             if nev == "gmail_tervezet":
                 if not str(args.get("body") or "").strip():
                     return _hiba("üres a levél szövege")
@@ -1648,7 +1651,7 @@ class BridgeForras:
             raise RuntimeError(str(d["error"])[:200])
         return d.get("messages") or []
 
-    async def level(self, message_id: str) -> dict:
+    async def level(self, message_id: str, tol: int = 0) -> dict:
         svc = self._svc("gmail_service")
         m = await asyncio.to_thread(lambda: svc.users().messages().get(userId="me", id=message_id,
                                                                         format="full").execute())
@@ -1656,7 +1659,9 @@ class BridgeForras:
         h = {x["name"].lower(): x["value"] for x in p.get("headers", [])}
         return {"id": m.get("id"), "threadId": m.get("threadId"), "from": h.get("from", ""), "to": h.get("to", ""),
                 "cc": h.get("cc", ""), "subject": h.get("subject", ""), "date": h.get("date", ""),
-                "labels": m.get("labelIds", []), "body": (_level_szoveg(p) or m.get("snippet", ""))[:8000]}
+                "labels": m.get("labelIds", []),
+                # 12-08: egészben, lapozva — a 8000-es néma vágás csonkolta a producerlevelet (levelolvaso.lap)
+                **levelolvaso.lap(_level_szoveg(p) or m.get("snippet", ""), tol)}
 
     async def csatolmany(self, message_id: str, index: int) -> tuple[bytes, str, str]:
         """Egy Gmail-csatolmány bájtjai (csak olvas) → (bájtok, mime, fájlnév) — a képcsatolmány-olvasónak (Faber #19)."""
