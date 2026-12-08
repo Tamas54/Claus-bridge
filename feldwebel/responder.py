@@ -111,6 +111,9 @@ import signal_kuld as _signal_kuld
 # KÉPESSÉGLAP (2026-12-02, kepessegek.py): a SIABOT önismerete a futó kódból (`kepessegek`) — halasztva, a `memoria` és a
 # rejtett `onismeret` kategóriában („mit tudsz”, „mutasd be magad / a SIABOT-ot”: a `szandek()` tölti elő); csak olvas
 import kepessegek as _kepessegek
+# LEVÉLOLVASÓ (12-08, Faber #35): a `gmail_search` a levelek TELJES szövegét hozza, nem a Gmail ~200 jeles kivonatát;
+# a levelet hozó kör csak Claude-dal megy tovább (levelolvaso.py)
+import levelolvaso as _levelolvaso
 
 # Bridge UI v2 (2026-11-22): a webes kör élő nyoma (melyik modell válaszolt, milyen eszköz fut). Telegram-körben a
 # `kimenet.nyom()` None, és minden úgy megy, mint eddig. A modul hiánya (önálló Feldwebel) sem hiba.
@@ -1324,7 +1327,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                         or _pult.tartalom(fn_name, teljes) or _ugyvivo.tartalom(fn_name, teljes) \
                         or _erintettseg.tartalom(fn_name, teljes) or _forraskod.tartalom(fn_name, teljes) \
                         or _memoria.tartalom(fn_name, teljes) or _signal_kuld.tartalom(fn_name, teljes) \
-                        or _csalad.tartalom(fn_name, teljes) or _hivas.tartalom(fn_name, teljes):
+                        or _csalad.tartalom(fn_name, teljes) or _hivas.tartalom(fn_name, teljes) \
+                        or _levelolvaso.tartalom(fn_name, teljes):
                     vedett = tudasbazis_kor = True     # innentől a kör csak Claude-dal megy
             # ELJÁRÁS (04): a kör többlépésesre fordult → a mentési szabály (és az `eljaras` eszköz), egyszer
             if valodi_eredmeny >= 2:
@@ -1369,7 +1373,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                             or _ful.tartalom(fn_name, result) or _pult.tartalom(fn_name, result)
                             or _ugyvivo.tartalom(fn_name, result) or _erintettseg.tartalom(fn_name, result)
                             or _forraskod.tartalom(fn_name, result) or _csalad.tartalom(fn_name, result)
-                            or _hivas.tartalom(fn_name, result)):
+                            or _hivas.tartalom(fn_name, result) or _levelolvaso.tartalom(fn_name, result)):
                         vedett = tudasbazis_kor = True
                     result = await tar.feldolgoz(fn_name, fn_args, result, feladat=text)
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
@@ -2280,7 +2284,7 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"error": "Gmail nem elérhető"})
         try:
             result = await ctx.capture_state["_capture_inbox_func"](
-                limit=10, query=query, caller="feldwebel"
+                limit=10, query=query, caller="feldwebel", torzs=_levelolvaso.TORZS_MAX_KAR
             )
             return result
         except Exception as e:
