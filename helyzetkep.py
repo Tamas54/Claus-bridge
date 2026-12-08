@@ -80,12 +80,17 @@ RENDSZER = (
     "jelzés, nyugta) nem kell. CSAK arról a csatornáról írj, ahol van mit mondani — az üres csatornát NE írd ki "
     "(„nincs új üzenet” sor nem kell). SEMMIT ne találj ki; ha bizonytalan, írd úgy. Magyarul, legfeljebb {max} "
     "karakter. A VÉGÉRE egy külön sor: „" + ROVID_JEL + " …” — a rendszer fejlesztőjének (Faber) legfeljebb "
-    "{rovid} karakterben: mi épül vagy élesedett most, ki min dolgozik, mi a nyitott fejlesztési kérés. ELŐTTE, a "
-    "helyzetkép után, minden NYITOTT tételre, amelynek nincs látható gazdája (senki nem vállalta, senki nem "
-    "válaszolt rá, megszakadt és senki nem indította újra), egy-egy sor: „" + GAZDATLAN_JEL + " G<szám>: <a tétel "
-    "egy mondatban> → <javasolt következő lépés, és ki tenné meg>”. A már ismert tételre a megadott régi azonosítót "
-    "használd, új tételre a következő szabad számot. Ami azóta gazdát kapott vagy lezárult, az ne szerepeljen. Ha "
-    "nincs ilyen, ne írj ilyen sort. Csak a helyzetképet, ezeket a sorokat és a RÖVID sort add vissza.")
+    "{rovid} karakterben: mi épül vagy élesedett most, ki min dolgozik, mi a nyitott fejlesztési kérés.\n\n"
+    "GAZDÁTLAN TÉTELEK — külön sorokban, a helyzetkép UTÁN és a RÖVID sor ELŐTT (nem számítanak bele a "
+    "karakterkeretbe). Minden NYITOTT tételre, amelynek nincs látható gazdája (senki nem vállalta, senki nem "
+    "válaszolt rá, megszakadt és senki nem indította újra, „ki vállalja, nem látszik”), PONTOSAN így egy sor:\n"
+    + GAZDATLAN_JEL + " G<szám>: <a tétel egy mondatban> → <javasolt következő lépés, és ki tenné meg>\n"
+    "Például: " + GAZDATLAN_JEL + " G4: egy partner levele mára választ vár → a Feldwebel piszkozatot ír, a Kommandant "
+    "jóváhagyja\n"
+    "A helyzetkép szövegébe ilyenkor ne írd, hogy „gazdája nem látszik” — az a GAZDÁTLAN sor dolga. A már ismert "
+    "tételre a megadott régi azonosítót használd, új tételre a következő szabad számot. Ami azóta gazdát kapott vagy "
+    "lezárult, az ne szerepeljen. Ha nincs ilyen, ne írj ilyen sort. Csak a helyzetképet, ezeket a sorokat és a "
+    "RÖVID sort add vissza.")
 
 
 def _kv():
@@ -285,16 +290,19 @@ async def gazdatlan_ertesit(bej: dict, regi: dict, most: datetime, *, ertesit=No
         return ki
     utolso = _ido(regi.get("gazdatlan_jelentve_ido"))
     if utolso and (most - utolso).total_seconds() < GAZDATLAN_KOZ_S:
+        logger.info("helyzetkép: %d új gazdátlan tétel vár (az előző értesítés 3 órán belül volt)", len(ujak))
         return ki
     try:
         import elokeszites
         orak = elokeszites.csendes_orak(kv)
         if elokeszites.csendes_most(most, orak):
+            logger.info("helyzetkép: %d új gazdátlan tétel vár (csendes óra)", len(ujak))
             return ki
     except Exception as e:  # noqa: BLE001 — a csendes órák nélkül az alapérték (02–06) sem ismert: nem küld
         logger.warning("helyzetkép: a csendes órák nem olvashatók, a gazdátlan-értesítés vár: %s", e)
         return ki
     szoveg = gazdatlan_uzenet(ujak)
+    logger.info("helyzetkép: %d új gazdátlan tétel (%s) — értesítés (%s)", len(ujak), ", ".join(g["id"] for g in ujak), mod)
     if mod == "arnyek":
         logger.info("helyzetkép (árnyék): ezt küldtem volna: %s", szoveg)
     else:
@@ -346,7 +354,7 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
                                             or "(nincs)")
                                          + f"\n(a következő szabad azonosító: G{int(regi.get('gazdatlan_kov') or 1)})"
                                          f"\n\nÚJ ÜZENETEK ({len(sorok)}):\n" + "\n".join(sorok))}],
-            "max_tokens": 1500}
+            "max_tokens": 2500}
         data, err, _ = await chat(payload, purpose=CEL)
         if err is not None or not data:
             logger.warning("helyzetkép: nem készült el: %s", (err or {}).get("code"))
@@ -362,7 +370,8 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
                "gazdatlan_kov": kov}
         bej.update(await gazdatlan_ertesit(bej, regi, most, ertesit=ertesit, kv=kv))
         kv.ir(KV_KULCS, bej)
-        logger.info("helyzetkép frissült: +%d üzenet, %d karakter", len(sorok), len(szoveg))
+        logger.info("helyzetkép frissült: +%d üzenet, %d karakter, %d gazdátlan tétel", len(sorok), len(szoveg),
+                    len(gazdatlan))
         return bej
     except Exception as e:  # noqa: BLE001 — a helyzetkép hibája ne vigye el a kört
         logger.warning("helyzetkép: a frissítés bukott: %s", e)
@@ -404,7 +413,7 @@ async def eszkoz(get_db, *, frissits: bool = False) -> dict:
         return {"helyzetkep": None, "megjegyzes": "még nincs helyzetkép (nem volt új üzenet, vagy a frissítés nem "
                                                   "sikerült)"}
     return {"helyzetkep": o["szoveg"], "rovid": o.get("rovid") or "", "frissitve": o.get("frissitve"),
-            "most_frissult": bool(uj),
+            "most_frissult": bool(uj), "gazdatlan": o.get("gazdatlan") or [],
             "uzenetek_osszesen": o.get("uzenetek"),
             "megjegyzes": "Csatornánként: miről volt szó, döntés, nyitott kérés. Legfeljebb óránként frissül, ha volt "
                           "új üzenet (`frissits`=true: most). A szó szerinti részlet a `session_search`-csel kereshető "
