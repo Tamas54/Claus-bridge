@@ -100,6 +100,8 @@ import forraskod as _forraskod
 import forras_cimke as _forras_cimke
 # VISSZADOBÁS-ŐR (2026-11-30): a kész válasz nem dobhatja vissza a feladatot a Kommandantnak (egy javító újrafutás)
 from feldwebel import visszadobas as _visszadobas
+# TERMÉK-ŐR (12-08 este, feldwebel/termek_or.py): a kért Studio-dokumentum / felkészítő anyag nélkül a kör nem zárul
+from feldwebel import termek_or as _termek_or
 # 11-30: a COORDINATOR (az ügygazda): az átadó ágak (faber, ai_task, ugynok, feladat, HOPSZ) ügyet nyitnak, az ígért
 # későbbi lépés várakozó ügy lesz — modell nélkül; a követés és a jelentés a coordinator.py-ban
 import coordinator as _coordinator
@@ -455,6 +457,8 @@ TOOLS += [_kepessegek.ESZKOZ_DEF]
 #: Egy válaszban legfeljebb ennyi modellkör (az utolsó eszköz nélkül, a szintézisé). A kombinált feladat (hír + szám
 #: + jog + dokumentum) 4-6 kör; a régi 5-ös plafon (4 eszközkör) a kombinálást vágta el.
 MAX_KOR = 12
+#: a Telegramra menő válasz plafonja (a küldő 3900 jeles darabokra bontja; ennyi ≈ 4 üzenet)
+TG_VALASZ_MAX = 15_000
 #: 12-01: a `web_scrape` plafonja (eddig 6000 — az alaplapon a menü és a süti-szöveg ennyi volt, az adat utána jött);
 #: a hosszú lapot a hurok kivonatolója (kivonat.py, 4000 karakter fölött) kezeli, `eredmeny_lapoz`-zal
 WEB_SCRAPE_MAX = 40_000
@@ -1189,6 +1193,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     kor_lepesek: list[str] = []
     #: VISSZADOBÁS-ŐR (11-30): az első, visszadobó válasz mintája, szövege és a kör ára a javító újrafutás előtt
     visszadobas: dict | None = None
+    #: TERMÉK-ŐR (12-08 este): mit kért a Kommandant (dokumentum / felkészítő), elkészült-e, volt-e utánanézés
+    termek_kert = _termek_or.keres(text) if hatter is None else frozenset()
+    termek_megvan = kutatott = False
+    termek_or: list | None = None
     #: a végrehajtó kör-adatai (a Feldwebelé változatlan: chat_id + a Kommandant szövege)
     kor_adat = {"chat_id": chat_id, "text": text}
     if sz is not FELDWEBEL:
@@ -1316,6 +1324,8 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                     tool_msg["tool_reference"] = hivatkozas
                 elif fn_name != _kivonat.LAPOZ_NEV:
                     eszkoz_nevek.append(fn_name)
+                    termek_megvan = termek_megvan or _termek_or.termek(fn_name, result)
+                    kutatott = kutatott or _termek_or.utananezes(fn_name)
                     valodi_eredmeny += 1
                 messages.append(tool_msg)
                 if futar_kliens.tudasbazis_tartalom(fn_name, teljes) or _adat.tartalom(fn_name, teljes) or (
@@ -1379,7 +1389,7 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 if fn_name != eszkoz_ut.BETOLTO_NEV:
                     result = _bizalom.eszkoz_eredmeny(fn_name, result)
                 messages.append({"role": "assistant", "content": f"(Tool végrehajtva: {fn_name})"})
-                messages.append({"role": "user", "content": f"Tool eredmény ({fn_name}):\n{result}\n\nFoglald össze az eredményt a Kommandantnak."})
+                messages.append({"role": "user", "content": f"Tool eredmény ({fn_name}):\n{result}\n\nHa a kérés még további lépést kíván (utánanézés, dokumentum, küldés), folytasd; ha kész, foglald össze az eredményt a Kommandantnak."})
                 continue
 
         # Text response — we're done
@@ -1394,6 +1404,22 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
                 visszadobas = {"minta": minta, "elso": content, "usd0": _kor_usd()}
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "system", "content": _visszadobas.jegyzet(minta)})
+                final_content = ""
+                continue
+        # TERMÉK-ŐR (12-08 este, feldwebel/termek_or.py): dokumentumot / felkészítő anyagot kért, és a kör anélkül
+        # zárulna (nincs Studio-fájl, vagy felkészítőhöz nincs utánanézés) → a kör EGYSZER újrafut a javító jegyzettel
+        if termek_kert and termek_or is None and round_num < MAX_KOR - 3:
+            hianyzik = _termek_or.hiany(termek_kert, termek_megvan, kutatott)
+            if hianyzik:
+                logger.info("%s termék-őr (%s) — a kör egyszer újrafut", sz.fej, ",".join(hianyzik))
+                termek_or = hianyzik
+                if _nyom is not None:
+                    try:
+                        _nyom.jel("termek_or", {"hianyzik": hianyzik, "kert": sorted(termek_kert)})
+                    except Exception:  # noqa: BLE001
+                        pass
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "system", "content": _termek_or.jegyzet(hianyzik)})
                 final_content = ""
                 continue
         break
@@ -1517,7 +1543,10 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     _helyzetkep.frissit_hatterben(getattr(ctx, "get_db", None))
 
     # Push to Telegram
-    safe_content = html_escape(final_content[:3800])
+    # 12-08 este: a 3800-as néma vágás csonkolta a hosszú választ — a küldő (`_telegram_push` → `telegram_darabol`)
+    # bekezdéshatáron darabol; egy elszabadult válasz plafonja TG_VALASZ_MAX, és a vágás kimondva
+    safe_content = html_escape(final_content if len(final_content) <= TG_VALASZ_MAX else
+                               final_content[:TG_VALASZ_MAX] + "\n\n[… a teljes válasz a kabinban]")
     if strat_jegyzet:
         safe_content += f"\n\n<i>{html_escape(strat_jegyzet)}</i>"
     if kapu_notes:
