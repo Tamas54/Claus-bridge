@@ -289,13 +289,99 @@ async def beir(create_func, adat: dict) -> dict:
     if not create_func:
         return {"error": "a naptár most nem érhető el (nincs Google-kapcsolat a Bridge-en)"}
     try:
+        hely = {"location": str(adat["location"])} if adat.get("location") else {}
         res = await create_func(summary=adat["summary"], start=adat["start"], end=adat.get("end") or "",
                                 description=adat.get("description") or "",
                                 reminder_minutes=emlekezteto_percek(adat.get("reminder_minutes")) or None,
-                                caller="feldwebel")
+                                caller="feldwebel", **hely)
         return json.loads(res) if isinstance(res, str) else (res or {})
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {str(e)[:300]}"}
+
+
+# ── A jóváhagyott kapu-lépés: create_calendar_event (12-09, Faber #37) ─────────
+
+#: A kifelé ható naptár-lépés neve a bizalmi kapu javaslataiban (`bizalom.KIND`). Az Előkészítés
+#: (`elokeszites.TEENDO_MUVELETEK`), az Érintettség és a feladat-főkönyv ezen az MCP-néven javasol; a Feldwebel
+#: modelljének `calendar_create`-je maga a javaslat (a kapu előtti út), nem ez.
+KIFELE_MUVELET = "create_calendar_event"
+
+
+def kifele_adat(args: dict | None) -> dict:
+    """A tárolt javaslat argumentumai → a `beir` adata. A mezők változatlanok; a `start_time` / `end_time` a Feldwebel
+    sémájának neve (a `calendar_create`-é), azt is elfogadjuk."""
+    a = args if isinstance(args, dict) else {}
+    return {"summary": str(a.get("summary") or ""), "start": str(a.get("start") or a.get("start_time") or ""),
+            "end": str(a.get("end") or a.get("end_time") or ""), "description": str(a.get("description") or ""),
+            "location": str(a.get("location") or ""), "reminder_minutes": a.get("reminder_minutes")}
+
+
+def _ido_egyezik(google_ido: dict, kert: str) -> bool:
+    """A visszaolvasott esemény kezdése ugyanaz-e, mint a kért (egész nap: a dátum; időpont: ugyanaz a pillanat — az
+    eltolás nélküli kért időpont budapesti idő, mint a `google_idopont`-ban)."""
+    kert = (kert or "").strip()
+    if not isinstance(google_ido, dict):
+        return False
+    if _CSAK_DATUM.match(kert):
+        return google_ido.get("date") == kert
+    try:
+        from zoneinfo import ZoneInfo
+        g = datetime.fromisoformat(str(google_ido.get("dateTime") or "").replace("Z", "+00:00"))
+        k = datetime.fromisoformat(kert.replace("Z", "+00:00"))
+        if g.tzinfo is None:
+            g = g.replace(tzinfo=ZoneInfo(str(google_ido.get("timeZone") or NAPTAR_IDOZONA)))
+        if k.tzinfo is None:
+            k = k.replace(tzinfo=ZoneInfo(NAPTAR_IDOZONA))
+    except Exception:  # noqa: BLE001 — értelmezhetetlen: nem igazolt
+        return False
+    return g == k
+
+
+async def visszaolvas(naptar_svc, esemeny_id: str, adat: dict) -> tuple[bool, str]:
+    """Az írás után a Google-től VISSZAOLVASSUK az eseményt az azonosítójával (`events.get`): megvan-e, nem törölt-e,
+    és a cím meg a kezdés az-e, amit beírtunk. → (igazolt, ok). Sosem dob."""
+    if naptar_svc is None or not esemeny_id:
+        return False, "a visszaolvasás nem lehetséges (nincs naptár-olvasó vagy esemény-azonosító)"
+    import asyncio
+    try:
+        e = await asyncio.to_thread(
+            lambda: naptar_svc.events().get(calendarId="primary", eventId=str(esemeny_id)).execute())
+    except Exception as ex:  # noqa: BLE001
+        return False, f"a visszaolvasás bukott: {type(ex).__name__}: {str(ex)[:200]}"
+    if not isinstance(e, dict) or e.get("status") == "cancelled":
+        return False, "a visszaolvasott esemény nincs meg (vagy törölt)"
+    if (e.get("summary") or "") != adat.get("summary"):
+        return False, f"a visszaolvasott cím más: {str(e.get('summary'))[:120]!r}"
+    if not _ido_egyezik(e.get("start") or {}, adat.get("start") or ""):
+        return False, f"a visszaolvasott kezdés más: {e.get('start')}"
+    return True, ""
+
+
+async def kifele_beir(capture_state: dict | None, args: dict | None, *, create_func=None) -> str:
+    """A JÓVÁHAGYOTT `create_calendar_event` kapu-lépés végrehajtása — a kabin gombja, a Kommandant egyszavas igenje
+    (`responder._kapu_vegrehajto`) és a feladat-főkönyv kifelé ható lépése (`server._kifele`) ugyanígy.
+
+    MIÉRT: 12-09 a #26-os javaslat (az Előkészítés naptárbejegyzése, Mónikás karácsonyi ebéd) kétszer is „Ismeretlen
+    tool: create_calendar_event”-tel bukott: a kabin végrehajtója a Feldwebel eszköz-elosztójára futott, ami csak a
+    `calendar_create`-et (a javaslat-utat) ismeri. A 12-02-i javítás (`d33da5b`) csak a feladat-főkönyv útját fedte.
+    HOGYAN: a tárolt argumentumok változatlanul (`kifele_adat`) a Bridge egy naptár-írására (`beir` →
+    `server.create_calendar_event` → `google_esemeny_ido`: időzóna, alapbefejezés); utána a Google-től visszaolvassuk
+    (`visszaolvas`). Az „egyszer” a hívóé: a `bizalom.dont` igénylése (pending → fut) a dupla jóváhagyást kizárja.
+    MIT AD: az eszköz JSON-válasza; sikernél `ellenorizve` (true / false + `ellenorzes`: miért nem igazolt). A nem
+    igazolt írás NEM hiba: az esemény az azonosító szerint létrejött, a hibára fordítás újra-jóváhagyáskor duplán
+    írna — a kimondás a válaszban van."""
+    cs = capture_state if isinstance(capture_state, dict) else {}
+    adat = kifele_adat(args)
+    if not adat["summary"] or not adat["start"]:
+        return json.dumps({"error": "a naptár-lépéshez summary és start kell"}, ensure_ascii=False)
+    res = await beir(create_func or cs.get("_create_calendar_func"), adat)
+    if res.get("status") == "created":
+        ok, miert = await visszaolvas(cs.get("calendar_service"), str(res.get("event_id") or ""), adat)
+        res["ellenorizve"] = ok
+        if not ok:
+            res["ellenorzes"] = miert
+            logger.warning("jovahagyas: a beírt esemény nem igazolt (%s): %s", res.get("event_id"), miert)
+    return json.dumps(res, ensure_ascii=False)
 
 
 def _igenyel(get_db, draft_id: int) -> bool:
