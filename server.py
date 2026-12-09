@@ -3490,23 +3490,35 @@ async def statdata_help(concept: str = "", caller: str = "") -> str:
 
 @mcp.tool()
 async def statdata_macro(country: str, indicator: str,
-                          freshness_days: int = 0, caller: str = "") -> str:
-    """Magas szintű makró-indikátor router — egy hívás, garantáltan friss adat.
+                          freshness_days: int = 0, period: str = "", agg: str = "", caller: str = "") -> str:
+    """Magas szintű makró-indikátor router — egy hívás, a legfrissebb érték vagy egy MÚLTBELI időszaké.
 
     A StatData backend `get_macro_indicator` tool-ját hívja: ország + indikátor
     → resolver-lánc (strukturált API → hivatalos scrape → brave_search) →
-    az első friss érték nyer. Automatikus friss-ség-ellenőrzés (CPI 60d,
-    policy_rate 75d, unemployment 75d, gdp 120d).
+    az első friss érték nyer. `period`-dal a megadott időszak értéke jön
+    (status="historical"); múltbeli kérdésre a legfrissebb érték NEM helyettesítő.
 
     Akkor használd, ha **egy számot kell adatfegyelemmel** — nem kell N alacsony
-    szintű hívást orchesztrálni. Ország-agnosztikus, jövőálló: HU, DE, FR, IT,
-    ES, EA (euró-area), US, GB.
+    szintű hívást orchesztrálni. Ország: ISO-2 (HU, DE, FR, IT, ES, PL, EA, US, GB, …).
 
     Args:
-        country: ISO-2 kód (HU, DE, FR, IT, ES, EA, US, GB).
-                 EA = euró-area aggregate (ECB U2 / Eurostat EA20).
-        indicator: cpi | core_cpi | services_cpi | policy_rate | unemployment | gdp | ppi.
+        country: ISO-2 kód; EA = euró-övezet (ECB U2 / Eurostat EA20); a globális mutatók bármely kóddal.
+        indicator: (a StatData 12-09-i listája; a teljes leírás: kulso_eszkoz makronom sugo get_macro_indicator)
+            Infláció: cpi (HU: KSH-CPI, máshol HICP) | hicp | core_cpi | services_cpi | energy_cpi | food_cpi | ppi.
+            Kamat, piac: policy_rate | bond_yield_10y | house_prices.
+            Növekedés, termelés: gdp (SZINT) | gdp_growth (n/n %) | industrial_production | retail_trade |
+              trade_balance | current_account (% GDP, éves).
+            Munkapiac: unemployment | employment_rate (20–64, negyedéves) | wages | nfp (USA).
+            Költségvetés: gov_debt (% GDP) | gov_deficit (% GDP, éves).
+            Csak HU, havi: employed_persons | employment_rate_15_64 | budget_balance_cash |
+              budget_balance_cash_ytd (PM, Mrd Ft) | central_gov_debt (ÁKK) | births | deaths |
+              gross_wage | net_wage | real_wages | economic_sentiment | business_confidence |
+              consumer_confidence (GKI).
+            Globális: supply_chain_pressure (NY Fed GSCPI, szórás) | geopolitical_risk |
+              geopolitical_risk_country (44 ország).
         freshness_days: Felülírja az indikátor default friss-ség-küszöbét. 0 = default.
+        period: Múltbeli időszak: "YYYY-MM-DD", "YYYY-MM", "YYYY-Qn" vagy "YYYY". Üres = a legfrissebb.
+        agg: "YYYY" / "YYYY-Qn" időszaknál: "avg" | "end" (üres = a mutató alapértelmezése).
 
     Returns:
         JSON: {country, indicator, value, period, source_used,
@@ -3523,10 +3535,12 @@ async def statdata_macro(country: str, indicator: str,
         statdata_macro(country="US", indicator="unemployment")
           → FRED UNRATE → 3.9 (2026-03)
     """
-    return await _statdata_passthrough("get_macro_indicator", {
-        "country": country, "indicator": indicator,
-        "freshness_days": freshness_days,
-    })
+    args = {"country": country, "indicator": indicator, "freshness_days": freshness_days}
+    if period:
+        args["period"] = period
+    if agg:
+        args["agg"] = agg
+    return await _statdata_passthrough("get_macro_indicator", args)
 
 
 @mcp.tool()
@@ -5519,10 +5533,13 @@ _SUBAGENT_KULSO_DIRECTIVE = (
     "\n**A saját szolgáltatásaink** (ha az eszközlistádban szerepelnek; szerverenként EGY eszköz: "
     "`<szerver>(eszkoz=\"<a szerver eszköze>\", parameterek={...})` — az eszköz leírása sorolja a szerver eszközeit, a "
     "teljes séma: `eszkoz=\"sugo\", parameterek={\"nev\": \"<eszköz>\"}`):\n"
-    "- **`lexonomics`** — magyar és uniós jogszabályok (hatályos szöveg adott napon, módosítások), bírósági és "
-    "hatósági döntések. Jogi kérdésnél EZT használd, jogszabályhellyel idézz.\n"
-    "- **`medical`** — gyógyszer, mellékhatás, betegség, PubMed, klinikai vizsgálat. Adat és evidencia, nem diagnózis.\n"
-    "- **`makronom`** — a StatData teljes készlete (KSH, Eurostat, EKB, MNB, FRED, előrejelzés, BÉT, cégadat, SEC). "
+    "- **`lexonomics`** — magyar jogszabályok adott napon és a változásaik, uniós jog és 16 ország joga, bírósági és "
+    "hatósági döntések, HU–EU híd. Jogi kérdésnél EZT használd, jogszabályhellyel idézz, idézés előtt verify_citation.\n"
+    "- **`medical`** — gyógyszer (hatóanyag márkanévből, kölcsönhatás, ellenjavallat, mellékhatás, kapható-e itthon és "
+    "az EU-ban), betegség és tünet közérthetően, klinikai vizsgálat, szakirodalom. Angol nevekkel keress. Adat és "
+    "evidencia, nem diagnózis.\n"
+    "- **`makronom`** — a StatData teljes készlete (KSH, Eurostat, EKB, MNB, FRED, OECD, PM/ÁKK havi hiány és adósság, "
+    "GKI, ellátási lánc, geopolitikai kockázat, hosszú makrótörténet, saját előrejelzés, BÉT, cégadat, SEC, HU–EU jogi híd). "
     "Friss makró-számhoz ELŐSZÖR `get_macro_indicator`; az egységet ne találd ki.\n"
     "- **`engine`** — a saját webmotorunk: keresés (`engine_search`), egy oldal tisztán (`engine_scrape`), webhely-"
     "térkép, crawl, strukturált kinyerés sémára (`engine_extract`), kutató-ügynök (`engine_agent`), több lépéses "

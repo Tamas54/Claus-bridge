@@ -40,16 +40,18 @@ SZERVEREK: dict[str, dict[str, Any]] = {
     "lexonomics": {
         "url_env": "LEXONOMICS_MCP_URL", "url": "https://lexonomics.195-216-169-39.sslip.io/mcp",
         "kulcs_env": "LEXONOMICS_MCP_KEY",
-        "leiras": ("Lexonomics — magyar és uniós jogszabályok (hatályos szöveg, módosítások), bírósági és hatósági "
-                   "döntések (Kúria, Alkotmánybíróság, NAIH, MNB, GVH, NAV), a honlap statisztikai és gazdasági adatai. "
-                   "Jogi kérdésnél EZT használd, és forrással (jogszabályhely, döntés száma, link) idézz."),
+        "leiras": ("Lexonomics — magyar jogszabályok bármely napon és a változásaik, uniós jog és 16 ország joga, "
+                   "bírósági és hatósági döntések (Kúria, AB, NAIH, MNB, GVH, NAV), HU–EU híd, a gazdasági adatok "
+                   "(data). Jogi kérdésnél EZT használd: jogszabályhellyel idézz, előtte verify_citation."),
     },
     "medical": {
         "url_env": "MEDICAL_MCP_URL", "url": "https://medicaldatabasemcp-production.up.railway.app/mcp",
         "kulcs_env": None,
-        "leiras": ("Medical (BioMedMCP) — orvosi adatbázisok: gyógyszerek (FDA, OGYÉI), mellékhatás-statisztika, "
-                   "betegségek, tünetek, fehérjék, szakirodalom (PubMed), klinikai vizsgálatok. Egészségügyi kérdésnél "
-                   "ezt használd; az eredmény adat és evidencia, nem diagnózis — a döntés az orvosé."),
+        "leiras": ("Medical (BioMedMCP) — orvosi adatbázisok. Gyógyszer: márkanévből hatóanyag (rxnorm), javallat, "
+                   "ellenjavallat, kölcsönhatás (drug_label), mellékhatás (OpenFDA), kapható-e itthon (OGYÉI) és az "
+                   "EU-ban (EMA), visszahívás (FDA), gyógyszergenetika (ClinPGx). Betegség, tünet: közérthető leírás "
+                   "(MedlinePlus), tünetből betegség (HPO), ritka betegség (Orphanet), genetikai variáns (ClinVar), "
+                   "klinikai vizsgálatok, szakirodalom. Angol nevekkel keress. Adat és evidencia, nem diagnózis: a döntés az orvosé."),
     },
     "echolot": {
         "url_env": "ECHOLOT_MCP_URL", "url": "https://echolotnews.com/mcp",
@@ -65,10 +67,10 @@ SZERVEREK: dict[str, dict[str, Any]] = {
     "makronom": {
         "url_env": "MAKRONOM_MCP_URL", "url": "https://statadatokmcp-production.up.railway.app/mcp",
         "kulcs_env": None,
-        "leiras": ("Makronóm (StatData) — makró- és piaci adat forrással: KSH, Eurostat, EKB, MNB, FRED, DBnomics, "
-                   "jegybanki kamatok, adatközlési naptár, előrejelzés, tőzsde és árfolyam (yfinance, BÉT), "
-                   "cégadat és értékeltség, SEC-beadványok, earnings call, piaci pozicionálás, parlament és "
-                   "jogszabály-változások. Számhoz ELŐSZÖR get_macro_indicator; az egységet ne találd ki. Jegybanki "
+        "leiras": ("Makronóm (StatData) — makró- és piaci adat forrással: KSH, Eurostat, EKB, MNB, FRED, OECD, BIS, "
+                   "PM/ÁKK (havi hiány, adósság), GKI, ellátási lánc, geopolitikai kockázat, hosszú makrótörténet, saját "
+                   "előrejelzés, naptár, tőzsde (yfinance, BÉT), cégadat, SEC, Országgyűlés, NJT, HU–EU jogi híd. Számhoz "
+                   "ELŐSZÖR get_macro_indicator (múltbeli időszakhoz period=\"2025-12\"); az egységet ne találd ki. Jegybanki "
                    "alapkamat (MNB is): get_macro_indicator(country=\"HU\", indicator=\"policy_rate\") — hivatalos, friss; "
                    "a get_policy_rates (BIS) lassú és késhet."),
     },
