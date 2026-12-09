@@ -128,7 +128,10 @@ def test_az_mcp_eszkoz_kerere_frissit_es_kimondja_az_idot(get_db, monkeypatch):
     hatter = []
     monkeypatch.setattr(H, "frissit_hatterben", lambda gd: hatter.append(gd))
     assert _run(H.eszkoz(get_db))["helyzetkep"] is None and hatter == [get_db]   # azonnal válaszol, a frissítés háttérben
-    _uzen(get_db, [(_ts(5), "web-claus", "cli-claus", "kérdés", "Mit beszélt a Kommandant a Feldwebellel?")])
+    # 12-09: a valós időhöz képest (a rögzített MOST-hoz mért üzenet 48 óra múlva kiesett a frissítés ablakából, és a
+    # teszt 2026-12-09 18:55 UTC-től bukott)
+    friss = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    _uzen(get_db, [(friss, "web-claus", "cli-claus", "kérdés", "Mit beszélt a Kommandant a Feldwebellel?")])
     v = _run(H.eszkoz(get_db, frissits=True))
     assert v["most_frissult"] and "Chania-út" in v["helyzetkep"] and v["frissitve"] and v["rovid"] == ""
     v2 = _run(H.eszkoz(get_db))
