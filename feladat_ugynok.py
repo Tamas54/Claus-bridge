@@ -2138,17 +2138,6 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
         return json.dumps({"ok": True, "uzenet": f"„{tu['nev']}” elindult a bemeneteddel (a saját keretéből fut; az "
                                                  f"eredményét a kabinban az ő ablakában látod)."}, ensure_ascii=False)
 
-    async def _utasit_kerdez(it, args: dict) -> str:
-        """12-09 (Faber #37): a kapu az utasításra KÉRDEZNE (a Kommandant kérdező szabálya). Kapu-javaslat nem lesz
-        belőle: a jóváhagyás a futás állapota (lánc, védett bemenet, utasítás-keret) nélkül nem tudná végrehajtani, a
-        kabin gombja „Ismeretlen tool: utasit”-ot adna. Nem fut le; a kérdés a futás jelentésébe kerül, a Kommandant
-        onnan dönt (szóban: az ügynök elindítása a bemenettel)."""
-        cid, uz = str(args.get("cel") or ""), str(args.get("uzenet") or "").strip()[:BEMENET_MAX]
-        nyom.utasitasok.append({"cel": cid, "nev": ut.get(cid, cid), "uzenet": uz, "allapot": "kerdes",
-                                "ok": str(getattr(it, "indok", "") or "")[:300]})
-        return ns._hiba(f"az utasítást NEM adtam ki: a bizalmi kapu kérdezne ({getattr(it, 'indok', '') or '?'}) — a "
-                        f"jelentésedben szerepel, a Kommandant dönt; dolgozz tovább nélküle")
-
     async def _v(eszkoz: str, args: dict, modell: str = "") -> str:
         args = args if isinstance(args, dict) else {}
         ok = engedett(eszkoz, args, sf=sajat_sf)
@@ -2173,15 +2162,8 @@ def vegrehajto(forras, nyom: Nyom, *, get_db, u: dict, szamla: UgynokSzamla, lan
                 return e
             t.eszkozok.append(eszkoz)
             try:
-                if eszkoz == "utasit" and str(args.get("cel") or "") not in ut:
-                    # 12-09 (Faber #37): a nem engedett címzett a kapu ELŐTT hiba — különben javaslat lenne belőle, amit
-                    # a jóváhagyás sem futtathat (a kabin végrehajtója nem ismeri az `utasit`-ot)
-                    e = await _utasit(args)
-                else:
-                    e = await bizalom.kapu(eszkoz, args, _bizalmi_kor, lambda: _sajat(eszkoz, args, modell),
-                                           get_db=get_db,
-                                           ha_kerdez=(lambda it: _utasit_kerdez(it, args)) if eszkoz == "utasit"
-                                           else None)
+                e = await bizalom.kapu(eszkoz, args, _bizalmi_kor, lambda: _sajat(eszkoz, args, modell),
+                                       get_db=get_db)
             except Exception as ex:  # noqa: BLE001 — egy eszköz hibája (keret is) ne vigye el a futást
                 e = ns._hiba(f"{type(ex).__name__}: {str(ex)[:300]}")
             if eszkoz in EGYUTT and '"error"' in e[:12]:
@@ -2606,10 +2588,6 @@ def jelentes(nev: str, e: dict, u: dict | None) -> str:
     for v in e.get("vitak") or []:
         s.append(f"💬 megvitatta: {html.escape(v['nev'])}")
     for x in e.get("utasitasok") or []:
-        if x.get("allapot") == "kerdes":       # 12-09 (Faber #37): a kapu kérdezne — nem indult el
-            s.append(f"➡ {html.escape(x['nev'])}: NEM indítottam el, a szabályod szerint előbb kérdezek. A bemenet: "
-                     f"«{html.escape(str(x.get('uzenet') or '')[:300])}»")
-            continue
         s.append(f"➡ {html.escape(x['nev'])}: " + ("kívánság a Fabernek (te hagyod jóvá)" if x["cel"] == "faber"
                                                    else "elindítottam a bemenetemmel"))
     lab = f"\n<i>{html.escape(modell_rovid(e.get('modell') or '') or '?')} · Költség: " \

@@ -2142,10 +2142,6 @@ async def _kulso_eszkozok() -> list:
 def _kapu_vegrehajto(ctx, chat_id, text: str = ""):
     """A jóváhagyott kapu-javaslat végrehajtója: a PONTOS tárolt művelet a kapu nélküli úton (a döntés már megvolt)."""
     async def _v(muvelet: str, args: dict) -> str:
-        if muvelet == _jovahagyas.KIFELE_MUVELET:
-            # 12-09 (Faber #37): az Előkészítés / Érintettség naptár-javaslata — az eszköz-elosztó nem ismeri, és a
-            # modell közvetlenül sem hívhatja; csak a jóváhagyott lépés jut ide (a Bridge egy naptár-írása)
-            return await _jovahagyas.kifele_beir(ctx.capture_state, args or {})
         return await _execute_tool_nyers(muvelet, args or {}, ctx, kor={"chat_id": chat_id, "text": text})
     return _v
 
@@ -2300,7 +2296,6 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         return await _ugyvivo.hiv(args or {}, kor=kor, modell=modell, get_db=ctx.get_db)
     if name == _erintettseg.ESZKOZ:
         # ÉRINTETTSÉG (15): csak Claude-modellnek; a lista olvas, a figyelés felvétele csak a Kommandant körében
-        import asyncio as _aio       # 12-09: import nélkül UnboundLocalError (a `_aio` a függvényben helyi név)
         return await _aio.to_thread(_erintettseg.eszkoz, args or {}, modell=modell, kor=kor)
     if name == _openui.ESZKOZ:
         # OPENUI (12-02): egy ```openui blokk képként (PNG + SVG) és adatként a Kommandant Studiójába, minőségkapuval
