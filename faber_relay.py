@@ -103,7 +103,8 @@ SZANDEK_PROMPT = (
     "- allapot: a Faberről kérdez („mi van a faberrel?”, „mit tanultál?”)\n"
     "- egyeb: minden más (kérdés, beszélgetés, egyszeri feladat a Bridge-nek). Kétes esetben egyeb. Egy "
     "feladat-ügynök indítása, leállítása, újraindítása, megszüntetése („indíts egy ügynököt, ami…”, „állítsd le a "
-    "kamatfigyelőt”, „a kamatfigyelő már nem kell”) is egyeb: azt a Bridge végzi, nem a Faber.\n"
+    "kamatfigyelőt”, „a kamatfigyelő már nem kell”) is egyeb: azt a Bridge végzi, nem a Faber. A beállítása is "
+    "egyeb („emeld a levélfigyelő keretét 20-ra”, „a kamatfigyelő óránként fusson”).\n"
     "repo: csak ha az üzenetből kiderül. kerelem: csak ha számot mond (pl. „a 3-ast élesítsd” → 3)."
 )
 
@@ -148,6 +149,28 @@ def _faber_jel(t: str) -> bool:
     return "faber" in low or "élesít" in low or _kerelem_szam(t) is not None
 
 
+#: AZ ÜGYNÖK KERETE A BRIDGE-É, NEM A FABERÉ (12-09, Faber #36).
+#: MIÉRT: a Kommandant a kabinba írta: „emeld a levélfigyelő keretét 20-ra” — szó szerint azt a mondatot, amit a
+#: keret-jelzés ajánl (`feladat_ugynok._keret_szoveg`: „Szóban is megy: …”). A modell Faber-kívánságnak sorolta (a
+#: prompt csak az indítást és a leállítást nevezte meg), a kérés a műhelybe ment, a keret maradt, a figyelő állt.
+#: HOGYAN: modell ELŐTT, kódból: keret-szó + változtató ige + szám, és nincs Faber-jel, nincs kódra utaló ige. Az ilyen
+#: üzenet a Bridge rendes beszélgetése (None): a Feldwebel `ugynok` / `modosit`-ja állítja a bizalmi kapun át.
+#: MIT AD: a kimondott keretemelés célba ér; a „javítsd, hogy a keret…” és a „Faber, …” változatlanul a Faberé.
+_KERET_SZO = re.compile(r"\bkeret(?!rendszer|ez)\w*")
+_KERET_IGE = re.compile(r"\b(emel|növel|novel|csökkent|csokkent|állít|allit|módosít|modosit|tedd\b|vedd\s+(fel|le))")
+_KOD_IGE = re.compile(r"tanuld|tanulj|javíts|javits|építs|epits|kódo|kodo|programo|írd át|ird at|refaktor")
+
+
+def ugynok_keret(t: str) -> bool:
+    """A feladat-ügynök keretének kimondott állítása („emeld a levélfigyelő keretét 20-ra”) — a Bridge dolga, nem
+    Faber-kívánság. Determinisztikus, sosem dob."""
+    low = (t or "").lower()
+    # Faber-jel: a név, az „élesít” vagy egy „#36”-os kérelemszám (a „30-as keret” szám, nem kérelem)
+    if not low or "faber" in low or "élesít" in low or re.search(r"#\s*\d", low) or _KOD_IGE.search(low):
+        return False
+    return bool(_KERET_SZO.search(low) and _KERET_IGE.search(low) and re.search(r"\d", low))
+
+
 def heurisztika(t: str) -> str:
     """Kulcsszavas tartalék az LLM nélkül. Óvatos: kétes esetben `egyeb`."""
     low = t.lower().strip()
@@ -188,6 +211,8 @@ async def szandek(text: str, *, llm=None, feldwebel_kerdezett: bool = False) -> 
     if onf is not None:     # 12-02: „állítsd be magadnak az X eszközt” — determinisztikus, modell nélkül
         return {"szandek": "kivansag", "szoveg": t, "repo": _repo_szo(t), "kerelem": None, "mod": "fejleszt",
                 "fejleszt": {"epit": onf["epit"], "hiany": onf["hiany"]}}
+    if ugynok_keret(t):     # 12-09 (#36): az ügynök keretének állítása a Feldwebelé (`ugynok` / `modosit`), modell nélkül
+        return None
     sz, repo, kerelem = None, None, None
     if llm is None:
         import llm_kapu
