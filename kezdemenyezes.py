@@ -62,12 +62,13 @@ def ora() -> int:
 
 def beallit(*, get_db: Callable, bot_token: Callable[[], str], chat_id: Callable[[], str],
             telegram: Callable | None = None, fiokok: Callable | None = None,
-            telegram_gombos: Callable | None = None) -> None:
-    """A Bridge bekötése (server.py, egyszer). Sosem dob."""
+            telegram_gombos: Callable | None = None, gmail: Callable | None = None) -> None:
+    """A Bridge bekötése (server.py, egyszer). `gmail`: a Gmail-szolgáltatást adó hívható (a levélfigyelő forrása,
+    12-09). Sosem dob."""
     try:
         _DEPS.clear()
         _DEPS.update(get_db=get_db, bot_token=bot_token, chat_id=chat_id, telegram=telegram,
-                     telegram_gombos=telegram_gombos)
+                     telegram_gombos=telegram_gombos, gmail=gmail)
         import javaslat
         javaslat.beallit(get_db=get_db, bot_token=bot_token, chat_id=chat_id, fiokok=fiokok)
     except Exception as e:  # noqa: BLE001
@@ -78,11 +79,61 @@ def beallit(*, get_db: Callable, bot_token: Callable[[], str], chat_id: Callable
 
 UJ_LEVELEK_DB = 20
 
+#: GÉPI SZŰRŐ (12-09, a Kommandant: „túl drága, oldjuk meg okosabban”). Eddig minden beérkező levél — hírlevél,
+#: reklám, GitHub- és Railway-értesítő — megváltoztatta a forrást, és elindította az ügynököt (napi ~15–20 kör). Most
+#: a forrás a Gmail SAJÁT osztályozóját használja, modell nélkül: csak az elsődleges vagy a Gmail szerint fontos levél,
+#: és a határidős / fizetési tárgyú (a fontos számlaértesítő az „Értesítések” fülre is eshet). A reklám, a közösségi
+#: és a fórum-levél ki. A lista a teljes postafiókból jön (nem az `in:inbox`-ból): az archiválás nem indít kört. A sor
+#: feladót, tárgyat és kivonatot is visz, hogy az ügynök többnyire levélnyitás és keresés nélkül dönthessen.
+#: Élesben mérve (12-09, 2 nap): a beérkező 71 szálból 15 jutott át, a 8 GitHub-értesítő kizárásával 7; átjutott a
+#: HírTV, a PSFN-ebéd, a Google Cloud fizetési figyelmeztetése, a GoDaddy „products are at risk” (a tárgyszóval).
+LEVEL_JELOLT_Q = (
+    "-in:sent -in:drafts -in:spam -in:trash -from:me -from:notifications@github.com "
+    "-category:promotions -category:social -category:forums "
+    "(category:primary OR is:important OR subject:(határidő OR lejár OR lejárt OR lejárat OR fizetés OR fizetési OR "
+    "számla OR díjbekérő OR felszólítás OR felfüggesztés OR megújítás OR végzés OR idézés OR hiánypótlás OR invoice "
+    "OR deadline OR renewal OR expire OR expires OR expiring OR expired OR declined OR overdue OR suspended OR "
+    "suspension OR \"action required\" OR \"past due\" OR \"at risk\" OR \"payment failed\"))")
+_LEVEL_FEJ: dict[str, str] = {}             # Gmail-azonosító → kész sor (a fejléc nem változik: egyszer kérjük le)
+_LEVEL_FEJ_MAX = 500
+
+
+def _gmail_sor(svc, mid: str) -> str:
+    if mid in _LEVEL_FEJ:
+        return _LEVEL_FEJ[mid]
+    from email.utils import parseaddr
+    from plugins._recipe_prefetch import _vegrehajt
+    m = _vegrehajt(svc.users().messages().get(userId="me", id=mid, format="metadata",
+                                              metadataHeaders=["From", "Subject"]), svc)
+    h = {x["name"].lower(): x["value"] for x in (m.get("payload") or {}).get("headers", [])}
+    nev, cim = parseaddr(h.get("from", ""))
+    tiszta = lambda x, n: " ".join(str(x or "").split())[:n]  # noqa: E731
+    felado = f"{nev} <{cim}>" if nev and cim else (cim or nev)
+    sor = f"{mid}\t📧 {tiszta(felado, 120)}\t{tiszta(h.get('subject'), 160) or '(tárgy nélkül)'}\t" \
+          f"{tiszta(m.get('snippet'), 200)}"
+    if len(_LEVEL_FEJ) >= _LEVEL_FEJ_MAX:
+        _LEVEL_FEJ.clear()
+    _LEVEL_FEJ[mid] = sor
+    return sor
+
+
+def jelolt_levelek(svc) -> str:
+    """A Gmail-szűrőn átjutott legutóbbi `UJ_LEVELEK_DB` levél (azonosító, feladó, tárgy, kivonat), a legújabb elől.
+    Hibánál dob (a figyelő hibaként kezeli: nincs kör, a tárolt állapot érintetlen)."""
+    from plugins._recipe_prefetch import _vegrehajt
+    r = _vegrehajt(svc.users().messages().list(userId="me", q=LEVEL_JELOLT_Q, maxResults=UJ_LEVELEK_DB), svc)
+    return "\n".join(_gmail_sor(svc, str(x["id"])) for x in (r.get("messages") or []) if x.get("id"))
+
 
 def uj_levelek(beallitas: dict | None = None) -> str:
-    """A capture-daemon legutóbbi levelei (azonosító, tárgy) — a „Fontos levelek figyelője” forrása. Amíg nem jön új
-    levél, a kimenet bájtra ugyanaz: az ügynök el sem indul (nulla modellhívás). Bekötés nélkül hibát dob (a figyelő
-    hibaként kezeli, nem változásként)."""
+    """A „Fontos levelek figyelője” forrása. Gmail-bekötéssel a gépi szűrőn átjutott levelek (`jelolt_levelek`);
+    anélkül a capture-daemon legutóbbi levelei (azonosító, tárgy). Amíg nem jön új (szűrőn átjutó) levél, a kimenet
+    bájtra ugyanaz: az ügynök el sem indul (nulla modellhívás). Bekötés nélkül hibát dob (a figyelő hibaként kezeli,
+    nem változásként)."""
+    gmail = _DEPS.get("gmail")
+    svc = gmail() if callable(gmail) else None
+    if svc is not None:
+        return jelolt_levelek(svc)
     get_db = _DEPS.get("get_db")
     if get_db is None:
         raise RuntimeError("a kezdeményezés nincs bekötve (get_db)")

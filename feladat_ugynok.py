@@ -2756,7 +2756,8 @@ FIGYELO_VALTOZAS_JEL = "## FIGYELŐ — VÁLTOZÁS"
 VALTOZAS_KOR_SZOVEG = (
     "VÁLTOZÁS-KÖR: ma a teljes kör ({mikor}) már lefutott — a visszatekintést, az emlékeztetőt és a nyitott tételek "
     "újrajelzését az végezte, holnap a nap első köre végzi újra. MOST csak a fenti diffben ÚJ (+) tételeket értékeld, "
-    "egyenként, a saját eszközeiddel (a levelet magát olvasd el, ha a tárgyból nem dönthető el). Ami egy korábbi "
+    "egyenként. A sorban ott a feladó, a tárgy és a kivonat: ebből dönts; a levelet csak akkor nyisd meg, ha ebből "
+    "nem dönthető el, és keresést ne futtass. Ami egy korábbi "
     "jelentésedben már szerepelt, azt ne keresd és ne jelezd újra — kivéve, ha az új levél ÚJ kérést, új határidőt vagy "
     "változást hoz. Ha egyik új tétel sem éri el a mércét: jelzés nincs, és ne keress tovább.")
 

@@ -14963,7 +14963,7 @@ def _automatizmus_tarol(nev: str, d: dict) -> int:
 automatizmus.beallit(get_db=get_db, capture_state=_capture_state, ertesit=csatorna_bekotes.ertesit_rendes,
                      tarol=_automatizmus_tarol)
 kezdemenyezes.beallit(get_db=get_db, bot_token=lambda: TELEGRAM_BOT_TOKEN, chat_id=lambda: TELEGRAM_CHAT_ID,
-                      telegram=_telegram_push)
+                      telegram=_telegram_push, gmail=lambda: _capture_state.get("gmail_service"))
 # SIABOT-BEKÖTÉS (2026-12-02, a Hermes-átvétel egyesítése): a csomagok egymás közti horgai EGY helyen (siabot_bekotes.py)
 import siabot_bekotes
 siabot_bekotes.bekot(get_db=get_db, bot_token=lambda: TELEGRAM_BOT_TOKEN)
