@@ -1801,13 +1801,34 @@ async def dont(get_db, draft_id: int, dontes: str, *, vegrehajto: Callable[[str,
                          f"ellenőrizd", "bizonytalan": True, "draft_id": int(draft_id)}
     _naplo(it, arnyek=False, lefutott=statusz == "created", eredmeny=res)
     if statusz != "created":
-        return {"error": _hiba_e(res) or "nem sikerült", "eredmeny": res, "draft_id": int(draft_id),
-                "status": statusz}
+        hiba = _hiba_e(res) or "nem sikerült"
+        _hopsz_vegrehajtas(muvelet, hiba, int(draft_id), ki)
+        return {"error": hiba, "eredmeny": res, "draft_id": int(draft_id), "status": statusz}
     out = {"ok": True, "status": "created", "draft_id": int(draft_id), "eredmeny": res}
     a = ajanlat(muvelet, it.cimzettek)
     if a:
         out["ajanlat"] = a
     return out
+
+
+def _hopsz_vegrehajtas(muvelet: str, hiba: str, did: int, ki: str) -> int | None:
+    """12-09 (a Kommandant: „valami megakadt a karácsonyi Mónikás ebéd toolban … EZEKRE LENNE AUTOMATÁN A FABER”).
+    A kabinban jóváhagyott #26-os naptárbejegyzés végrehajtása „Ismeretlen tool: create_calendar_event” hibával bukott
+    (az Előkészítés MCP-néven javasol, a jóváhagyás végrehajtója csak a Feldwebel nevét ismeri), a kabin 409-et adott,
+    a javaslat függőben maradt — és senki nem vette fel. Most a jóváhagyott lépés hibáját a HOPSZ ítéli: a zaj
+    (hálózat, HTTP 4xx/5xx, keret, a Kommandant szabálya) nem megy; a képesség-hiány (ismeretlen eszköz, Python-kivétel)
+    a Faber kérelme lesz, magától. A kapu, a 7 napos ismétlés-tiltás és a napi plafon a HOPSZ-é. → a relay-üzenet
+    azonosítója vagy None. Sosem dob."""
+    try:
+        import hopsz
+        lelet = hopsz.eszkoz_itelet(muvelet, hiba)
+        return hopsz.jelez(lelet, feladat=f"a Kommandant által jóváhagyott kapu-javaslat (#{did}, {muvelet_nev(muvelet)}) "
+                                          f"végrehajtása ({ki})",
+                           probalt="a pontos, tárolt argumentumokkal futott; a javaslat függőben maradt, a Kommandant "
+                                   "jóváhagyása nem ment ki")
+    except Exception as e:  # noqa: BLE001 — a HOPSZ hiánya a döntés válaszát nem állíthatja meg
+        logger.warning("bizalom: a végrehajtási hiba nem jutott el a HOPSZ-hoz (%s)", type(e).__name__)
+        return None
 
 
 def elvet(get_db, draft_id: int) -> bool:
