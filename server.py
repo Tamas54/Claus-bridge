@@ -12334,6 +12334,12 @@ async def create_calendar_event(
             if _emlek:
                 event_body["reminders"] = _emlek
 
+        # KETTŐZÉS-ŐR (12-09): ugyanabban az időpontban hasonló című esemény már van → nem írjuk be újra
+        from feldwebel.jovahagyas import meglevo_esemeny, kettozes_valasz
+        _meglevo = await asyncio.to_thread(meglevo_esemeny, svc, _kezd, summary, calendar_id)
+        if _meglevo:
+            return json.dumps(kettozes_valasz(_meglevo, start), ensure_ascii=False)
+
         result = svc.events().insert(calendarId=calendar_id, body=event_body).execute()
         return json.dumps({
             "status": "created",

@@ -49,7 +49,10 @@ STABIL_PLAFON = 7_000 + AJANLAS_TOKEN
 #: +100 (12-02, a Kommandant panasza: „közben a 17-es taskról beszél, ami Zolira nem tartozik” — a VÉGREHAJTÁS egy sora:
 #: a régi állítás helyesbítése egyszer, külön sorban, tervezetbe soha; a megnevezett csatorna nem cserélhető; +64 token).
 TIPIKUS_PLAFON = 8_100 + AJANLAS_TOKEN
-ELOTOLTOTT_PLAFON = 10_100 + AJANLAS_TOKEN   # +100: ugyanaz a 12-02-i VÉGREHAJTÁS-sor, mint a TIPIKUS_PLAFON-nál
+ELOTOLTOTT_PLAFON = 10_110 + AJANLAS_TOKEN   # +100: ugyanaz a 12-02-i VÉGREHAJTÁS-sor, mint a TIPIKUS_PLAFON-nál
+#: +10 (12-10): a prompt a hét napját is tartalmazza („PILLANATKÉP — most: … (csütörtök)”, „[Mai dátum: …]”). A teszt
+#: ezért csütörtökönként bukott, 2 tokennel (12 237 > 12 235), a többi napon átment. Most mindig a leghosszabb
+#: napnévvel mér (a `kor` fixture), és a plafon ennyivel bővebb: ez napnév, nem valódi hízás.
 
 
 def becsles(kw: dict) -> dict:
@@ -148,6 +151,8 @@ def kor(tmp_path, monkeypatch):
     monkeypatch.setattr(responder, "_kulso_eszkozok", kulso)
     monkeypatch.setattr(responder, "_rag_top", lambda q, n=3: [])     # a tipikus üzenethez az élesben sincs RAG-találat
     monkeypatch.setattr(futar_kliens, "bekotve", lambda: True)
+    # a hét napja a promptban: mindig a leghosszabb napnévvel mérünk, így a teszt nem függ attól, milyen nap van
+    monkeypatch.setattr(responder, "WEEKDAYS_HU", ["csütörtök"] * 7)
 
     def futtat(szoveg):
         elkapott.clear()

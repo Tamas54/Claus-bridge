@@ -536,6 +536,20 @@ def register_tools(app, deps):
                     if _emlek:
                         event_body["reminders"] = _emlek
 
+                # KETTŐZÉS-ŐR (12-09): ha ugyanez már a naptárban van (pl. egy másik javaslatból), nem írjuk be
+                # újra; a draft lezárul, a válasz a meglévő eseményt adja
+                from feldwebel.jovahagyas import meglevo_esemeny, kettozes_valasz
+                _meglevo = await asyncio.to_thread(meglevo_esemeny, svc, _kezd, summary)
+                if _meglevo:
+                    conn.execute("UPDATE action_drafts SET status='created', decided_at=? WHERE id=?",
+                                 (decided_at, draft_id))
+                    conn.commit()
+                    conn.close()
+                    logger.info("action_draft_decide: draft #%d — már a naptárban (%s), nem írtam be újra",
+                                draft_id, _meglevo.get("id"))
+                    return json.dumps({"draft_id": draft_id, "calendar_created": False,
+                                       **kettozes_valasz(_meglevo, due)}, ensure_ascii=False)
+
                 # blokkoló Google-hívás külön szálon
                 def _insert():
                     return svc.events().insert(calendarId="primary", body=event_body).execute()

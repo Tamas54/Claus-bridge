@@ -153,6 +153,90 @@ def google_esemeny_ido(start: str, end: str = "") -> tuple[dict, dict]:
     return s, google_idopont((kezd_dt + timedelta(hours=1)).isoformat())
 
 
+# ── Kettőzés-őr (12-09) ────────────────────────────────────────────────────────
+
+#: Ennyi percen belüli kezdés számít „ugyanannak az időpontnak”.
+KETTOZES_ABLAK_PERC = 60
+_ALTALANOS_SZAVAK = {"the", "and", "with", "for", "egy", "meg", "vagy", "utan", "elott", "alatt"}
+
+
+def _cim_szavak(cim: str) -> set[str]:
+    """A cím jelentéses szavai ékezet és kisbetű nélkül („Karácsonyi ebéd – Kisvendéglő” → {karacsonyi, ebed, kisvendeglo})."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", (cim or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _ALTALANOS_SZAVAK}
+
+
+def hasonlo_cim(a: str, b: str) -> bool:
+    """Ugyanarról szól-e a két cím: legalább két közös jelentéses szó (az 5+ betűs szavaknál a toldalék nem számít:
+    „karácsony” = „karácsonyi”), vagy az egyik cím minden szava benne van a másikban („Fogorvos” ↔ „Fogorvos, Kiss”)."""
+    sa, sb = _cim_szavak(a), _cim_szavak(b)
+    if not sa or not sb:
+        return (a or "").strip().lower() == (b or "").strip().lower() != ""
+
+    def _egyezik(x: str, y: str) -> bool:
+        return x == y or (min(len(x), len(y)) >= 5 and (x.startswith(y) or y.startswith(x)))
+
+    kozos_a = {x for x in sa if any(_egyezik(x, y) for y in sb)}
+    kozos_b = {y for y in sb if any(_egyezik(x, y) for x in sa)}
+    return len(kozos_a) >= 2 or kozos_a == sa or kozos_b == sb
+
+
+def _pillanat(google_ido: dict) -> datetime | None:
+    """A Google `EventDateTime` → időzónás pillanat (egész napnál a nap 0:00-ja, budapesti idő); hibánál None."""
+    from zoneinfo import ZoneInfo
+    try:
+        if google_ido.get("date"):
+            return datetime.fromisoformat(google_ido["date"]).replace(tzinfo=ZoneInfo(NAPTAR_IDOZONA))
+        d = str(google_ido.get("dateTime") or "")
+        dt = datetime.fromisoformat(d.replace("Z", "+00:00") if d.endswith("Z") else d)
+        return dt if dt.tzinfo else dt.replace(tzinfo=ZoneInfo(str(google_ido.get("timeZone") or NAPTAR_IDOZONA)))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def meglevo_esemeny(naptar_svc, kezd: dict, summary: str, calendar_id: str = "primary") -> dict | None:
+    """Van-e már UGYANEZ a naptárban: ugyanabban az időpontban (±`KETTOZES_ABLAK_PERC`, egész napnál ugyanazon a
+    napon) hasonló című (`hasonlo_cim`) esemény. → a meglévő esemény (Google-szótár), vagy None.
+
+    MIÉRT: 12-09 egy karácsonyi ebéd kétszer került a naptárba. Az Előkészítés (#26) és a levélfigyelő (#30)
+    külön javasolta, a Kommandant mindkettőt jóváhagyta, és mindkét írás lefutott. Minden naptárírás
+    (`server.create_calendar_event`, a kabin naptár-jóváhagyása: `plugins/action_extract.py`) előtte ezt kérdezi.
+    Sosem dob: ha a keresés bukik, None (az írás megy: egy kettőzés kisebb baj, mint egy elmaradt bejegyzés)."""
+    k = _pillanat(kezd or {})
+    if naptar_svc is None or k is None:
+        return None
+    try:
+        egesz_nap = bool((kezd or {}).get("date"))
+        ablak = timedelta(days=1) if egesz_nap else timedelta(minutes=KETTOZES_ABLAK_PERC)
+        r = naptar_svc.events().list(
+            calendarId=calendar_id, timeMin=(k - (timedelta(0) if egesz_nap else ablak)).isoformat(),
+            timeMax=(k + ablak).isoformat(), singleEvents=True, maxResults=50).execute()
+        if not isinstance(r, dict):
+            return None
+        for e in r.get("items") or []:
+            if not isinstance(e, dict) or e.get("status") == "cancelled":
+                continue
+            ek = _pillanat(e.get("start") or {})
+            if ek is None:
+                continue
+            ugyanakkor = (ek.date() == k.date()) if egesz_nap else abs(ek - k) <= timedelta(minutes=KETTOZES_ABLAK_PERC)
+            if ugyanakkor and hasonlo_cim(str(e.get("summary") or ""), summary):
+                return e
+    except Exception as ex:  # noqa: BLE001
+        logger.warning("jovahagyas: a kettőzés-őr keresése bukott, az írás megy: %s", ex)
+    return None
+
+
+def kettozes_valasz(e: dict, start: str) -> dict:
+    """A „már bent van” válasz. A státusz `created`, mert a bejegyzés a naptárban van: a hívók (kabin, igen-út,
+    feladat-főkönyv) így lezárják a javaslatot, és nem próbálják újra. A `duplikatum` mondja meg, hogy nem mi írtuk."""
+    return {"status": "created", "duplikatum": True, "event_id": e.get("id"), "link": e.get("htmlLink"),
+            "summary": e.get("summary"), "start": start,
+            "megjegyzes": f"Nem írtam be újra: ugyanez már a naptárban van ({e.get('summary')})."}
+
+
 def emlekezteto_szoveg(percek: list[int], egesz_napos: bool) -> str:
     """[3780, 900] egész napos eseménynél → „3 nappal előtte 9:00-kor, 1 nappal előtte 9:00-kor”."""
     reszek = []
@@ -375,7 +459,9 @@ async def kifele_beir(capture_state: dict | None, args: dict | None, *, create_f
     if not adat["summary"] or not adat["start"]:
         return json.dumps({"error": "a naptár-lépéshez summary és start kell"}, ensure_ascii=False)
     res = await beir(create_func or cs.get("_create_calendar_func"), adat)
-    if res.get("status") == "created":
+    if res.get("duplikatum"):
+        res["ellenorizve"] = True          # a kettőzés-őr épp most olvasta vissza a meglévő eseményt
+    elif res.get("status") == "created":
         ok, miert = await visszaolvas(cs.get("calendar_service"), str(res.get("event_id") or ""), adat)
         res["ellenorizve"] = ok
         if not ok:
@@ -415,7 +501,8 @@ async def dontes_sorok(ctx, dontes: str, javaslatok: list[dict], *, szoveg: str 
         if res.get("status") == "created":
             _lezar(ctx.get_db, j["id"], "created")
             bizalom.naplo_igen("create_calendar_event", j["adat"], forras=forras or "uzenet:?", idezet=szoveg)
-            sorok.append(f"📅 Beírtam a naptárba: {javaslat_szoveg(j['adat'])}"
+            sorok.append((f"📅 Már bent volt a naptárban, nem írtam be újra: {res.get('summary')}"
+                          if res.get("duplikatum") else f"📅 Beírtam a naptárba: {javaslat_szoveg(j['adat'])}")
                          + (f"\n{res['link']}" if res.get("link") else ""))
         else:
             # a döntés megvan, az írás bukott: 'approved' marad (a webes felületen újra próbálható)
