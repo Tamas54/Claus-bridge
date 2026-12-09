@@ -535,6 +535,87 @@ def test_havi_keret_elfogyott_az_ugynok_leall(db, kulcs):
     assert len(szolt) == 1 and "havi keret elfogyott" in szolt[0] and "leállítottam" in szolt[0]
 
 
+def _koltes_beall(get_db, rid, honap_usd, *, letrehozva=None):
+    c = get_db()
+    row = c.execute("SELECT * FROM pyramid_recipes WHERE id = ?", (rid,)).fetchone()
+    m = json.loads(row["description"])
+    m["koltes"] = {"honap": F._honap(MOST), "honap_usd": honap_usd, "osszes_usd": honap_usd, "futasok": 30}
+    c.execute("UPDATE pyramid_recipes SET description = ? WHERE id = ?", (json.dumps(m), rid))
+    if letrehozva:
+        c.execute("UPDATE pyramid_recipes SET created_at = ? WHERE id = ?", (letrehozva.isoformat(), rid))
+    c.commit()
+    c.close()
+
+
+def _kapu_javaslatok(get_db):
+    c = get_db()
+    try:
+        return [json.loads(r["payload_json"]) | {"id": r["id"]} for r in c.execute(
+            "SELECT id, payload_json FROM action_drafts WHERE kind = 'kapu' AND status = 'pending' ORDER BY id")]
+    finally:
+        c.close()
+
+
+def test_havi_igeny_a_tempobol_a_honap_vegeig():
+    # 12-09, élesben: a levélfigyelő 12-02 15:01 óta 9,99 $ — napi ~1,41 $, 12-09 17:01-től még ~22,3 nap
+    u = {"koltes": {"honap_usd": 9.99}, "havi_keret_usd": 10.0, "letrehozva": "2026-12-02T15:01:18+00:00"}
+    tempo, javasolt = F.havi_igeny(u, datetime(2026, 12, 9, 17, 1, tzinfo=timezone.utc))
+    assert tempo == pytest.approx(1.41, abs=0.01) and javasolt == 45.0
+    # alacsony tempónál is legalább a mostani keret + 5; a plafon fölé nem megy
+    assert F.havi_igeny({"koltes": {"honap_usd": 0.5}, "havi_keret_usd": 10.0, "letrehozva": None}, MOST)[1] == 15.0
+    assert F.havi_igeny({"koltes": {"honap_usd": 40}, "havi_keret_usd": 45.0, "letrehozva": None}, MOST)[1] == 50.0
+
+
+def test_havi_keret_elfogyott_javaslat_a_kabinba_es_a_jovahagyas_ujrainditja(db, kulcs):
+    # 12-09, a Kommandant: „a levélfigyelő kifogyott a keretből, erre nem csinál semmit”
+    rid = _letrehoz(db, havi_keret_usd=10)
+    _koltes_beall(db, rid, 10.0, letrehozva=MOST - timedelta(days=10))
+    e, szolt, _ = _futtat(db, rid, Kapu([]))
+    assert e["allapot"] == "kimaradt" and len(szolt) == 1
+    assert "havi keret elfogyott" in szolt[0] and "leállítottam" in szolt[0] and "a hónap végéig kb. $" in szolt[0]
+    js = _kapu_javaslatok(db)
+    assert len(js) == 1 and js[0]["eszkoz"] == "ugynok" and f"#{js[0]['id']}" in szolt[0]
+    args = js[0]["args"]
+    assert args["muvelet"] == "modosit" and args["id"] == F.azonosito(rid) and args["havi_keret_usd"] > 10
+    # a jóváhagyás = a javaslat pontos argumentumai a `ugynok` eszközön: keret fel, az ügynök újra aktív
+    out = F.vegrehajt("modosit", args, get_db=db)
+    assert out.get("ok"), out
+    r = _sor(db, rid)
+    m = json.loads(r["description"])
+    assert m["allapot"] == "aktiv" and m["ok"] == "" and r["cron_enabled"] == 1
+    assert any("újraindítva" in v for v in out["valtozott"])
+
+
+def test_keret_emelese_kezzel_leallitott_ugynokot_nem_indit_ujra(db):
+    rid = _letrehoz(db)
+    c = db()
+    F.leallit(c, _sor(db, rid), "kommandant", "szabadság")
+    c.commit()
+    c.close()
+    out = F.vegrehajt("modosit", {"id": F.azonosito(rid), "havi_keret_usd": 30}, get_db=db)
+    assert out.get("ok") and not any("újraindítva" in v for v in out["valtozott"])
+    assert json.loads(_sor(db, rid)["description"])["allapot"] == "leallitva" and _sor(db, rid)["cron_enabled"] == 0
+
+
+def test_havi_keret_fogy_elore_szol_egyszer_a_honapban(db, kulcs):
+    rid = _letrehoz(db, havi_keret_usd=10)
+    _koltes_beall(db, rid, 9.0, letrehozva=MOST - timedelta(days=10))     # napi 0,9 $, maradt 1 $ < 2 nap
+    e, szolt, _ = _futtat(db, rid, Kapu([_zaro()]))
+    assert e["allapot"] == "kesz"                                            # a futás lement, nem állt meg
+    elore = [s for s in szolt if "A havi keret fogy" in s]
+    assert len(elore) == 1 and "órán belül elfogy" in elore[0] and "kabinban vár a javaslat" in elore[0]
+    assert len(_kapu_javaslatok(db)) == 1
+    _, szolt2, _ = _futtat(db, rid, Kapu([_zaro()]))
+    assert not [s for s in szolt2 if "A havi keret fogy" in s] and len(_kapu_javaslatok(db)) == 1
+
+
+def test_bo_keretnel_nincs_elore_jelzes(db, kulcs):
+    rid = _letrehoz(db, havi_keret_usd=10)
+    _koltes_beall(db, rid, 2.0, letrehozva=MOST - timedelta(days=10))     # napi 0,2 $, maradt 8 $
+    _, szolt, _ = _futtat(db, rid, Kapu([_zaro()]))
+    assert not [s for s in szolt if "A havi keret fogy" in s] and _kapu_javaslatok(db) == []
+
+
 def test_anthropic_nelkul_kimarad_sf_re_nem_valt_es_egyszer_szol(db):
     rid = _letrehoz(db)
     kapu = Kapu([])

@@ -68,6 +68,7 @@ import contextvars
 import html
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -807,6 +808,12 @@ def modosit(conn, row, valtozas: dict, *, ki: str = "kommandant", vedett: bool =
             if uj != m.get(mezo):
                 m[mezo] = uj
                 valt.append(f"{cimke}: ${uj:.2f}")
+    # 12-09: a havi keret miatt leállt, ütemezett ügynököt a keret emelése újra is indítja — egy jóváhagyás elég
+    # (a leálláskor a kabinba tett javaslat is ezt a módosítást kéri)
+    if "havi_keret_usd" in v and m.get("allapot") == "leallitva" and m.get("ok") == KERET_LEALLT_OK \
+            and row["cron_schedule"] and float(m.get("havi_keret_usd") or 0) > nezet(row)["koltes"]["honap_usd"] + 0.01:
+        m["allapot"], m["ok"], oszlop["cron_enabled"] = "aktiv", "", 1
+        valt.append("újraindítva (a havi keret miatt állt le)")
     if "dokumentum" in v and _dok_mod(v["dokumentum"]) != _dok_mod(m.get("dokumentum")):
         m["dokumentum"] = _dok_mod(v["dokumentum"])
         valt.append("Word-dokumentum: " + {"auto": "a kutatás jellegű feladatnál", "mindig": "minden futás után",
@@ -2638,6 +2645,68 @@ def _kimarad(get_db, rid: int, szoveg: str, *, trigger: str, leallit_ok: str = "
     return e
 
 
+#: HAVI KERET, ELŐRE (12-09, a Kommandant: „a levélfigyelő kifogyott a keretből, erre nem csinál semmit”). Az óránkénti
+#: levélfigyelő napi ~1,4 $-ral a 10 $-os alapkeretet 8 nap alatt elfogyasztotta, leállt, és csak szólt. Most az
+#: ütemezett ügynök a keret fogyását előre jelzi (ha a tempójával `KERET_ELORE_NAP` napon belül elfogyna; havonta
+#: egyszer), és a leálláskor is: kiszámolja, mennyi kell a hónap végéig, és kapu-javaslatot tesz a kabinba
+#: (`ugynok` / `modosit` / `havi_keret_usd`). A jóváhagyás a keretet emeli, és a keret miatt állt ügynököt újraindítja.
+KERET_ELORE_NAP = 2.0
+KERET_LEALLT_OK = "a havi keret elfogyott"
+
+
+def havi_igeny(u: dict, most: datetime) -> tuple[float, float]:
+    """(napi tempó, javasolt havi keret) USD-ben a hónap eddigi költéséből: a hónap (vagy a létrehozás) eleje óta eltelt
+    napokra vetítve a hónap végéig, 10% ráhagyással, 5 dollárra felfelé kerekítve; legalább a mostani keret + 5,
+    legfeljebb a plafon."""
+    honap_usd = float(u["koltes"]["honap_usd"] or 0)
+    ho_eleje = most.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    lt = _ido_epoch(u.get("letrehozva"))
+    kezdet = max(ho_eleje, datetime.fromtimestamp(lt, timezone.utc)) if lt is not None else ho_eleje
+    tempo = honap_usd / max((most - kezdet).total_seconds() / 86400, 1.0)
+    hatra = max(((ho_eleje + timedelta(days=32)).replace(day=1) - most).total_seconds() / 86400, 0.0)
+    javasolt = math.ceil((honap_usd + tempo * hatra * 1.1) / 5) * 5
+    return round(tempo, 2), float(min(max(javasolt, float(u["havi_keret_usd"]) + 5), KERET_HAVI_PLAFON))
+
+
+def _keret_javaslat(get_db, rid: int, nev: str, havi: float, ok: str) -> int | None:
+    """Kapu-javaslat a kabinba: a havi keret emelése `havi`-ra (a leállt ügynököt a jóváhagyás újra is indítja).
+    → a javaslat id-je, vagy None. Sosem dob."""
+    args = {"muvelet": "modosit", "id": azonosito(rid), "havi_keret_usd": havi}
+    try:
+        it = bizalom.Itelet("kerdez", osztaly=bizalom.osztaly("ugynok", args), ut="hatter", muvelet="ugynok",
+                            kerdes=f"Emeljem „{nev}” havi keretét ${havi:.0f}-ra? {ok}",
+                            indok="feladat-ügynök: a havi keret fogy / elfogyott")
+        return bizalom.javaslat(get_db, "ugynok", args, it, bizalom.Kor(hatter=True, forras=azonosito(rid)))
+    except Exception as e:  # noqa: BLE001 — a javaslat hiánya a futást nem állítja meg; a szöveges út marad
+        logger.warning("feladat-ügynök #%d: a keret-javaslat nem jött létre (%s)", rid, type(e).__name__)
+        return None
+
+
+def _keret_jelezve(get_db, rid: int, honap: str) -> bool:
+    """Volt-e már ebben a hónapban előzetes keret-jelzés; ha nem, most bejegyzi (így havonta egyszer szól)."""
+    conn = get_db()
+    try:
+        row = _sor(conn, rid)
+        if row is None:
+            return True
+        m = _meta(row)
+        if m.get("keret_jelzes") == honap:
+            return True
+        m["keret_jelzes"] = honap
+        _meta_ir(conn, rid, m)
+        conn.commit()
+        return False
+    finally:
+        conn.close()
+
+
+def _keret_szoveg(nev: str, tempo: float, javasolt: float, did: int | None) -> str:
+    ut = (f"A kabinban vár a javaslat (#{did}): ha jóváhagyod, a keret ${javasolt:.0f} lesz" if did is not None
+          else f"Ha jóváhagyod, a keret ${javasolt:.0f} lesz")
+    return (f"A mostani tempóval (napi ~${tempo:.2f}) a hónap végéig kb. ${javasolt:.0f} kell. {ut}, és ha emiatt "
+            f"álltam le, magamtól újraindulok. Szóban is megy: „emeld a(z) {nev} keretét {javasolt:.0f}-ra”.")
+
+
 def _ido_epoch(v) -> float | None:
     try:
         d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
@@ -2764,12 +2833,38 @@ async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callabl
             await _szol(f"{FEJLEC.format(nev=html.escape(nev))}\n\n⚠ {html.escape(szoveg)}", False)
         return out
     maradt_havi = u["havi_keret_usd"] - u["koltes"]["honap_usd"]
+    ismetlodo = bool(u.get("utemezes")) and not u["egyszeri"]
+    emelheto = ismetlodo and u["havi_keret_usd"] < KERET_HAVI_PLAFON
     if maradt_havi < 0.01:
         szoveg = (f"A havi keret elfogyott (${u['koltes']['honap_usd']:.2f} / ${u['havi_keret_usd']:.0f}), ezért "
                   f"leállítottam. Újraindítás: a kabinban, vagy szólj („indítsd újra: {nev}”) — a keretet is emelheted.")
-        out = _kimarad(get_db, rid, szoveg, trigger=trigger, leallit_ok="a havi keret elfogyott")
-        await _szol(f"{FEJLEC.format(nev=html.escape(nev))}\n\n⛔ {html.escape(szoveg)}", False)
+        out = _kimarad(get_db, rid, szoveg, trigger=trigger, leallit_ok=KERET_LEALLT_OK)
+        tovabb = ""
+        if emelheto:
+            tempo, javasolt = havi_igeny(u, most)
+            did = await asyncio.to_thread(_keret_javaslat, get_db, rid, nev, javasolt,
+                                          f"A havi keret elfogyott (${u['koltes']['honap_usd']:.2f} / "
+                                          f"${u['havi_keret_usd']:.0f}), az ügynök áll.")
+            szoveg = (f"A havi keret elfogyott (${u['koltes']['honap_usd']:.2f} / ${u['havi_keret_usd']:.0f}), "
+                      f"ezért leállítottam.")
+            tovabb = " " + _keret_szoveg(nev, tempo, javasolt, did)
+        elif ismetlodo:
+            tovabb = (f" A keret már a plafonon van (${KERET_HAVI_PLAFON:.0f}/hó): ritkább ütemezés vagy olcsóbb modell "
+                      f"segít.")
+        await _szol(f"{FEJLEC.format(nev=html.escape(nev))}\n\n⛔ {html.escape(szoveg + tovabb)}", False)
         return out
+    if emelheto and u["koltes"]["honap_usd"] >= 1.0:
+        tempo, javasolt = havi_igeny(u, most)
+        if tempo > 0 and maradt_havi < tempo * KERET_ELORE_NAP \
+                and not await asyncio.to_thread(_keret_jelezve, get_db, rid, _honap(most)):
+            did = await asyncio.to_thread(_keret_javaslat, get_db, rid, nev, javasolt,
+                                          f"A havi keret fogy (${u['koltes']['honap_usd']:.2f} / "
+                                          f"${u['havi_keret_usd']:.0f}).")
+            napok = maradt_havi / tempo
+            await _szol(f"{FEJLEC.format(nev=html.escape(nev))}\n\n⚠ " + html.escape(
+                f"A havi keret fogy: ${u['koltes']['honap_usd']:.2f} / ${u['havi_keret_usd']:.0f}, a mostani tempóval "
+                f"kb. {napok * 24:.0f} órán belül elfogy, és akkor leállok. " + _keret_szoveg(nev, tempo, javasolt, did)),
+                False)
 
     keret = round(min(u["keret_usd"], maradt_havi), 4)
     alap_ar = modell_ar(mk, sf_modellek)
