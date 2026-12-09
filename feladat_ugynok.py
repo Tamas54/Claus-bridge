@@ -2744,6 +2744,47 @@ def _ellenorzes_jegyez(get_db, rid: int) -> None:
         conn.close()
 
 
+#: VÁLTOZÁS-KÖR (12-09, a Kommandant: „a levélfigyelő így drága. Legyen olcsóbb … működjön jól, hatékonyan és olcsón”).
+#: A figyelő (`figyelo.py`) minden új levélnél — hírlevélnél is — indította az ügynököt, és MINDEN kör a teljes
+#: feladatot végezte: 7 napos visszatekintés, a nyitott tételek emlékeztetője. A nyitott tételek (pl. egy fizetési
+#: figyelmeztetés) miatt az előszűrő szinte óránként továbbadta a Sonnetnek, ami a teljes postafiókot újra átfésülte
+#: (7–13 eszközhívás, ~0,20 $), majd „már jeleztem” alapon hallgatott: napi 6–10 ilyen kör, ~1,4 $/nap.
+#: Most a nap ELSŐ figyelő-köre a teljes feladat (a visszatekintés és az emlékeztető naponta egyszer megvan); a többi
+#: kör csak a diff ÚJ tételeit értékeli, a már jelzetteket nem keresi újra. Az előszűrő lelete a figyelő-bemenet
+#: mellett is a saját modellhez kerül (eddig csak bemenet nélkül), így a Sonnet a leletet ellenőrzi, nem fésül újra.
+FIGYELO_VALTOZAS_JEL = "## FIGYELŐ — VÁLTOZÁS"
+VALTOZAS_KOR_SZOVEG = (
+    "VÁLTOZÁS-KÖR: ma a teljes kör ({mikor}) már lefutott — a visszatekintést, az emlékeztetőt és a nyitott tételek "
+    "újrajelzését az végezte, holnap a nap első köre végzi újra. MOST csak a fenti diffben ÚJ (+) tételeket értékeld, "
+    "egyenként, a saját eszközeiddel (a levelet magát olvasd el, ha a tárgyból nem dönthető el). Ami egy korábbi "
+    "jelentésedben már szerepelt, azt ne keresd és ne jelezd újra — kivéve, ha az új levél ÚJ kérést, új határidőt vagy "
+    "változást hoz. Ha egyik új tétel sem éri el a mércét: jelzés nincs, és ne keress tovább.")
+
+
+def _teljes_kor_ma(get_db, rid: int, most: datetime) -> str | None:
+    """Volt-e ma (budapesti nap) teljes figyelő-kör: az ideje ('HH:MM'), vagy None — ilyenkor most ez lesz az, és
+    bejegyzi (a futás ELŐTT: az elbukott teljes kör se ismétlődjön óránként). Sosem dob."""
+    nap, ora = most.astimezone(BP).strftime("%Y-%m-%d"), most.astimezone(BP).strftime("%H:%M")
+    conn = get_db()
+    try:
+        row = _sor(conn, rid)
+        if row is None:
+            return None
+        m = _meta(row)
+        tk = m.get("teljes_kor") or {}
+        if tk.get("nap") == nap:
+            return str(tk.get("ora") or "")
+        m["teljes_kor"] = {"nap": nap, "ora": ora}
+        _meta_ir(conn, rid, m)
+        conn.commit()
+        return None
+    except Exception as e:  # noqa: BLE001 — kétség esetén teljes kör (a minőség nem eshet)
+        logger.warning("feladat-ügynök #%d: a teljes kör ideje nem olvasható (%s)", rid, type(e).__name__)
+        return None
+    finally:
+        conn.close()
+
+
 async def futas(rid: int, *, trigger: str = "kezi", get_db, **kw) -> dict:
     """EGY ütemezett vagy kézi futás. Az ütemezettnél előbb az előfeltétel és az előszűrő (12-06), utána a futás
     (`_futas_egy`). A kézi, a láncolt és a többi futás változatlanul megy."""
@@ -2763,6 +2804,11 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, **kw) -> dict:
                 logger.info("feladat-ügynök #%d %s: kihagyva — nincs új levél az előző futás óta (0 $)", rid, u["nev"])
                 return {"esemeny": "futas", "trigger": trigger, "allapot": "kihagyva", "jelzes": False,
                         "koltes_usd": 0.0, "hiba": "nincs új levél az előző futás óta"}
+        if u is not None and str(kw.get("bemenet") or "").lstrip().startswith(FIGYELO_VALTOZAS_JEL):
+            mikor = await asyncio.to_thread(_teljes_kor_ma, get_db, rid, kw.get("most") or _most())
+            if mikor is not None:
+                kw = {**kw, "bemenet": kw["bemenet"].rstrip() + "\n\n" + VALTOZAS_KOR_SZOVEG.format(
+                    mikor=mikor or "ma korábban")}
         elo = (u or {}).get("elotszuro")
         if u is not None and elo and elo != u["modell"] and u["ertesites"] == "ha_van" and not sf_modell(u["modell"]):
             e1 = await _futas_egy(rid, trigger=trigger, get_db=get_db, modell_felulir=elo, csendes=True, **kw)
@@ -2774,11 +2820,14 @@ async def futas(rid: int, *, trigger: str = "kezi", get_db, **kw) -> dict:
             logger.info("feladat-ügynök #%d %s: az előszűrő (%s) jelzendőt talált (vagy nem végzett) — a saját modell "
                         "jelent", rid, u["nev"], elo)
             talalt = " ".join(str(e1.get("osszegzes") or "").split())
-            if e1.get("allapot") == "kesz" and talalt and not kw.get("bemenet"):
+            if e1.get("allapot") == "kesz" and talalt:
                 # 12-06: a saját modell megkapja, mit talált az előszűrő — ellenőrzi és jelenti, nem fésüli át újra az egészet
-                kw = {**kw, "bemenet": ("AZ OLCSÓ ELŐSZŰRŐ (" + modell_nev(elo) + ") EZT TALÁLTA, a Kommandant még NEM kapta "
-                                        "meg: " + talalt[:1200] + " — Ellenőrizd a saját eszközeiddel, és ha a mérce "
-                                        "szerint jelzendő, jelentsd. A feladatod többi része változatlan.")}
+                # 12-09: a figyelő-bemenet MELLÉ is (eddig ilyenkor kimaradt, és a Sonnet az egészet újrakereste)
+                lelet = ("AZ OLCSÓ ELŐSZŰRŐ (" + modell_nev(elo) + ") EZT TALÁLTA, a Kommandant még NEM kapta meg: "
+                         + talalt[:1200] + " — Ellenőrizd a saját eszközeiddel, és ha a mérce szerint jelzendő, "
+                         "jelentsd. A feladatod többi része változatlan.")
+                elozo_be = str(kw.get("bemenet") or "").rstrip()
+                kw = {**kw, "bemenet": (elozo_be + "\n\n" + lelet) if elozo_be else lelet}
     return await _futas_egy(rid, trigger=trigger, get_db=get_db, **kw)
 
 

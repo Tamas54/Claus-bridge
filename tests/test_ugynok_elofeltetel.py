@@ -158,3 +158,40 @@ def test_a_sajat_modell_megkapja_amit_az_eloszuro_talalt(db, figyelo, monkeypatc
     asyncio.run(F.futas(figyelo, trigger="cron", get_db=db))
     assert "A Google Cloud fizetési figyelmeztetése még nyitott." in hivasok[1]["bemenet"]
     assert "még NEM kapta meg" in hivasok[1]["bemenet"]
+
+
+# ══ VÁLTOZÁS-KÖR (12-09: „a levélfigyelő így drága. Legyen olcsóbb”) ═══════════════════════════════════════════
+
+FIGYELO_BE = ("## FIGYELŐ — VÁLTOZÁS\n\nA figyelt forrás kimenete megváltozott az előző futás óta.\n\n"
+              "### Diff (előző → mostani)\n\n```diff\n+4643\t📧 Gmail: Last chance: Join the Twilio Webinar\n```")
+REGGEL = datetime(2026, 12, 9, 6, 3, tzinfo=timezone.utc)          # 07:03 Budapest
+
+
+def test_a_nap_elso_figyelo_kore_teljes_a_tobbi_csak_az_ujat_nezi(db, figyelo, monkeypatch):
+    hivasok = _hamis_egy(monkeypatch, [{"allapot": "kesz", "jelzes": False}] * 3)
+    asyncio.run(F.futas(figyelo, trigger="cron", get_db=db, bemenet=FIGYELO_BE, most=REGGEL))
+    assert "VÁLTOZÁS-KÖR" not in hivasok[0]["bemenet"]                   # a nap első köre: a teljes feladat
+    assert F._meta(_sor(db, figyelo))["teljes_kor"] == {"nap": "2026-12-09", "ora": "07:03"}
+    asyncio.run(F.futas(figyelo, trigger="cron", get_db=db, bemenet=FIGYELO_BE, most=REGGEL + timedelta(hours=2)))
+    b = hivasok[1]["bemenet"]
+    assert b.startswith(FIGYELO_BE) and "VÁLTOZÁS-KÖR" in b and "(07:03)" in b and "ne keresd és ne jelezd újra" in b
+    # másnap reggel újra teljes kör (a visszatekintés és az emlékeztető naponta egyszer)
+    asyncio.run(F.futas(figyelo, trigger="cron", get_db=db, bemenet=FIGYELO_BE, most=REGGEL + timedelta(days=1)))
+    assert "VÁLTOZÁS-KÖR" not in hivasok[2]["bemenet"]
+
+
+def test_figyelo_bemenet_mellett_is_megkapja_az_eloszuro_leletet(db, figyelo, monkeypatch):
+    # 12-09: eddig a figyelő-bemenet mellett a lelet kimaradt, és a Sonnet a teljes postafiókot újra átfésülte
+    hivasok = _hamis_egy(monkeypatch, [{"allapot": "kesz", "jelzes": True, "osszegzes": "Új hivatali levél: NAV-"
+                                         "határidő dec. 11."}, {"allapot": "kesz", "jelzes": True}])
+    asyncio.run(F.futas(figyelo, trigger="cron", get_db=db, bemenet=FIGYELO_BE, most=REGGEL))
+    assert [h["modell"] for h in hivasok] == ["haiku", None]
+    b = hivasok[1]["bemenet"]
+    assert b.startswith(FIGYELO_BE) and "AZ OLCSÓ ELŐSZŰRŐ" in b and "NAV-határidő dec. 11." in b
+
+
+def test_kezi_futas_bemenete_nem_kap_valtozas_kort(db, figyelo, monkeypatch):
+    hivasok = _hamis_egy(monkeypatch, [{"allapot": "kesz", "jelzes": False}] * 2)
+    asyncio.run(F.futas(figyelo, trigger="cron", get_db=db, bemenet=FIGYELO_BE, most=REGGEL))
+    asyncio.run(F.futas(figyelo, trigger="kezi", get_db=db, bemenet=FIGYELO_BE, most=REGGEL + timedelta(hours=1)))
+    assert hivasok[1]["bemenet"] == FIGYELO_BE
