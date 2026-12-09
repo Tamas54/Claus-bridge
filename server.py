@@ -14575,15 +14575,10 @@ def _feladat_fokonyv_bekot() -> None:
     async def _kifele(muvelet: str, args: dict) -> str:
         if muvelet == "create_calendar_event":
             # 12-02: a jóváhagyott kifelé ható naptár-lépés (feladat-főkönyv, előkészítés) a Bridge EGY naptár-írásán
-            # megy (create_calendar_event → google_esemeny_ido: időzóna) — eddig az eszköz-elosztó nem ismerte
-            from feldwebel.jovahagyas import beir as _naptar_beir
-            a = args or {}
-            adat = {"summary": str(a.get("summary") or ""), "start": str(a.get("start") or a.get("start_time") or ""),
-                    "end": str(a.get("end") or a.get("end_time") or ""), "description": str(a.get("description") or ""),
-                    "reminder_minutes": a.get("reminder_minutes")}
-            if not adat["summary"] or not adat["start"]:
-                return json.dumps({"error": "a naptár-lépéshez summary és start kell"}, ensure_ascii=False)
-            return json.dumps(await _naptar_beir(create_calendar_event, adat), ensure_ascii=False)
+            # megy (create_calendar_event → google_esemeny_ido: időzóna) — eddig az eszköz-elosztó nem ismerte.
+            # 12-09 (Faber #37): ugyanaz a függvény, mint a kabin gombjáé, visszaolvasással
+            from feldwebel.jovahagyas import kifele_beir
+            return await kifele_beir(_capture_state, args or {}, create_func=create_calendar_event)
         from feldwebel import get_ctx
         from feldwebel.responder import _execute_tool_nyers
         return await _execute_tool_nyers(muvelet, args or {}, get_ctx(), kor={"chat_id": TELEGRAM_CHAT_ID or "web",
