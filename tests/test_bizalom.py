@@ -592,6 +592,48 @@ def test_hatarozott_hiba_utan_ujra_jovahagyhato(fw, get_db, monkeypatch):
     assert len(naplo["kuldott"]) == 1
 
 
+def test_jovahagyott_lepes_kepesseg_hianya_a_faberhez_megy(get_db, monkeypatch):
+    """12-09 (#26, karácsonyi ebéd): a jóváhagyott naptárbejegyzés „Ismeretlen tool” hibával bukott, és senki nem vette
+    fel. Most a HOPSZ ítéli: képesség-hiány → a Faber kérelme; a zaj (hálózat, 5xx) nem megy."""
+    import hopsz
+    kuldott = []
+    monkeypatch.setattr(hopsz, "jelez", lambda lelet, **kw: kuldott.append((lelet, kw)) or 77)
+    it = B.Itelet("kerdez", osztaly="ir", muvelet="create_calendar_event")
+    args = {"summary": "Karácsonyi ebéd", "start": "2026-12-17T12:30:00+01:00", "end": "2026-12-17T14:30:00+01:00"}
+    did = B.javaslat(get_db, "create_calendar_event", args, it, B.Kor(hatter=True, forras="elokeszites"))
+
+    async def ismeretlen(muvelet, a):
+        return json.dumps({"error": f"Ismeretlen tool: {muvelet}"})
+    r = _run(B.dont(get_db, did, "approve", vegrehajto=ismeretlen))
+    assert "Ismeretlen tool" in r["error"] and [x["status"] for x in _sorok(get_db)] == ["pending"]
+    assert len(kuldott) == 1
+    lelet, kw = kuldott[0]
+    assert lelet.tipus == "hiany" and lelet.hibatipus == "ismeretlen_eszkoz"
+    assert f"#{did}" in kw["feladat"] and "jóváhagyott" in kw["feladat"]
+
+    async def halozat(muvelet, a):
+        return json.dumps({"error": "HTTP 503 Service Unavailable"})
+    kuldott.clear()
+    _run(B.dont(get_db, did, "approve", vegrehajto=halozat))
+    # a HOPSZ a zajt maga szűri (jelez csak 'hiany'-ra küld) — itt az ítéletet nézzük
+    assert kuldott and kuldott[0][0].tipus == "zaj"
+
+
+def test_hopsz_hiba_a_donteset_nem_allitja_meg(get_db, monkeypatch):
+    import hopsz
+
+    def rossz(*a, **k):
+        raise RuntimeError("relay nem él")
+    monkeypatch.setattr(hopsz, "jelez", rossz)
+    it = B.Itelet("kerdez", osztaly="ir", muvelet="create_calendar_event")
+    did = B.javaslat(get_db, "create_calendar_event", {"summary": "x", "start": "2026-12-17T12:30:00"}, it,
+                     B.Kor(hatter=True))
+
+    async def ismeretlen(muvelet, a):
+        return json.dumps({"error": f"Ismeretlen tool: {muvelet}"})
+    assert "Ismeretlen tool" in _run(B.dont(get_db, did, "approve", vegrehajto=ismeretlen))["error"]
+
+
 def test_a_kapu_javaslatat_mcp_kliens_nem_hagyhatja_jova(get_db, fake_app):
     from plugins import action_extract
     action_extract.register_tools(fake_app, {"get_db": get_db})
