@@ -1150,6 +1150,58 @@ def test_utasitas_kulon_jog_nelkul_is_megy_szabad_delegalas(db, kulcs, monkeypat
     assert e["elutasitva"] == ["utasit"] and len(indult) == 1
 
 
+def _minden_kapu_sor(get_db) -> list[dict]:
+    """Minden kapu-sor, állapottól függetlenül (a fenti `_kapu_javaslatok` csak a függőket adja)."""
+    c = get_db()
+    try:
+        return [dict(r) for r in c.execute("SELECT * FROM action_drafts WHERE kind = 'kapu' ORDER BY id")]
+    except Exception:  # noqa: BLE001 — a tábla még nincs: nincs javaslat
+        return []
+    finally:
+        c.close()
+
+
+@pytest.fixture
+def eles_kapu(monkeypatch):
+    """Élesített bizalmi kapu, saját memória-szabálytárral és nyomtárral."""
+    import bizalom as B
+    import nyom
+    monkeypatch.setenv("BIZALOM_MOD", "el")
+    monkeypatch.setattr(B, "_MEM_TAR", B.MemSzabalyTar())
+    monkeypatch.setattr(nyom, "_MEM", nyom.MemNyomtar())
+    return B
+
+
+def test_nem_engedett_celpont_nem_lesz_vegrehajthatatlan_kapu_javaslat(db, kulcs, monkeypatch, eles_kapu):
+    """12-09 (Faber #37): élesített kapuval a nem engedett célpontra szóló `utasit` eddig kapu-javaslat lett, amit a
+    kabin gombja sem futtathatott („Ismeretlen tool: utasit”). Most a kapu előtt elutasítva, javaslat nélkül."""
+    indult = []
+    monkeypatch.setattr(F, "hatterben", lambda rid, **kw: indult.append((rid, kw)) or {"indult": True})
+    a = _letrehoz(db)
+    e, _, _ = _futtat(db, a, Kapu([_valasz(hivasok=[("utasit", {"cel": "ugynok:999", "uzenet": "fuss"})]), _zaro()]))
+    assert e["elutasitva"] == ["utasit"] and indult == [] and _minden_kapu_sor(db) == []
+
+
+def test_kerdezo_szabaly_mellett_az_utasitas_a_jelentesbe_kerul_nem_halott_gombra(db, kulcs, monkeypatch, eles_kapu):
+    """12-09 (Faber #37): a Kommandant kérdező szabálya az utasításra — nem indul el, és nem lesz belőle kapu-javaslat
+    (a futás állapota nélkül a jóváhagyás sem futtathatná); a kérdés a jelentésben, a bemenettel."""
+    B = eles_kapu
+    B.szabalytar().ment(B.Szabaly(fajta="szabaly", hatas="kerdez", eszkozok=["utasit"],
+                                  szoveg="Ügynök csak kérdezve adhat munkát másiknak."))
+    indult = []
+    monkeypatch.setattr(F, "hatterben", lambda rid, **kw: indult.append((rid, kw)) or {"indult": True})
+    b = _letrehoz(db, nev="Célpont")
+    a = _letrehoz(db)
+    e, szolt, _ = _futtat(db, a, Kapu([_valasz(hivasok=[("utasit", {"cel": f"ugynok:{b}", "uzenet": "BEMENET-42"})]),
+                                       _zaro()]))
+    assert indult == [] and _minden_kapu_sor(db) == []
+    assert e["utasitasok"] == [{"cel": f"ugynok:{b}", "nev": "Célpont", "uzenet": "BEMENET-42", "allapot": "kerdes",
+                                "ok": e["utasitasok"][0]["ok"]}] and "kérdező szabály" in e["utasitasok"][0]["ok"]
+    jelentes = "\n".join(szolt)
+    assert "Célpont: NEM indítottam el" in jelentes and "BEMENET-42" in jelentes
+    assert "elindítottam a bemenetemmel" not in jelentes
+
+
 def test_a_jog_mezo_mar_nem_kapu_szabad_delegalas(db):
     """11-30: a kérdezés és a munkaadás minden ügynöknek alapjog — a mező beállításához sem kell a Kommandant kimondott
     szava (korábban: „jogot csak a Kommandant kifejezett kérésére adok”)."""

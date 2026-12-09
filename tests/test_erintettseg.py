@@ -716,3 +716,18 @@ def test_a_kabin_ismeri_a_reszt_es_szin_csak_tokenbol():
     assert "var(--needs)" in szabalyok and "#" not in szabalyok      # színt csak tokenből (mindkét téma)
     kabin = (GYOKER / "ui_kabin.py").read_text(encoding="utf-8")
     assert 'd["erintettseg"] = await asyncio.to_thread(erintettseg.kabin_allapot)' in kabin
+
+
+def test_a_feldwebel_eszkoz_eloszto_eleri_az_erintettseget(monkeypatch):
+    """12-09 (Faber #37, mellékhiba): a responder ága a `_aio`-t import nélkül használta — a `_execute_tool_nyers`-ben a
+    `_aio` helyi név (más ágak helyben importálják), így ez az ág UnboundLocalError-ral bukott, az eszköz nem futott."""
+    from feldwebel import BridgeContext, responder
+    hivott = []
+
+    def eszkoz(args, *, modell="", kor=None):
+        hivott.append((args, modell))
+        return json.dumps({"ok": True, "horgok": []})
+    monkeypatch.setattr(R, "eszkoz", eszkoz)
+    out = _run(responder._execute_tool_nyers(R.ESZKOZ, {"muvelet": "lista"}, BridgeContext(),
+                                             kor={"chat_id": "42", "text": "mit figyelsz?"}, modell="claude-sonnet-5-5"))
+    assert json.loads(out) == {"ok": True, "horgok": []} and hivott == [({"muvelet": "lista"}, "claude-sonnet-5-5")]
