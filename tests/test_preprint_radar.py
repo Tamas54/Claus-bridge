@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import re
 from datetime import date
 
@@ -501,3 +502,30 @@ def test_a_web_claus_echolot_engine_radar_akcioja(monkeypatch):
 def test_a_feldwebel_utvalasztasa_betolti_az_engine_t(szoveg):
     from feldwebel import eszkoz_ut
     assert "web_melyebb" in eszkoz_ut.szandek(szoveg)
+
+
+# ── 7. a tár Postgres-ága (eldobható PG; a változó nélkül kimarad, kimondva) ───────────────────────────────────────
+
+@pytest.mark.skipif(not os.environ.get("PREPRINT_TESZT_DSN"), reason="PREPRINT_TESZT_DSN nincs (eldobható PG)")
+def test_az_ertekeles_postgresben_marad_meg_es_frissul():
+    """A döntés újraindulás után is megvan (a memória-tár ezt nem fogja): írás, olvasás, változat-szűrés, frissítés."""
+    import psycopg
+    dsn = os.environ["PREPRINT_TESZT_DSN"]
+    t = pr.PgTar(dsn)
+    sor = {"cim": "X", "cim_hu": "X magyarul", "ujdonsag": 8, "hatas": 7, "uzleti": 6, "miert": "mert",
+           "startup": "cég", "modell": "claude-opus-5-5"}
+    t.ir({"arxiv:2612.99991": sor})
+    vissza = t.olvas(["arxiv:2612.99991", "arxiv:2612.99992"])
+    assert set(vissza) == {"arxiv:2612.99991"} and vissza["arxiv:2612.99991"]["ujdonsag"] == 8
+    t.ir({"arxiv:2612.99991": {**sor, "ujdonsag": 9}})              # ugyanaz a cikk: frissül, nem kettőződik
+    assert t.olvas(["arxiv:2612.99991"])["arxiv:2612.99991"]["ujdonsag"] == 9
+    with psycopg.connect(dsn) as k:
+        assert k.execute("SELECT count(*) FROM preprint_radar_ertekeles WHERE cikk_id = %s",
+                         ["arxiv:2612.99991"]).fetchone()[0] == 1
+        k.execute("UPDATE preprint_radar_ertekeles SET valtozat = valtozat + 1 WHERE cikk_id = %s",
+                  ["arxiv:2612.99991"])
+        k.commit()
+    assert t.olvas(["arxiv:2612.99991"]) == {}                      # más prompt-változat döntése nem él
+    with psycopg.connect(dsn) as k:
+        k.execute("DELETE FROM preprint_radar_ertekeles WHERE cikk_id LIKE 'arxiv:2612.9999%'")
+        k.commit()
