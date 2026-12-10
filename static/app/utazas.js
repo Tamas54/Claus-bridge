@@ -691,6 +691,7 @@ export function utazasRajzol(cel, h) {
     el('div', { class: 'ut-hotel-ar' }, el('span', { class: 'ut-ar-nagy' }, ft(f.ar_osszes_huf)),
       el('small', { class: 'halk' }, f.ar_fo_eur != null ? ` · ${eur(f.ar_fo_eur)}` : '', f.ar_forras ? ` · ${f.ar_forras}` : '')),
     el('div', { class: 'ut-hotel-gombok' }, gombLink(f.foglalas, f.mod === 'komp' ? 'Komp: Ferryhopper ↗' : 'Jegy: Kombo ↗', true)));
+    if (f.figyelem) k.append(el('div', { class: 'ut-hiba' }, f.figyelem));
     const m = f.masik?.komp;
     if (m) k.append(el('small', { class: 'halk' }, `Komppal is: ${ft(m.ar_osszes_huf)}${m.indul ? `, ${m.indul}-kor` : ''} `, gombLink(m.foglalas, 'komp ↗')));
     return k;

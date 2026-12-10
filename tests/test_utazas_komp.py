@@ -286,6 +286,12 @@ def test_program_valaszt_sulyozott_ertekeles_es_a_mashonnan_indulo_tura_hatul():
     assert [x["nev"] for x in U.program_valaszt(k, 3, "Hvar")] == ["Sok értékelés", "Egy értékelés",
                                                                   "From Split: Hvar & Vis"]
     assert U.program_helyi({"nev": "From Hvar: Blue Cave", "link": "https://www.getyourguide.com/split-l268/x/"}, "Hvar")
+    # 12-11 élő próba: ugyanaz a program más címmel kétszer — a második kimarad
+    ket = [{"nev": "Flying Dress Photoshoot with Pickup and Reels", "ertekeles": 5.0, "ertekelesek_szama": 409},
+           {"nev": "Santorini Flying Dress with pickup, reels & edited photos", "ertekeles": 5.0,
+            "ertekelesek_szama": 142},
+           {"nev": "Caldera Sunset Catamaran Cruise", "ertekeles": 4.8, "ertekelesek_szama": 2000}]
+    assert [x["nev"].split()[0] for x in U.program_valaszt(ket, 3)] == ["Flying", "Caldera"]
     assert not U.program_helyi({"nev": "Snorkeling", "link": "https://www.civitatis.com/en/tucepi/x/"}, "Korčula")
 
 
@@ -373,6 +379,8 @@ def test_korut_kompos_szakaszokkal_es_allomasonkent_programmal(monkeypatch, memt
         ("Athens", "Paros", NAP), ("Paros", "Naxos", "2027-05-23"), ("Naxos", "Santorini", "2027-05-26"),
         ("Santorini", "Athens", "2027-05-29")]
     assert kompok[0]["indul"] == "17:30"                 # a gép 12:30-kor érkezik: a reggeli komp kiesik
+    # oda-vissza jegynél a hazaút gépének órája nem látszik: az utolsó komp mellé figyelmeztetés
+    assert "nem látszik" in kompok[-1]["figyelem"] and "figyelem" not in kompok[0]
     assert v["foldi_ut_huf"] == sum(x["ar_osszes_huf"] for x in kompok)
     assert v["osszesen_foldi_uttal_huf"] == v["osszesen_huf"] + v["foldi_ut_huf"]
     assert not [x for x in v["nincs_benne"] if x.startswith("földi út")]
@@ -451,6 +459,34 @@ def test_valtozatok_ha_a_komp_aznap_nem_jar_egy_ejszakat_attesz(monkeypatch, mem
         nx = next(f for f in x["foldi_ut"] if (f["honnan"], f["hova"]) == ("Naxos", "Santorini"))
         assert nx["nap"] != "2027-05-26" and nx["mod"] == "komp"
     assert any("egy éjszaka áttéve" in x["miert"] and "2027-05-26" in x["miert"] for x in elore)
+
+
+def test_valtozatok_kesoi_gepnel_az_elso_ejszaka_a_kikotonel(monkeypatch, memtar, ferry):
+    """12-11 élő próba: a gép 17:10-kor ért Athénba, aznap egyik komp sem volt elérhető — a változat ne számoljon
+    elérhetetlen szigeti éjszakával."""
+    hivas, f = _gorog_hamisok(monkeypatch, ferry)
+    monkeypatch.setattr(U, "repulo", _kesoi_repulo(hivas))
+    v = json.loads(asyncio.run(U.vegrehajt({"muvelet": "valtozatok", "hova": "ATH", "oda": NAP,
+                                            "vissza": "2027-05-29", "szakaszok": "Paros, Naxos, Santorini",
+                                            "felnott": 2})))
+    for x in v["valtozatok"]:
+        assert x["elo_ej"] == "Athens" and x["szakaszok"].startswith("Athens:1, ")
+        assert sum(int(t.split(":")[1]) for t in x["szakaszok"].split(", ")) == 9
+        assert "az első éjszaka Athens" in x["miert"] and "17:10" in x["miert"]
+        elso = x["foldi_ut"][0]
+        assert elso["honnan"] == "Athens" and elso["nap"] == "2027-05-21" and elso["mod"] == "komp"
+        assert [a["hely"] for a in x["allomasok"]][0] == "Athens" and not x["allomasok"][0]["programok"]
+    assert ("Athens", NAP, "2027-05-21", 2) in hivas["szallasok"]
+    assert sorted(h for h, *_ in hivas["programok"]) == ["Naxos", "Paros", "Santorini"]
+
+
+def _kesoi_repulo(hivas):
+    async def repulo(honnan, hova, oda, vissza="", felnott=1):
+        hivas["repulo"].append((honnan, hova, oda, vissza, felnott))
+        j = {"ar_fo_huf": 40_000, "indul": "14:10", "erkezik": "17:10", "honnan": "BUD", "hova": hova,
+             "atszallas": 0, "menetido": "2 óra", "legitarsasag": "Kitalált Air"}
+        return {"legolcsobb": j, "repterenkent": [{"honnan": "BUD", "forras": "https://gf/" + hova, "jaratok": [j]}]}
+    return repulo
 
 
 def test_valtozatok_hibas_bemenet_halozat_nelkul(monkeypatch):
