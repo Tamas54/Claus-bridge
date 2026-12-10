@@ -25,15 +25,18 @@ def _f(x: str) -> float | None:
         return None
 
 
-def booking() -> None:
+def booking(kartya: bool) -> None:
+    """kartya=False: szobaszint (room_search price_total + az NL-IP weboldal) — ez a foglalható végösszeg, ezt vetjük
+    össze. kartya=True: a kereső-kártya „book” ára — 12-10 mérve: piaconként más adótartalommal (Fin Mirissa: us-ra a
+    kártyán 452.67 = 534.15/1.18, a szobaszinten 534.15), ezért csak tájékoztató."""
     sorok = list(csv.DictReader(open(os.path.join(ITT, "booking_mcp_nyers.csv"), encoding="utf-8")))
     # kulcs: eset + szálloda + tétel + lemondás; értékenként országonként a LEGFRISSEBB mérés
     t: dict[tuple, dict[str, tuple[str, float]]] = defaultdict(dict)
     for r in sorok:
         ar = _f(r["ar"])
-        if ar is None:
+        if ar is None or ("accommodations_search" in r["forras"]) != kartya:
             continue
-        k = (r["eset"].split(" 20")[0], r["szallas"], r["szoba_vagy_tetel"].split(" [")[0], r["lemondas"])
+        k = (r["eset"].split(" 20")[0], r["szallas"], r["szoba_vagy_tetel"], r["lemondas"])
         c = r["orszag_param"]
         if c not in t[k] or r["ido_utc"] >= t[k][c][0]:
             t[k][c] = (r["ido_utc"], ar)
@@ -50,9 +53,9 @@ def booking() -> None:
         lo, hi = v[lo_c][1], v[hi_c][1]
         if not hu:
             elt = ""
-        elif lo < hu - 0.01:
+        elif lo < hu - 0.6:  # a weboldal egész euróra kerekít
             elt = f"{lo_c}: {(lo - hu) / hu * 100:+.1f}%"
-        elif hi > hu + 0.01:
+        elif hi > hu + 0.6:
             elt = f"a HU a legolcsóbb ({hi_c}: {(hi - hu) / hu * 100:+.1f}%)"
         else:
             elt = "mind azonos"
@@ -102,7 +105,9 @@ def gf() -> None:
 
 
 if __name__ == "__main__":
-    print("## Booking.com — látogatói ország (EUR, a teljes tartózkodás, 2 fő)\n")
-    booking()
+    print("## Booking.com — látogatói ország, SZOBASZINT (EUR, foglalható végösszeg, teljes tartózkodás, 2 fő)\n")
+    booking(False)
+    print("\n## Booking.com — kereső-kártya ára (csak tájékoztató: a kártya adótartalma piaconként eltér)\n")
+    booking(True)
     print("\n## Google Flights — kijárat országa (EUR, oda-vissza, 1 felnőtt)\n")
     gf()
