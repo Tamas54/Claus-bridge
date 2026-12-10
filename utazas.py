@@ -2523,6 +2523,47 @@ async def korut_piacok(allomasok: list[dict], u: dict, piacok=None) -> list[dict
     return ki
 
 
+def repter_varos(iata: str) -> str:
+    """Az IATA-repülőtér városa (airportsdata), a földi úthoz; ismeretlennél üres."""
+    try:
+        import unnep
+        v = str((unnep._reptarak().get(str(iata or "").upper()) or {}).get("city") or "")
+        return re.split(r"[/(,]", v)[0].strip()            # „Toulouse/Blagnac” → „Toulouse”
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+async def korut_foldi(allomasok: list[dict], hova: str, vissza_honnan: str, felnott: int) -> list[dict]:
+    """A körút földi szakaszai (a repülőtér városa → első állomás, állomásról állomásra, utolsó → a hazaút repülőtere)
+    vonattal / busszal (Kombo), a nap az állomásváltás napja. Ahol nincs adat: `hiba`. Sosem dob."""
+    helyek = [a for a in allomasok if a.get("hely")]
+    if not helyek:
+        return []
+    erk, haza = repter_varos(hova), repter_varos(vissza_honnan or hova)
+    szakasz = ([(erk, helyek[0]["hely"], helyek[0]["checkin"])] if erk else []) + \
+        [(x["hely"], y["hely"], x["checkout"]) for x, y in zip(helyek, helyek[1:])] + \
+        ([(helyek[-1]["hely"], haza, helyek[-1]["checkout"])] if haza else [])
+    szakasz = [(h, c, n) for h, c, n in szakasz if kombo_slug(h).lower() != kombo_slug(c).lower()]
+    sor = asyncio.Semaphore(KORUT_PARHUZAM)
+
+    async def egy(h, c, n):
+        async with sor:
+            try:
+                v = await vonat(h, c, n, felnott)
+            except Exception as e:  # noqa: BLE001
+                return {"honnan": h, "hova": c, "nap": n, "hiba": f"{type(e).__name__}: {str(e)[:120]}"}
+        if v.get("hiba"):
+            return {"honnan": h, "hova": c, "nap": n, "hiba": v["hiba"]}
+        m = v.get(v.get("legolcsobb") or "") or v.get("vonat") or v.get("busz") or {}
+        return {"honnan": h, "hova": c, "nap": n, "mod": m.get("mod"), "ar_osszes_huf": m.get("ar_osszes_huf"),
+                "ar_fo_eur": m.get("ar_fo_eur"), "ar_forras": m.get("ar_forras"), "menetido_perc": m.get("menetido_perc"),
+                "tarsasagok": m.get("tarsasagok"), "foglalas": m.get("foglalas"),
+                **({"masik": {x: {k: v[x][k] for k in ("ar_osszes_huf", "ar_fo_eur", "menetido_perc", "foglalas")
+                                  if k in v[x]} for x in KOMBO_MOD if x != m.get("mod") and v.get(x)}}
+                   if m and any(x != m.get("mod") and v.get(x) for x in KOMBO_MOD) else {})}
+    return list(await asyncio.gather(*(egy(*x) for x in szakasz)))
+
+
 def korut_osszesit(repulo_ki: dict, allomasok: list[dict], hova: str, vissza_honnan: str = "") -> dict:
     """A körút végösszege és a kimondott hiányok: repülő + az ajánlott szállások; szintenként is (ha egy állomáson
     nincs az a szint, az ajánlott megy, és a sor `teljes`=False). A földi út állomáspáronként: nincs benne. Tiszta."""
@@ -2621,8 +2662,30 @@ async def korut(szakaszok, hova: str, oda: str, vissza: str = "", honnan="BUD", 
 
     allomas_ki = list(await asyncio.gather(*(szallas_egy(a) for a in beo["allomasok"])))
     allomas_ki = await korut_piacok(allomas_ki, u)
+    foldi = await korut_foldi(allomas_ki, hova, vissza_honnan, u["felnott"])
     rep_ki = await rep_feladat
     ossz = korut_osszesit(rep_ki, allomas_ki, hova, vissza_honnan)
+    if foldi:
+        # 12-10 este: a földi szakasz, ahol a Kombo ismeri (becslés: a napé vagy a hónap átlaga) — a `nincs_benne`-ből
+        # kikerül; ahol nem ismeri, ott marad, az okkal
+        ossz["foldi_ut"] = foldi
+        arazott = [f for f in foldi if f.get("ar_osszes_huf")]
+        if arazott:
+            ossz["foldi_ut_huf"] = sum(int(f["ar_osszes_huf"]) for f in arazott)
+            ossz["osszesen_foldi_uttal_huf"] = ossz["osszesen_huf"] + ossz["foldi_ut_huf"]
+            kesz = {(kombo_slug(f["honnan"]).lower(), kombo_slug(f["hova"]).lower()) for f in arazott}
+            erk = repter_varos(hova)
+            haza = repter_varos(vissza_honnan or hova)
+
+            def _arazott(sor: str) -> bool:
+                m = re.match(r"földi út: (.+?) → (.+)$", sor)
+                if not m:
+                    return False
+                h, c = m.group(1), m.group(2)
+                h = erk if h.endswith("repülőtér") else h
+                c = haza if c.endswith("repülőtér") else c
+                return (kombo_slug(h.replace(" repülőtér", "")).lower(), kombo_slug(c.replace(" repülőtér", "")).lower()) in kesz
+            ossz["nincs_benne"] = [x for x in ossz["nincs_benne"] if not _arazott(x)]
     if beo["fedezetlen_ej"]:
         utolso = allomas_ki[-1]["checkout"]
         ossz["hianyok"].append(f"{utolso} és {vissza} között {beo['fedezetlen_ej']} éjszakára nincs szállás (az "
@@ -2644,7 +2707,8 @@ async def korut(szakaszok, hova: str, oda: str, vissza: str = "", honnan="BUD", 
                           "végösszeg és a `szintenkent_osszesen`. A szállás ára a legolcsóbb ország piacáé (`piac`, "
                           "`piac_arak`), ha az olcsóbb a Bookingnál; az `eredeti_ar_huf` a Booking/Trivago ára, a "
                           "`piac_megtakaritas_huf` a különbség — mondd ki, melyik ország piacán, és hogy ott kell "
-                          "foglalni. A `hianyok` és a `nincs_benne` MINDEN sorát mondd "
+                          "foglalni. A `foldi_ut` a földi szakaszok vonat-/buszára (Kombo; becslés, `ar_forras`), a "
+                          "`osszesen_foldi_uttal_huf` ezzel együtt; ahol nincs adat, a `nincs_benne` mondja. A `hianyok` és a `nincs_benne` MINDEN sorát mondd "
                           "ki (a földi utat a repülőtér és az állomások között ez az eszköz nem árazza). Semmit nem "
                           "foglaltál: a linkek a foglalási oldalra visznek."}
 
@@ -2667,7 +2731,10 @@ UTAZAS_DEF = {"type": "function", "function": {
         "a teljes `ut`, rövid rangsorral ár/érték szerint (5–8 perc; legfeljebb 8 cél). "
         "TÖBB ÁLLOMÁSOS KÖRÚT rögzített napokkal: muvelet=korut — EGY hívás (3–6 perc), nem városonkénti "
         "`szallasok`: `hova` (érkezési IATA), `oda`, `vissza`, `szakaszok` (\"Firenze:3, Siena:2, Pisa\"), `felnott`, "
-        "`honnan`; → repülő, állomásonként szállás, végösszeg, `kabin_link`, `nincs_benne` (földi út). "
+        "`honnan`; → repülő, állomásonként szállás (több ország piacán), végösszeg, a földi szakaszok vonat-/buszára "
+        "(`foldi_ut`), `kabin_link`. FÖLDI ÚT (vonat, busz két város között, pl. a repülőtér városából a szállásig): "
+        "muvelet=vonat — `honnan`, `hova` (város angolul), `oda` (nap), `felnott`: ár, menetidő, társaságok, foglalási "
+        "link (Kombo, Európa). "
         "CSALÁD, TÁRSASÁG, CSOPORT (`ut`, `osszevet`, `korut`, `szallasok`): `felnott` + `gyerekek` (az ÉLETKORUK "
         "vesszővel, "
         "pl. \"6,1\"; 2 év alatt ölben, csecsemődíjjal — ha nem mondta az életkort: baba 1, kisgyerek 4, iskolás 9, "
@@ -2710,7 +2777,7 @@ UTAZAS_DEF = {"type": "function", "function": {
         "hetente újramérve). Az `ut` ezt magától hozza, és hazai ünnepen a szomszéd repülőteret (VIE, BTS) is nézi."),
     "parameters": {"type": "object", "properties": {
         "muvelet": {"type": "string", "enum": ["ut", "osszevet", "korut", "repulo", "rugalmas", "szallasok", "szallas",
-                                               "csomag", "arbitrazs", "unnep"]},
+                                               "csomag", "arbitrazs", "unnep", "vonat"]},
         "celok": {"type": "string", "description": "osszevet: cél IATA-kódok vesszővel (pl. \"PMO,NAP\" vagy \"PMO:Palermo\")"},
         "szakaszok": {"type": "string", "description": "korut: \"Hely:éjszaka\" sorrendben; éjszaka nélkül: a maradék"},
         "vissza_honnan": {"type": "string", "description": "korut: a hazaút repülőtere, ha más (IATA)"},
@@ -2925,6 +2992,140 @@ def _utazok_arg(a: dict, alap_felnott: int = 2) -> dict:
                        a.get("akadalymentes"), int(a.get("szobak") or 0))
 
 
+# ══ VONAT, BUSZ: A FÖLDI ÚT (KOMBO) ═════════════════════════════════════════
+# 12-10 este, a Kommandant a narbonne-i keresésről: „vonatút is kellene”. Az ügynök a földi utat csak becsülte (Rome2Rio,
+# „kb. 40 €”), mert vonatkereső eszközünk nem volt; a #38-as körút is csak kimondta („nincs benne”). A Kombo (vonat- és
+# buszár-összevető, Európa) útvonaloldala a szerveren kirenderelt adatban (`__NEXT_DATA__`) adja: társaságok, első és
+# utolsó indulás, leggyorsabb menetidő, napi járat, átlag- és legkisebb ár, HAVI átlagár (fél évre előre), a következő
+# ~30 nap napi ára, és a dátumos foglalási link (`/app/outward/<fő>/<városkód>/<városkód>/<nap>/…`). Mérve 12-10:
+# Toulouse–Narbonne vonat 73 perc, napi ~27 járat, 2027-05 átlag 26,46 €, legkisebb 14 €; Barcelona–Narbonne, Toulouse–
+# Béziers is; Colombo–Kandy, Budapest–Bécs, Montpellier–Narbonne nincs (404) — ott kimondott hiány.
+KOMBO_OLDAL = "https://www.kombo.co/en/{mod}-{honnan}-{hova}"
+KOMBO_FOGLALAS = "https://kombo.co/en/app/outward/{fo}/{h_id}/{c_id}/{nap}/{honnan}/{hova}/0/0/results"
+KOMBO_TIMEOUT_S = 25
+KOMBO_MOD = {"vonat": ("train", "trainTripData"), "busz": ("bus", "busTripData")}
+_NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+
+
+def kombo_slug(varos: str) -> str:
+    """A Kombo útvonal-címének városa: angol név, ékezet nélkül, szóköz helyett kötőjel („Béziers” → „Beziers”)."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(varos or "").strip())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^A-Za-z0-9-]+", "-", s).strip("-")
+
+
+def kombo_adat(html: str) -> dict | None:
+    """Az útvonaloldal adatblokkja (`pageData.additionalData`), vagy None."""
+    m = _NEXT_DATA.search(html or "")
+    if not m:
+        return None
+    try:
+        return ((json.loads(m.group(1)).get("props") or {}).get("pageProps") or {}).get("pageData", {}).get(
+            "additionalData") or None
+    except (ValueError, AttributeError):
+        return None
+
+
+def _eur(cent) -> float | None:
+    try:
+        return round(float(cent) / 100, 2) if cent not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def kombo_mod(ad: dict, mod: str, nap: str, fo: int, arf: dict) -> dict | None:
+    """Egy közlekedési mód (vonat / busz) az útvonal adatából: ár (a napé, ha a ~30 napos naptárban van; különben a
+    hónap átlaga; különben az útvonal átlaga), menetidő, társaságok, indulások, foglalási link. Tiszta függvény."""
+    tipus, kulcs = KOMBO_MOD[mod]
+    t = (ad or {}).get(kulcs) or {}
+    if not t or not (t.get("averagePrice") or t.get("monthlyPrices") or t.get("priceCalendar")):
+        return None
+    napi = next((x for x in t.get("priceCalendar") or [] if str(x.get("date")) == nap), None)
+    havi = next((x for x in t.get("monthlyPrices") or [] if str(x.get("yearMonth")) == nap[:7]), None)
+    if napi and napi.get("price"):
+        ar_eur, ar_forras = _eur(napi["price"]), f"a {nap}-i legolcsóbb jegy"
+    elif havi and havi.get("averagePrice"):
+        ar_eur, ar_forras = _eur(havi["averagePrice"]), f"a {nap[:7]} hónap átlagára"
+    else:
+        ar_eur, ar_forras = _eur(t.get("averagePrice")), "az útvonal átlagára (30 nap)"
+    if not ar_eur:
+        return None
+    rf = ad.get("routeFacts") or {} if mod == "vonat" else {}
+    varosok = {str(c.get("displayName")): c.get("cityId") for c in ad.get("cities") or []}
+    nevek = [c.get("displayName") for c in ad.get("cities") or []]
+    link = ""
+    if len(nevek) == 2 and all(varosok.get(n) for n in nevek):
+        link = KOMBO_FOGLALAS.format(fo=max(1, int(fo)), h_id=varosok[nevek[0]], c_id=varosok[nevek[1]], nap=nap,
+                                     honnan=kombo_slug(nevek[0]), hova=kombo_slug(nevek[1]))
+    fo_ar_huf = forintban(ar_eur, "EUR", arf)
+    return {"mod": mod, "ar_fo_eur": ar_eur, "ar_forras": ar_forras,
+            **({"ar_fo_huf": fo_ar_huf, "ar_osszes_huf": fo_ar_huf * max(1, int(fo))} if fo_ar_huf else {}),
+            **({"havi_min_eur": _eur(havi.get("minPrice"))} if havi and havi.get("minPrice") else {}),
+            "legkisebb_ar_eur": _eur(t.get("bestPrice")),
+            "menetido_perc": int(t["minDuration"]) if str(t.get("minDuration") or "").isdigit() else None,
+            "tarsasagok": [c.get("displayName") for c in ad.get("companies") or [] if c.get("transportType") == tipus],
+            **({"elso_indulas": rf["firstDepartureTime"], "utolso_indulas": rf["lastDepartureTime"]}
+               if rf.get("firstDepartureTime") else {}),
+            **({"kozvetlen_jarat_naponta": rf["directPerWeekday"]} if rf.get("directPerWeekday") else {}),
+            "allomasok": [x.get("name") for x in (t.get("departureStations") or [])[:2]] +
+                         ["→"] + [x.get("name") for x in (t.get("arrivalStations") or [])[:2]],
+            **({"foglalas": link} if link else {})}
+
+
+async def _kombo_lap(url: str) -> str:
+    """Az útvonaloldal HTML-je: sima http, ha a Kombo onnan nem adja (Railway-IP), az Echolot Engine http-útján."""
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=KOMBO_TIMEOUT_S, follow_redirects=True,
+                                     headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"}) as c:
+            r = await c.get(url)
+        if r.status_code == 404:
+            return ""
+        if r.status_code == 200 and "__NEXT_DATA__" in r.text:
+            return r.text
+    except Exception as e:  # noqa: BLE001
+        logger.info("utazas vonat: a Kombo sima http-n nem jött (%s) — az Engine-en próbálom", type(e).__name__)
+    import engine_client as E
+    if not E.enabled():
+        return ""
+    d = await E.hivas("scrape", {"url": url, "formats": ["rawHtml"], "onlyMainContent": False}, max_chars=2_000_000)
+    return str(((d or {}).get("data") or {}).get("rawHtml") or "") if isinstance(d, dict) else ""
+
+
+async def vonat(honnan: str, hova: str, nap: str, felnott: int = 1) -> dict:
+    """A földi út két város között egy napra: vonat és busz (Kombo), fejenkénti és összes ár forintban, menetidő,
+    társaságok, indulások, dátumos foglalási link. Ha a Kombo nem ismeri az útvonalat: kimondott hiány."""
+    nap = _datum(nap)
+    fo = max(1, int(felnott or 1))
+    arf = await arfolyamok(("EUR",))
+    ki: dict = {"muvelet": "vonat", "honnan": str(honnan), "hova": str(hova), "nap": nap, "felnott": fo,
+                "lekerdezve": _most()}
+    for mod in KOMBO_MOD:
+        url = KOMBO_OLDAL.format(mod=KOMBO_MOD[mod][0], honnan=kombo_slug(honnan), hova=kombo_slug(hova))
+        ad = kombo_adat(await _kombo_lap(url))
+        m = kombo_mod(ad, mod, nap, fo, arf) if ad else None
+        if m:
+            m["forras"] = url
+            ki[mod] = m
+            if mod == "vonat" and ad.get("distance"):
+                ki["tav_km"] = ad["distance"]
+    lehet = [ki[m] for m in KOMBO_MOD if ki.get(m) and ki[m].get("ar_fo_eur")]
+    if lehet:
+        ki["legolcsobb"] = min(lehet, key=lambda x: x["ar_fo_eur"])["mod"]
+        gyors = [x for x in lehet if x.get("menetido_perc")]
+        if gyors:
+            ki["leggyorsabb"] = min(gyors, key=lambda x: x["menetido_perc"])["mod"]
+        ki["arfolyam"] = f"MNB {arf.get('_datum') or ''}".strip()
+    if not (ki.get("vonat") or ki.get("busz")):
+        ki["hiba"] = (f"a Kombo nem ismeri a(z) {honnan} → {hova} útvonalat (vonat, busz) — nincs adat; a helyi "
+                      f"vasúttársaság oldala vagy a web_search adhat menetrendet")
+    ki["megjegyzes"] = ("FÖLDI ÚT (Kombo): az ár a napé, ha a ~30 napos naptárban van, különben a hónap ÁTLAGA — becslés, "
+                        "a pontos ár a foglaláskor dől el (`ar_forras` mondja meg). A `foglalas` link a napra szól. "
+                        "A repülőtér és a pályaudvar közti út nincs benne.")
+    return ki
+
+
 async def vegrehajt(args: dict) -> str:
     """Az `utazas` eszköz. Sosem dob: a hibát JSON-ban mondja ki."""
     a = args if isinstance(args, dict) else {}
@@ -2976,6 +3177,11 @@ async def vegrehajt(args: dict) -> str:
                              str(a.get("vissza_honnan") or ""), utazok=u)
             if ki.get("repulo") or any(x.get("ajanlott") for x in ki.get("allomasok") or []):
                 ki = await _megoriz(ki, str(a.get("_forras") or "ügynök"))     # a kabinban kártyákon (`kabin_link`)
+        elif m == "vonat":
+            if not a.get("honnan") or not a.get("hova") or not a.get("oda"):
+                return json.dumps({"error": "vonat: kell `honnan` és `hova` (város, angolul, pl. \"Toulouse\", "
+                                            "\"Narbonne\") és `oda` (a nap, ÉÉÉÉ-HH-NN)"}, ensure_ascii=False)
+            ki = await vonat(str(a["honnan"]), str(a["hova"]), a["oda"], int(a.get("felnott") or 1))
         elif m == "szallasok":
             if not a.get("hely") or not a.get("checkin") or not a.get("checkout"):
                 return json.dumps({"error": "szallasok: kell `hely` (város/környék), `checkin` és `checkout`"},

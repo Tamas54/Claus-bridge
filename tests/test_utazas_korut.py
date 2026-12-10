@@ -80,6 +80,11 @@ def _hamisok(monkeypatch, *, erkezik="16:20+1", ures_hely=None, piac_arak=None):
         hivas.setdefault("piac", []).append((nev, ci, co, tuple(piacok or ()), trivago_id))
         return (piac_arak or {}).get(nev) or {}
     monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
+
+    async def vonat(h, c, n, fo):                        # a földi út (Kombo): a Srí Lanka-i útvonalakat nem ismeri
+        hivas.setdefault("vonat", []).append((h, c, n, fo))
+        return {"hiba": "a Kombo nem ismeri az útvonalat"}
+    monkeypatch.setattr(U, "vonat", vonat)
     monkeypatch.setattr(U, "repulo", repulo)
     monkeypatch.setattr(U, "szallasok", szallasok)
     monkeypatch.setattr(U, "csecsemo_dijak", csecsemo)

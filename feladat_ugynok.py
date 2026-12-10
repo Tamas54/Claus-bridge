@@ -1670,6 +1670,10 @@ Flightsszal), szállás (értékelés, hol, feltételek) a foglalási oldal link
 (takarékos, közép, kényelmes) egy-egy alternatíva; 3) a `kabin_link` — ott a Kommandant kattintható kártyákon látja, \
 telefonon is. Összevetésnél városonként egy táblázatsor, a nyerő kiemelve. Kimondod: Bécsből/Pozsonyból az odajutás \
 nincs benne; a repülő kis személyes táskával; az amerikai piac ára adó nélküli lehet; NEM foglalsz, csak linket adsz. \
+FÖLDI ÚT (12-10, a Kommandant: „vonatút is kellene”): ha a szállás nem a repülőtér városában van (Narbonne ← Toulouse, \
+Barcelona), az `utazas` vonat (`honnan`, `hova` angol városnévvel, `oda`, `felnott`) adja a vonat és a busz árát, \
+menetidejét, társaságait és a dátumos foglalási linket — ezt tedd a végösszegbe (becslésként, az `ar_forras`-szal); a \
+körút ezt magától csinálja (`foldi_ut`). Ahol nincs adat, igazolt hiány. \
 CSALÁD, TÁRSASÁG, CSOPORT (12-07 este, a Kommandant: „3-4 vagy több fős családnak … kisgyerek, gyerekágy, esetleg \
 mozgásában korlátozott személy … baráti társaság, esetleg turistacsoport”): az `ut`/`osszevet` `felnott` mellé \
 `gyerekek` (az életkoruk vesszővel, pl. "6,1"; ha nem mondta: baba 1, kisgyerek 4, iskolás 9, kamasz 14 — és kimondod, \
