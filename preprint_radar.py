@@ -29,6 +29,8 @@ HOGYAN (előbb adat → determinisztikus → AI)
 MIT AD
 ------
   * `radar(...)` → a rangsor dictben; `szoveg()` (ügynöknek), `html_uzenet()` (Telegram), `markdown()` (Studio).
+    Ha a kért ablakban nincs friss preprint, a kérésre futó radar magától nyit az ablakon (7 → 14 → 31 nap), és
+    kimondja — a Kommandantnak nem kell újra kérnie.
   * KÉRÉSRE: az Engine `engine_research` eszköze `mode="radar"`-ral (kulso_mcp → Feldwebel, feladat-ügynök), és a
     web-Claus `echolot_engine(action="radar")`-ja. Új MCP-eszköz nincs.
   * HETENTE: a `preprint_radar_heti` recept (hétfő 07:30, Budapest), a meglévő ütemezőn: a recept-tábla és a
@@ -620,6 +622,16 @@ async def radar(tema: str = "", *, napok=None, k=None, fokusz: str = "altalanos"
           "napok": napok, "k": k, "fokusz": fokusz, "jelolt_db": 0, "pontozott_db": 0, "uj_db": 0, "usd": 0.0,
           "modell": "", "tar": "", "lista": [], "megjegyzesek": [], "hiba": ""}
     gy = await gyujt(tema, ter, napok, ma, heti=heti)
+    # 12-11 (mérve): szűk témánál az ablak üres lehet, pedig van anyag — „perovskite solar cell”: 7 napra 0 preprint
+    # (49 találat folyóiratcikk), 30 napra 10. A radar maga nyit az ablakon, és kimondja; a heti futás nem (az a HÉT).
+    if not gy["jeloltek"] and not heti:
+        for szelesebb in [n for n in (2 * napok, MAX_NAPOK) if n > napok]:
+            gy = await gyujt(tema, ter, szelesebb, ma, heti=heti)
+            if gy["jeloltek"]:
+                ki["megjegyzesek"].append(f"a(z) {napok} napos ablakban nem volt friss preprint — {szelesebb} napra "
+                                          f"nyitottam")
+                napok, ki["napok"], ki["tol"] = szelesebb, szelesebb, (ma - timedelta(days=szelesebb)).isoformat()
+                break
     ki["megjegyzesek"] += gy["megjegyzesek"]
     jeloltek: list[Jelolt] = gy["jeloltek"]
     ki["jelolt_db"] = len(jeloltek)

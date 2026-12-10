@@ -197,6 +197,35 @@ def test_az_engine_foglaltsaga_varakozas_es_ujra(monkeypatch):
     assert hiba == "" and lista[0]["primaryId"] == "arxiv:2612.02222"
 
 
+def test_ures_ablaknal_a_radar_maga_nyit_az_ablakon(monkeypatch, modell):
+    """12-11 (mérve): „perovskite solar cell” 7 napra 0 preprint, 30 napra 10 — a radar nyit, és kimondja."""
+    import _echolot_client as ek
+    import engine_client as ec
+    kerdesek = []
+
+    async def hamis_engine(action, payload=None, **kw):
+        p = dict(payload or {})
+        kerdesek.append(p.get("from"))
+        # csak a legszélesebb ablakban van találat (a motor `from`-szűrője szerint)
+        return {"results": [_cikk("arxiv:2612.03333", "Perovskite cell at 28% efficiency")]
+                if p.get("from") == "2026-11-09" else []}
+
+    async def nincs_echolot(tool, args, timeout=None):
+        return {"articles": []}
+    monkeypatch.setattr(ec, "hivas", hamis_engine)
+    monkeypatch.setattr(ek, "ECHOLOT_URL", "http://echolot.teszt")
+    monkeypatch.setattr(ek, "mcp_call", nincs_echolot)
+    r = _run(pr.radar("perovskite solar cell", napok=7, ma=MA))
+    assert kerdesek == ["2026-12-03", "2026-11-26", "2026-11-09"]      # 7 → 14 → 31 nap
+    assert r["hiba"] == "" and r["napok"] == 31 and r["tol"] == "2026-11-09"
+    assert any("31 napra nyitottam" in m for m in r["megjegyzesek"])
+    assert r["lista"][0]["id"] == "arxiv:2612.03333"
+    # a heti futás a HÉT-ről szól: ott nem nyit
+    kerdesek.clear()
+    r = _run(pr.radar("", teruletek=["ai"], napok=7, heti=True, ma=MA))
+    assert set(kerdesek) == {"2026-12-03"} and r["hiba"]
+
+
 def test_az_echolot_kiesese_nem_allitja_meg(forrasok, monkeypatch):
     import _echolot_client as ek
 
