@@ -473,6 +473,9 @@ KAPCSOLOK: tuple[tuple[str, str, Callable[[], Any]], ...] = (
     ("VENICE_ESZKOZ_HALASZTAS", "Venice: csak a mag és a betöltött eszközök mennek",
      lambda: _m("venice_koltseg")._kapcsolo("VENICE_ESZKOZ_HALASZTAS")),
     ("NOTOOLS_KARCSU", "eszköz nélküli ai_query direktíva nélkül", lambda: _m("venice_koltseg")._kapcsolo("NOTOOLS_KARCSU")),
+    # 12-10: a heti preprint-radar (a legérdekesebb friss preprintek, startup-ötlettel)
+    ("PREPRINT_RADAR", "heti preprint-radar (a legérdekesebb friss preprintek)",
+     lambda: _m("preprint_radar").kapcsolo()),
     ("ERTESITES_CSATORNA", "a közös értesítő csatornája", lambda: _m("csatorna_bekotes").elsodleges() or "telegram"),
     ("CSATORNAK", "az induló csatornák", lambda: ", ".join(_m("csatorna_bekotes").nevek()) or "nincs"),
 )

@@ -41,7 +41,8 @@ KAPCSOLÓK (Railway-változók)
 ----------------------------
   PREPRINT_RADAR                 alap BE. A heti recept ELSŐ beillesztésekor ez dönti el, aktív-e; utána a recept
                                  `cron_enabled`-je dönt. Ok: a Kommandant rábízta („mehet … terád van bízva”), és egy
-                                 heti futás ~0,5 $.
+                                 heti futás ~0,7 $ (mérve 12-11: Opuson ~0,009 $ egy cikk; a heti futás legfeljebb
+                                 4 × 20 új cikket pontoz, a már pontozott ingyen van).
   PREPRINT_RADAR_SZINT           okos (alap: Opus 5.5) | kozep (Sonnet 5.5)
   PREPRINT_RADAR_NAPI_KERET_USD  alap 3 — a KÉRÉSRE futó radar napi modellköltése. Fölötte pontozás nélküli
                                  jelöltlistát ad, és ezt kimondja. A heti futásra nem hat.
