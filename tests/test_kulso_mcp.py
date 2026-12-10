@@ -185,8 +185,8 @@ def test_engine_kutatasi_indexe_helyi_eszkoz(monkeypatch):
     monkeypatch.setenv("ECHOLOT_ENGINE_KEY", "eng_x")
     d = [x for x in _run(k.eszkoz_definiciok()) if x["function"]["name"] == "engine"][0]["function"]
     assert "engine_research" in d["parameters"]["properties"]["eszkoz"]["enum"]
-    assert "- engine_research(query?, paper_id?, mode?, k?, categories?, from?, to?, authors?): Tudományos cikkek" \
-        in d["description"]
+    assert "- engine_research(query?, paper_id?, mode?, k?, categories?, from?, to?, authors?, napok?, fokusz?): " \
+           "Tudományos cikkek" in d["description"]                    # 12-10: + a preprint-radar (mode=radar)
     for nev in ("medical", "echolot"):                                      # csak az Engine kapja
         assert "engine_research" not in json.dumps(
             [x for x in _run(k.eszkoz_definiciok()) if x["function"]["name"] == nev][0])

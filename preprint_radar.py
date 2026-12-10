@@ -82,7 +82,8 @@ JELOLT_MAX_TEMA = 30
 JELOLT_MAX_TERULET_KERESRE = 12
 JELOLT_MAX_TERULET_HETI = 20
 KERDES_TERULETENKENT_KERESRE = 3
-KIVONAT_KAR = 700
+#: a kivonat vége hordozza az eredményt és a számokat (mérve 12-11: 700 karakternél a legtöbb a módszernél szakadt meg)
+KIVONAT_KAR = 1500
 ENGINE_K = 50
 #: a motor kulcsonként legfeljebb 2 kérést enged egyszerre (mérve 12-10: a 3. „Rate limit exceeded: this key already
 #: has 2 requests in flight”); a többi Bridge-ügynök is ezt a kulcsot használja, ezért a túllépés várakozás + újra
