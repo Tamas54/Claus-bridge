@@ -497,6 +497,8 @@ KATEGORIAK: dict[str, dict] = {
                  # addig „nincs arXiv-csatorna”-t mondott, mert az Engine be sem töltődött
                  r"arxiv|preprint|biorxiv|medrxiv|openalex|szakcikk|szakirodalom|"
                  r"tudomanyos\s+(cikk|publikaci|tanulmany|kutatas|eredmeny|otlet)|\bpaper(ek|eket|t|ekben)?\b|"
+                 # 12-10 PREPRINT-RADAR (`engine_research` mode=radar): „startup-ötletek a friss cikkekből”
+                 r"startup[\s-]*otlet|tudomanyos\s+(attores|ujdonsag)|kutatasi\s+eredmeny|"
                  r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
                  r"nyaral|csomagut|last\s?minute|all\s?inclusive|\bkorut|"         # 12-10: „körút” (Faber #38)
                  # 12-07 este (a Kommandant: „szóban is ki tudjuk adni a feladatot?”): a természetes mondatban nincs

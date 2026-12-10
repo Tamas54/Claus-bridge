@@ -744,6 +744,15 @@ def register_tools(app, deps):
         except Exception as nbe:  # noqa: BLE001
             logger.error("news_brief seed hiba: %s", nbe)
 
+        # 6) PREPRINT-RADAR (2026-12-10, preprint_radar.py) — heti recept, a runtime a server._cron_loop
+        #    special-case-e (preprint_radar.cron_indit). Ha már van, a Kommandant beállítása marad.
+        try:
+            import preprint_radar
+            for _msg in preprint_radar.recept_seed(conn, ts2):
+                logger.info("preprint_radar-seed: %s", _msg)
+        except Exception as pre:  # noqa: BLE001
+            logger.error("preprint_radar seed hiba: %s", pre)
+
         conn.commit()
     except Exception as me:
         logger.error("Vertikum-migration error: %s", me)
@@ -917,6 +926,11 @@ def register_tools(app, deps):
         _ugynok = feladat_ugynok.execute_elutasitas(name)
         if _ugynok:
             return json.dumps({"error": _ugynok, "status": "rejected", "reason_code": "feladat_ugynok"},
+                              ensure_ascii=False)
+        # 12-10: a heti preprint-radar a saját útján indul (az ai_task-út a helyőrző promptot futtatná)
+        import preprint_radar
+        if preprint_radar.recept_e(name):
+            return json.dumps({"status": "started", "recipe": name, **preprint_radar.cron_indit(kezi=True)},
                               ensure_ascii=False)
         conn = get_db()
         row = conn.execute(
