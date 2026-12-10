@@ -44,6 +44,9 @@ if __name__ == "__main__":
         w = csv.DictWriter(f, fieldnames=G.MEZOK)
         if uj:
             w.writeheader()
+        G.meres(w, "gep-sajat", None, "", "HU")  # alapvonal elöl és hátul: a két HU-mérés közti eltérés = időbeli zaj
+        f.flush()
         for cc in sys.argv[3:]:
             n = orszag(w, f, cc.upper(), db)
             print(f"{cc}: {n} sikeres kijárat", flush=True)
+        G.meres(w, "gep-sajat", None, "", "HU")

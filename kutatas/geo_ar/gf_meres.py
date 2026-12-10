@@ -33,7 +33,7 @@ UTAK = [  # (azonosító, honnan, hova, oda, vissza)
 CIMKE = re.compile(r'aria-label="From (\d[\d,]*) euros round trip total\.\s*([^"]*?)Select flight"')
 HELY = re.compile(r"<span>Location</span>&#8203;<span class=\"\w+\">([^<]+)</span>")
 MEZOK = ["ido_utc", "forras", "ut", "kijarat", "ip_orszag_trace", "colo", "gl_param", "google_location",
-         "legitarsasag", "indul", "erkezik", "atszallas", "ar", "penznem", "megjegyzes"]
+         "legitarsasag", "indul", "erkezik", "atszallas", "ar", "penznem", "megjegyzes", "idotartam", "atszallas_helyek"]
 
 
 def url(honnan, hova, oda, vissza, gl=""):
@@ -51,13 +51,16 @@ def elemez(h: str) -> tuple[str, list[dict]]:
         atsz = re.search(r"(Nonstop|\d+ stops?) flight", t)
         ind = re.search(r"Leaves .*? at (\d{1,2}:\d{2}\s?[AP]M)", t)
         erk = re.search(r"arrives at .*? at (\d{1,2}:\d{2}\s?[AP]M)", t)
-        k = (legi and legi.group(1), ind and ind.group(1), erk and erk.group(1), ar)
+        ido = re.search(r"Total duration ([^.]+)\.", t)
+        helyek = "+".join(re.findall(r"layover at (.+?) in ", t))
+        k = (legi and legi.group(1), ind and ind.group(1), erk and erk.group(1), ido and ido.group(1), helyek, ar)
         if k in latott:
             continue
         latott.add(k)
         ki.append({"legitarsasag": legi.group(1) if legi else "", "indul": ind.group(1) if ind else "",
                    "erkezik": erk.group(1) if erk else "", "atszallas": atsz.group(1) if atsz else "", "ar": ar,
-                   "megjegyzes": "kézipoggyász (bin) nincs benne" if "overhead bin" in t else ""})
+                   "megjegyzes": "kézipoggyász (bin) nincs benne" if "overhead bin" in t else "",
+                   "idotartam": ido.group(1) if ido else "", "atszallas_helyek": helyek})
     return (hely.group(1) if hely else ""), ki
 
 

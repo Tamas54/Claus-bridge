@@ -26,7 +26,8 @@ import engine_client as E  # noqa: E402
 from gf_meres import MEZOK, UTAK, elemez, url  # noqa: E402
 
 
-async def scrape(u: str, fmt: str = "rawHtml") -> tuple[str, dict]:
+async def scrape(u: str, fmt: str = "html") -> tuple[str, dict]:
+    # 12-11: a rawHtml-t az Engine 1 000 000 karakternél levágja (a GF-lap 2,2 MB, az ajánlatok a végén) → "html" formátum
     d = await E.hivas("scrape", {"url": u, "formats": [fmt], "proxy": "basic", "onlyMainContent": False,
                                  "maxAge": 0, "headers": {"Cookie": "SOCS=CAI", "Accept-Language": "en-US,en;q=0.9"}},
                       max_chars=6_000_000)
@@ -46,14 +47,19 @@ async def main(ki: str) -> None:
             w.writeheader()
         for azon, a, b, oda, vissza in UTAK:
             for gl in ("", "LK"):
-                h, m = await scrape(url(a, b, oda, vissza, gl))
-                hely, jaratok = elemez(h)
+                for _ in range(3):  # ha az Engine chrome-ra eszkalál (más kijárat, üres lap), újrapróba
+                    h, m = await scrape(url(a, b, oda, vissza, gl))
+                    hely, jaratok = elemez(h)
+                    if jaratok and m.get("servedBy") == "http@direct":
+                        break
                 most = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
                 print(f"  engine gl={gl or '-'} {azon}: {len(jaratok)} ajánlat, Location={hely}, {m.get('servedBy')}")
+                kozvetlen = m.get("servedBy") == "http@direct"  # csak ez a trace-elt (Hostman) kijárat; a chrome@brave más IP
                 for j in jaratok or [{}]:
                     w.writerow({"ido_utc": most, "forras": "Google Flights", "ut": azon,
                                 "kijarat": f"echolot-engine ({m.get('servedBy')})",
-                                "ip_orszag_trace": loc and loc.group(1), "colo": colo and colo.group(1),
+                                "ip_orszag_trace": (loc and loc.group(1)) if kozvetlen else "?",
+                                "colo": (colo and colo.group(1)) if kozvetlen else "",
                                 "gl_param": gl, "google_location": hely, "penznem": "EUR" if j else "", **j})
 
 
