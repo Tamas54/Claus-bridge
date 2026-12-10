@@ -99,6 +99,10 @@ def test_korut_foldi_szakaszai(monkeypatch):
                                                  "foglalas": "https://kombo.example"},
                 "busz": {"mod": "busz", "ar_osszes_huf": 9_000, "menetido_perc": 110}}
     monkeypatch.setattr(U, "vonat", vonat)
+
+    async def komp(h, c, n, fo=1, utan="", elott=""):        # 12-11: a komp mellette fut; itt nincs
+        return {"muvelet": "komp", "hiba": "a Ferryhopper nem ismer kompot"}
+    monkeypatch.setattr(U, "komp", komp)
     monkeypatch.setattr(U, "repter_varos", lambda iata: {"TLS": "Toulouse", "CMB": "Colombo"}.get(iata, ""))
     allomasok = [{"hely": "Narbonne", "checkin": "2027-05-16", "checkout": "2027-05-18"},
                  {"hely": "Carcassonne", "checkin": "2027-05-18", "checkout": "2027-05-20"}]

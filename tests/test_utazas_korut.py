@@ -85,6 +85,16 @@ def _hamisok(monkeypatch, *, erkezik="16:20+1", ures_hely=None, piac_arak=None):
         hivas.setdefault("vonat", []).append((h, c, n, fo))
         return {"hiba": "a Kombo nem ismeri az útvonalat"}
     monkeypatch.setattr(U, "vonat", vonat)
+
+    async def komp(h, c, n, fo=1, utan="", elott=""):  # 12-11: a komp (Ferryhopper) — Srí Lankán nincs
+        hivas.setdefault("komp", []).append((h, c, n, fo, utan, elott))
+        return {"muvelet": "komp", "honnan": h, "hova": c, "nap": n, "hiba": "a Ferryhopper nem ismer kompot"}
+    monkeypatch.setattr(U, "komp", komp)
+
+    async def programok(hely, tol, ig="", felnott=2, db=3):     # 12-11: állomásonként a programok
+        hivas.setdefault("programok", []).append((hely, tol, ig, felnott))
+        return {"programok": [], "kereses": U.programok_link(hely, tol, ig, felnott), "hiba": f"{hely}: nincs program"}
+    monkeypatch.setattr(U, "programok", programok)
     monkeypatch.setattr(U, "repulo", repulo)
     monkeypatch.setattr(U, "szallasok", szallasok)
     monkeypatch.setattr(U, "csecsemo_dijak", csecsemo)

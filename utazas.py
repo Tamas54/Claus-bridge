@@ -2965,13 +2965,34 @@ def civitatis_kartyak(html: str) -> list[dict]:
     return ki
 
 
-def program_valaszt(kartyak: list[dict], db: int = PROGRAM_DB) -> list[dict]:
-    """A legjobb `db` program: értékeléssel, a súlyozott értékelés (kevés értékelésnél az átlag felé húzva) szerint;
-    névismétlés nélkül. Tiszta függvény."""
+def program_helyi(x: dict, hely: str) -> bool:
+    """A program a helyről indul-e (nem egy másik városból induló túra): a cím nem „From <másik hely>:” (12-11 élő
+    próba: Hvarra a „From Split: … Vis & Hvar” túra jött elsőnek), a Civitatis-ajánlat a hely oldalán van (a
+    korčulai oldalon a tučepi ajánlat is ott áll). Tiszta függvény."""
+    import unicodedata
+    k = _komp_kulcs(hely).replace("-", " ")
+    if not k:
+        return True
+    cim = "".join(c for c in unicodedata.normalize("NFKD", str(x.get("nev") or "").lower())
+                  if not unicodedata.combining(c))
+    m = re.match(r"\s*from ([^:]+):", cim)
+    if m and k not in re.sub(r"[^a-z0-9]+", " ", m.group(1)):
+        return False
+    u = urlsplit(str(x.get("link") or ""))
+    if u.netloc.endswith("civitatis.com"):
+        resz = [p for p in u.path.split("/") if p]
+        return len(resz) >= 2 and resz[1].replace("-", " ") == k
+    return True
+
+
+def program_valaszt(kartyak: list[dict], db: int = PROGRAM_DB, hely: str = "") -> list[dict]:
+    """A legjobb `db` program: értékeléssel, a súlyozott értékelés (kevés értékelésnél az átlag felé húzva) szerint,
+    a helyben levők elöl (`hely`); névismétlés nélkül. Tiszta függvény."""
     def pont(x):
         v, r = int(x.get("ertekelesek_szama") or 0), float(x.get("ertekeles") or 0)
-        return (r * v + PROGRAM_ATLAG * PROGRAM_SULY) / (v + PROGRAM_SULY)
-    jo = sorted((x for x in kartyak if x.get("ertekeles") and x.get("ertekelesek_szama")), key=pont, reverse=True)
+        return (not program_helyi(x, hely) if hely else False,
+                -(r * v + PROGRAM_ATLAG * PROGRAM_SULY) / (v + PROGRAM_SULY))
+    jo = sorted((x for x in kartyak if x.get("ertekeles") and x.get("ertekelesek_szama")), key=pont)
     ki, nevek = [], set()
     for x in jo:
         k = re.sub(r"\W+", " ", x["nev"].lower()).strip()
@@ -3033,10 +3054,13 @@ async def programok(hely: str, tol: str, ig: str = "", felnott: int = 2, db: int
     kereso = programok_link(hely, tol, ig, fo)
     (gyg_html, gyg_ok), civ_html = await asyncio.gather(_engine_html(kereso), _civitatis_html(hely))
     gyg, civ = gyg_kartyak(gyg_html), civitatis_kartyak(civ_html)
-    valasztott = program_valaszt(gyg, db)
-    if len(valasztott) < db:
-        valasztott += [x for x in program_valaszt(civ, db) if x["nev"].lower() not in
+    valasztott = [x for x in program_valaszt(gyg, db, hely) if program_helyi(x, hely)]
+    if len(valasztott) < db:            # pótlás: a Civitatis helyi ajánlatai, végül a máshonnan induló túrák
+        valasztott += [x for x in program_valaszt(civ, db, hely) if program_helyi(x, hely) and x["nev"].lower() not in
                        {y["nev"].lower() for y in valasztott}][:db - len(valasztott)]
+    if len(valasztott) < db:
+        valasztott += [x for x in program_valaszt(gyg + civ, db * 3, hely) if not program_helyi(x, hely)][
+            :db - len(valasztott)]
     arf = await arfolyamok(("EUR",)) if any(x.get("ar_fo_eur") for x in valasztott) else {}
     for x in valasztott:
         if x.get("ar_fo_eur"):
@@ -3670,8 +3694,9 @@ def _allomas_tomor(a: dict, szintek: bool) -> dict:
     aj = a.get("ajanlott") or {}
     return {**{k: a[k] for k in ("hely", "checkin", "checkout", "ej", "hiba", "programok_link", "programok_hiba")
                if a.get(k)},
-            **({"ajanlott": {k: aj[k] for k in ("szallas", "ertekeles", "ertekelesek_szama", "ar_huf", "ej_ar_huf",
-                                                "hol", "link", "piac", "piac_megtakaritas_huf") if aj.get(k)}}
+            **({"ajanlott": {k: aj[k] for k in ("szallas", "ertekeles", "ertekelesek_szama", "ar_huf", "ej_ar_huf", "kep",
+                                                "hol", "link", "booking_foglalhato", "piac", "piac_megtakaritas_huf")
+                                 if aj.get(k)}}
                if aj else {}),
             **({"szintek": {n: {k: x[k] for k in ("szallas", "ertekeles", "ar_huf", "link") if x.get(k)}
                             for n, x in (a.get("szintek") or {}).items() if x}} if szintek and a.get("szintek") else {}),
