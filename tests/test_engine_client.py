@@ -154,3 +154,104 @@ def test_osszefoglal_blokk_hangos(ec):
 def test_osszefoglal_a_vagas_elotti_hosszt_irja(ec):
     adat = ec._vag({"data": {"markdown": "x" * 5000, "metadata": {}}}, 400)
     assert "markdown 5000 jel" in ec.osszefoglal("scrape", adat)
+
+
+# ── 12-10: a kutatási index (arXiv + OpenAlex) ──────────────────────────────
+# A Kommandant: „preprint paperek közötti kereső … Nekünk nincs ilyenünk?” — a motor REST-jén volt, a Bridge-ből nem
+# látszott. research = keresés (GET, lekérdezési paraméterekkel), paper = egy cikk, similar = hasonló / idéző cikkek.
+
+def _gyujto_kliens(latott, valasz):
+    class Valasz:
+        status_code = valasz.get("_status", 200)
+
+        def json(self):
+            return {k: v for k, v in valasz.items() if k != "_status"}
+
+    class Kliens:
+        def __init__(self, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def request(self, metodus, url, headers=None, json=None, params=None):
+            latott.update(metodus=metodus, url=url, json=json, params=params)
+            return Valasz()
+    return Kliens
+
+
+CIKKEK = {"success": True, "results": [
+    {"paperId": "arxiv:2612.15247", "primaryId": "arxiv:2612.15247", "title": "LoNG: Unified Humanoid Locomotion",
+     "abstract": "Humanoid navigation " * 80, "score": 0.91},
+    {"paperId": "doi:10.5281/zenodo.1", "primaryId": "doi:10.5281/zenodo.1", "title": "AI Startup Idea Validator",
+     "abstract": "", "score": 0.5}]}
+
+
+def test_research_get_parameterekkel(ec, monkeypatch):
+    import asyncio
+    latott = {}
+    monkeypatch.setattr(ec.httpx, "AsyncClient", _gyujto_kliens(latott, CIKKEK))
+    r = asyncio.run(ec.hivas("research", {"query": "startup ideas", "k": 5, "categories": ["cs.AI", "cs.LG"],
+                                          "from": "", "authors": None}))
+    assert latott["metodus"] == "GET" and latott["url"] == "https://motor.example/v2/search/research/papers"
+    assert latott["params"] == {"query": "startup ideas", "k": 5, "categories": "cs.AI,cs.LG"} and latott["json"] is None
+    assert ec.osszefoglal("research", r) == "✅ research · 2 cikk"
+    t = ec.cikkek_tomor("research", r)
+    assert "- [arxiv:2612.15247] LoNG: Unified Humanoid Locomotion · pont 0.91" in t
+    assert "https://arxiv.org/abs/2612.15247" in t and "https://doi.org/10.5281/zenodo.1" in t
+    assert len(t) < 1500                                                  # a kivonat vágva, nem a teljes absztrakt
+    assert asyncio.run(ec.hivas("research", {}))["error"] == "missing_field"
+
+
+def test_paper_es_similar_utja_az_azonositobol(ec, monkeypatch):
+    import asyncio
+    latott = {}
+    monkeypatch.setattr(ec.httpx, "AsyncClient", _gyujto_kliens(latott, {"success": True, "paper": {
+        "paperId": "arxiv:2612.15247", "title": "LoNG", "abstract": "a" * 3000, "authors": "A. Kovács",
+        "createdDate": "2026-12-08T00:00:00", "categories": ["cs.RO"]}}))
+    r = asyncio.run(ec.hivas("paper", {}, paper_id="https://arxiv.org/abs/2612.15247v2"))
+    assert latott["url"] == "https://motor.example/v2/search/research/papers/arxiv:2612.15247"
+    t = ec.cikkek_tomor("paper", r)
+    assert "(A. Kovács; 2026-12-08; cs.RO)" in t and "a" * 3000 in t     # egy cikknél a teljes absztrakt
+    asyncio.run(ec.hivas("similar", {"intent": "related", "mode": "citers"}, paper_id="10.1000/xyz"))
+    assert latott["url"] == "https://motor.example/v2/search/research/papers/doi:10.1000/xyz/similar"
+    assert latott["params"] == {"intent": "related", "mode": "citers"}
+    assert asyncio.run(ec.hivas("paper", {}))["error"] == "missing_field"
+    assert asyncio.run(ec.hivas("similar", {}, paper_id="arxiv:1"))["error"] == "missing_field"   # intent kell
+
+
+def test_research_hiba_kimondva(ec, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(ec.httpx, "AsyncClient", _gyujto_kliens({}, {
+        "_status": 404, "success": False, "error": "Paper not found", "code": "not_found"}))
+    r = asyncio.run(ec.hivas("similar", {"intent": "x"}, paper_id="arxiv:2612.15247"))
+    assert ec.cikkek_tomor("similar", r).startswith("❌ similar: Paper not found")
+
+
+def test_cikk_azonosito():
+    import engine_client as ec
+    assert ec.cikk_azonosito("arxiv:2612.15247v2") == "arxiv:2612.15247"
+    assert ec.cikk_azonosito("https://arxiv.org/pdf/2612.15247v3.pdf") == "arxiv:2612.15247"
+    assert ec.cikk_azonosito("2612.15247") == "arxiv:2612.15247"
+    assert ec.cikk_azonosito("hep-th/9901001v2") == "arxiv:hep-th/9901001"
+    assert ec.cikk_azonosito("https://doi.org/10.1000/xyz") == "doi:10.1000/xyz"
+    assert ec.cikk_azonosito("10.5281/zenodo.19479847") == "doi:10.5281/zenodo.19479847"
+    assert ec.cikk_azonosito("W7152377648") == "openalex:W7152377648"
+    assert ec.cikk_azonosito("") == ""
+
+
+def test_echolot_engine_tool_research_tomor(ec, monkeypatch):
+    import asyncio
+    import server
+    latott = {}
+    monkeypatch.setattr(ec.httpx, "AsyncClient", _gyujto_kliens(latott, CIKKEK))
+    fn = getattr(server.echolot_engine, "fn", server.echolot_engine)
+    ki = asyncio.run(fn(action="research", query="preprint startup ideas", limit=7,
+                        options_json='{"categories": "cs.AI"}'))
+    assert latott["params"] == {"categories": "cs.AI", "query": "preprint startup ideas", "k": 7}
+    assert ki.startswith("✅ research · 2 cikk") and "https://arxiv.org/abs/2612.15247" in ki and '"results"' not in ki
+    ki = asyncio.run(fn(action="similar", url="2612.15247", query="humanoid gaze"))
+    assert latott["url"].endswith("/papers/arxiv:2612.15247/similar") and latott["params"]["intent"] == "humanoid gaze"

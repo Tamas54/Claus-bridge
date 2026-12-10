@@ -176,3 +176,44 @@ def test_tobblepeses_feladat_sonnetet_kap():
          "messages": [{"role": "user", "content": "és a MOL?"}]}
     assert llm_kapu.szint_valaszt(p, "feldwebel/telegram")[0] == "olcso"
     assert llm_kapu.szint_valaszt(p, "feldwebel/melyebb/telegram")[0] == "kozep"
+
+
+def test_engine_kutatasi_indexe_helyi_eszkoz(monkeypatch):
+    """12-10: a motor arXiv + OpenAlex indexe csak a REST-en él; a Bridge az Engine eszközei közé teszi
+    (`engine_research`), és a hívást az engine_client-re irányítja. A Feldwebel addig „nincs arXiv-csatorna”-t mondott."""
+    import engine_client
+    monkeypatch.setenv("ECHOLOT_ENGINE_KEY", "eng_x")
+    d = [x for x in _run(k.eszkoz_definiciok()) if x["function"]["name"] == "engine"][0]["function"]
+    assert "engine_research" in d["parameters"]["properties"]["eszkoz"]["enum"]
+    assert "- engine_research(query?, paper_id?, mode?, k?, categories?, from?, to?, authors?): Tudományos cikkek" \
+        in d["description"]
+    for nev in ("medical", "echolot"):                                      # csak az Engine kapja
+        assert "engine_research" not in json.dumps(
+            [x for x in _run(k.eszkoz_definiciok()) if x["function"]["name"] == nev][0])
+    hivasok = []
+
+    async def hamis(action, torzs, **kw):
+        hivasok.append((action, torzs, kw.get("paper_id")))
+        return {"success": True, "results": [{"primaryId": "arxiv:2612.15247", "title": "LoNG", "abstract": "x"}]}
+
+    monkeypatch.setattr(engine_client, "hivas", hamis)
+    v = _run(k.hiv("engine", "engine_research", {"query": "humanoid", "categories": "cs.RO"}))
+    assert v.startswith("✅ research · 1 cikk") and "https://arxiv.org/abs/2612.15247" in v
+    assert hivasok[-1] == ("research", {"query": "humanoid", "k": 10, "categories": "cs.RO", "from": None, "to": None,
+                                        "authors": None}, "")
+    _run(k.hiv("engine", "engine_research", {"paper_id": "2612.15247"}))
+    assert hivasok[-1][0] == "paper" and hivasok[-1][2] == "2612.15247"
+    _run(k.hiv("engine", "engine_research", {"paper_id": "2612.15247", "mode": "citers"}))
+    assert hivasok[-1][0] == "similar" and hivasok[-1][1]["mode"] == "citers"
+    assert "query" in json.loads(_run(k.hiv("engine", "engine_research", {})))["hiba"]
+    sugo = json.loads(_run(k.hiv("engine", "sugo", {"nev": "engine_research"})))
+    assert "paper_id" in sugo["sema"]["properties"]
+
+
+def test_a_tudomanyos_cikk_kerdes_az_engine_t_tolti_be():
+    from feldwebel import eszkoz_ut
+    for szoveg in ("Keress arXiv preprinteket az agentic AI-ról", "milyen friss tudományos cikkek vannak a CRISPR-ről?",
+                   "van paper erről?", "Nekünk nincs preprint keresőnk?", "mi a szakirodalom erről"):
+        assert "web_melyebb" in eszkoz_ut.szandek(szoveg), szoveg
+    for szoveg in ("mi a helyzet a forinttal?", "írj Attilának", "a kormány tanulmányt adott ki"):
+        assert "web_melyebb" not in eszkoz_ut.szandek(szoveg), szoveg

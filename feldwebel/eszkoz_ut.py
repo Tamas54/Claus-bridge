@@ -493,6 +493,10 @@ KATEGORIAK: dict[str, dict] = {
         "eszkozok": ("web_scrape", "engine", "bongeszo", "belepes", "utazas", "trivago"),
         "minta": r"https?://|www\.|weboldal|honlap|\boldal(on|at|rol)?\b|scrape|crawl|kinyer|figyeld\s+az\s+oldal|"
                  r"forrasokkal|(gyujtsd|szedd)\s+ossze|"
+                 # 12-10: a tudományos cikk, preprint (az Engine `engine_research`-e: arXiv + OpenAlex) — a Feldwebel
+                 # addig „nincs arXiv-csatorna”-t mondott, mert az Engine be sem töltődött
+                 r"arxiv|preprint|biorxiv|medrxiv|openalex|szakcikk|szakirodalom|"
+                 r"tudomanyos\s+(cikk|publikaci|tanulmany|kutatas|eredmeny|otlet)|\bpaper(ek|eket|t|ekben)?\b|"
                  r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
                  r"nyaral|csomagut|last\s?minute|all\s?inclusive|\bkorut|"         # 12-10: „körút” (Faber #38)
                  # 12-07 este (a Kommandant: „szóban is ki tudjuk adni a feladatot?”): a természetes mondatban nincs

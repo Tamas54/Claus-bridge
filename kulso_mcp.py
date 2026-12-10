@@ -205,6 +205,7 @@ async def _lista(nev: str, *, friss: bool = False) -> tuple[list, str] | None:
     try:
         async with _kliens(nev) as c:
             eszkozok = [t for t in await asyncio.wait_for(c.list_tools(), 30) if t.name not in tiltott]
+            eszkozok += _helyi_eszkozok(nev)
             utmutato = getattr(getattr(c, "initialize_result", None), "instructions", None) or ""
     except Exception as e:  # noqa: BLE001 — egy elérhetetlen szerver ne vigye el a Feldwebelt
         _HIBAK[nev] = most
@@ -309,6 +310,56 @@ async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int =
     return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar)
 
 
+# ══ ENGINE: A KUTATÁSI INDEX (arXiv + OpenAlex) ═══════════════════════════
+# 12-10, a Kommandant: „preprint paperek közötti kereső … Nekünk nincs ilyenünk? mintha az echolotnak lenne arXiv
+# keresője”. Volt: a motor REST-jén (`/v2/search/research/papers`, api_research.py), az MCP-felületén nem — ezért a
+# Feldwebel „nincs arXiv-csatorna”-t mondott. A Bridge az Engine eszközei közé egy helyi eszközt tesz, ami a REST-et
+# hívja (engine_client), így a motor MCP-jéhez nem kell nyúlni, és minden ügynök, amelyik az Engine-t látja, ezt is.
+ENGINE_KUTATAS = "engine_research"
+_KUTATAS_SEMA = {"type": "object", "properties": {
+    "query": {"type": "string", "description": "miről (keresésnél kötelező); egy cikknél: mit keresel benne"},
+    "paper_id": {"type": "string", "description": "egy cikk: arxiv:2612.15247, arXiv-link, DOI vagy OpenAlex W…"},
+    "mode": {"type": "string", "enum": ["similar", "citers", "references"],
+             "description": "paper_id mellett: hasonló, idéző vagy hivatkozott cikkek"},
+    "k": {"type": "integer", "description": "találatszám (alap 10)"},
+    "categories": {"type": "string", "description": "arXiv-kategóriák vesszővel, pl. cs.AI,cs.LG,q-bio"},
+    "from": {"type": "string", "description": "dátumtól: ÉÉÉÉ, ÉÉÉÉ-HH vagy ÉÉÉÉ-HH-NN"},
+    "to": {"type": "string", "description": "dátumig"},
+    "authors": {"type": "string", "description": "szerző(k) vesszővel"}}}
+
+
+def _helyi_eszkozok(nev: str) -> list:
+    if nev != "engine":
+        return []
+    from mcp.types import Tool
+    return [Tool(name=ENGINE_KUTATAS, inputSchema=_KUTATAS_SEMA, description=(
+        "Tudományos cikkek és preprintek keresése (arXiv + OpenAlex, élő): query; szűrés categories, from/to, authors. "
+        "Egy cikk: paper_id (query-vel a releváns szakaszai). Hasonló / idéző / hivatkozott cikkek: paper_id + mode. "
+        "Minden találat azonosítóval és linkkel jön — a linket add tovább."))]
+
+
+async def engine_kutatas(p: dict, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
+    import engine_client as ec
+    p = p if isinstance(p, dict) else {}
+    pid, q = str(p.get("paper_id") or "").strip(), str(p.get("query") or "").strip()
+    mode = str(p.get("mode") or "").strip().lower()
+    k = p.get("k") or 10
+    if pid and mode:
+        action, torzs = "similar", {"intent": q or "closely related work", "mode": mode, "k": k}
+    elif pid:
+        action, torzs = "paper", {"query": q}
+    elif q:
+        action, torzs = "research", {"query": q, "k": k, **{x: p.get(x) for x in ("categories", "from", "to", "authors")}}
+    else:
+        return json.dumps({"hiba": "query (keresés) vagy paper_id (egy cikk) kell", "sema": _KUTATAS_SEMA},
+                          ensure_ascii=False)
+    adat = await ec.hivas(action, torzs, paper_id=pid)
+    if adat.get("error"):
+        return json.dumps({"hiba": ec.osszefoglal(action, adat), "sema": _KUTATAS_SEMA}, ensure_ascii=False)
+    szoveg = ec.cikkek_tomor(action, adat)
+    return szoveg if len(szoveg) <= max_kar else szoveg[:max_kar] + f"\n…(levágva, eredetileg {len(szoveg)} karakter)"
+
+
 # ══ TRIVAGO: TÖMÖR SZÁLLÁSLISTA KÉPPEL ═══════════════════════════════════
 # 12-01 este, Bari-próba: a Trivago szöveges válasza 57 ezer karakter (a saját formázási utasítása + minden ajánlat
 # hosszú, aláírt linkkel), a 15 ezres sapka után az ügynök a szállások negyedét látta. A saját utasítása ráadásul
@@ -390,6 +441,8 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
     cel = szerint.get(eszkoz or "")
     if not cel:
         return json.dumps({"hiba": f"nincs ilyen eszköz: {eszkoz!r}", "eszkozok": sorted(szerint)}, ensure_ascii=False)
+    if nev == "engine" and cel.name == ENGINE_KUTATAS:
+        return await engine_kutatas(parameterek, max_kar=max_kar)
 
     t0 = time.monotonic()
     try:
