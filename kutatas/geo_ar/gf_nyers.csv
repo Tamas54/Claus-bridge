@@ -129,3 +129,21 @@ ido_utc,forras,ut,kijarat,ip_orszag_trace,colo,gl_param,google_location,legitars
 2026-12-10T23:00Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,,,,,,,Engine: 0 ajánlat a nyers HTML-ben,,
 2026-12-10T23:00Z,Google Flights,BUD-TLS 05-16/05-20,echolot-engine (http@direct),DE,FRA,,,,,,,,,Engine: 0 ajánlat a nyers HTML-ben,,
 2026-12-10T23:00Z,Google Flights,BUD-TLS 05-16/05-20,echolot-engine (chrome@brave#1),DE,FRA,LK,,,,,,,,Engine: 0 ajánlat a nyers HTML-ben,,
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,flydubai,10:20 PM,4:20 PM,1 stop,963,EUR,,13 hr 30 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,Turkish Airlines,1:55 PM,7:55 AM,1 stop,1001,EUR,,13 hr 30 min,Istanbul Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,Emirates,3:10 PM,8:20 AM,1 stop,1212,EUR,,12 hr 40 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,Air France and IndiGo,6:00 AM,8:10 AM,2 stops,995,EUR,,21 hr 40 min,Aéroport de Paris-Charles de Gaulle+Chhatrapati Shivaji Maharaj International Airport Mumbai
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,flydubai and Emirates,10:20 PM,3:55 PM,1 stop,1148,EUR,,13 hr 5 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,Qatar Airways,9:20 AM,1:55 AM,1 stop,1232,EUR,,12 hr 5 min,Hamad International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,Turkish Airlines,1:55 PM,5:50 AM,1 stop,1286,EUR,,11 hr 25 min,Istanbul Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,,,Emirates and flydubai,3:10 PM,8:15 AM,1 stop,1516,EUR,,12 hr 35 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,flydubai,10:20 PM,4:20 PM,1 stop,963,EUR,,13 hr 30 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,Turkish Airlines,1:55 PM,7:55 AM,1 stop,1001,EUR,,13 hr 30 min,Istanbul Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,Emirates,3:10 PM,8:20 AM,1 stop,1212,EUR,,12 hr 40 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,Air France and IndiGo,6:00 AM,8:10 AM,2 stops,995,EUR,,21 hr 40 min,Aéroport de Paris-Charles de Gaulle+Chhatrapati Shivaji Maharaj International Airport Mumbai
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,flydubai and Emirates,10:20 PM,3:55 PM,1 stop,1148,EUR,,13 hr 5 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,Qatar Airways,9:20 AM,1:55 AM,1 stop,1232,EUR,,12 hr 5 min,Hamad International Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,Turkish Airlines,1:55 PM,5:50 AM,1 stop,1286,EUR,,11 hr 25 min,Istanbul Airport
+2026-12-10T23:31Z,Google Flights,BUD-CMB 02-03/02-17,echolot-engine (http@direct),DE,FRA,LK,,Emirates and flydubai,3:10 PM,8:15 AM,1 stop,1516,EUR,,12 hr 35 min,Dubai International Airport
+2026-12-10T23:31Z,Google Flights,BUD-TLS 05-16/05-20,echolot-engine (http@direct),DE,FRA,,,Ryanair,9:45 AM,12:15 PM,Nonstop,168,EUR,kézipoggyász (bin) nincs benne,2 hr 30 min,
+2026-12-10T23:32Z,Google Flights,BUD-TLS 05-16/05-20,echolot-engine (http@direct),DE,FRA,LK,,Ryanair,9:45 AM,12:15 PM,Nonstop,168,EUR,kézipoggyász (bin) nincs benne,2 hr 30 min,

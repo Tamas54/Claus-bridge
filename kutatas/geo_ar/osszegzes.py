@@ -64,44 +64,59 @@ def booking(kartya: bool) -> None:
 
 
 def gf() -> None:
-    sorok = list(csv.DictReader(open(os.path.join(ITT, "gf_nyers.csv"), encoding="utf-8")))
+    """Minden nem-HU mérést a HU kijárat IDŐBEN LEGKÖZELEBBI mérésével vetünk össze (ugyanaz a járat), mert a GF-ár
+    óráról órára mozog (12-10: 964 → 963 EUR egy óra alatt)."""
+    from datetime import datetime
 
-    def oszlop(r: dict) -> str | None:
-        if r["gl_param"] and r["kijarat"] == "gep-sajat":
-            return f"HU-IP gl={r['gl_param']}"
+    sorok = [r for r in csv.DictReader(open(os.path.join(ITT, "gf_nyers.csv"), encoding="utf-8")) if r["ar"]]
+
+    def ido(r: dict) -> datetime:
+        return datetime.strptime(r["ido_utc"], "%Y-%m-%dT%H:%MZ")
+
+    def kulcs(r: dict) -> tuple:
+        return (r["ut"].split()[0], r["legitarsasag"], r["indul"].replace("\u202f", " "), r["erkezik"].replace("\u202f", " "))
+
+    def kijarat(r: dict) -> str | None:
         if r["kijarat"] == "gep-sajat":
-            return "HU-IP"
+            return f"HU-IP, gl={r['gl_param']}" if r["gl_param"] else None
+        if r["gl_param"]:
+            return None
         if r["kijarat"].startswith("proxy-"):
-            return f"{r['ip_orszag_trace']}-IP" + (f" (Google: {r['google_location']})" if r["google_location"] else "")
-        if r["kijarat"].startswith("echolot-engine") and r["ip_orszag_trace"] not in ("", "?") and not r["gl_param"]:
-            return f"{r['ip_orszag_trace']}-IP (Engine)"
+            return f"{r['ip_orszag_trace']}-IP (proxy; Google: {r['google_location'] or '?'})"
+        if r["kijarat"].startswith("echolot-engine") and r["ip_orszag_trace"] not in ("", "?"):
+            return f"{r['ip_orszag_trace']}-IP (Echolot Engine)"
         return None
 
-    t: dict[tuple, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
+    hu = defaultdict(list)
     for r in sorok:
-        if not r["ar"] or not r["ido_utc"].startswith("2026-12-1"):
+        if r["kijarat"] == "gep-sajat" and not r["gl_param"]:
+            hu[kulcs(r)].append(r)
+    stat: dict[str, dict] = defaultdict(lambda: {"par": 0, "egyezik": 0, "elter": [], "csak_itt": set(), "ido": set()})
+    for r in sorok:
+        k_ = kijarat(r)
+        if not k_:
             continue
-        o = oszlop(r)
-        if not o:
+        s_ = stat[k_]
+        s_["ido"].add(r["ido_utc"][11:16])
+        jel = hu.get(kulcs(r))
+        if not jel:
+            s_["csak_itt"].add(f"{kulcs(r)[1]} {kulcs(r)[2]}")
             continue
-        k = (r["ut"].split()[0], r["legitarsasag"], r["indul"].replace(" ", " "), r["erkezik"].replace(" ", " "))
-        t[k][o].add(int(r["ar"]))
-    oszl = sorted({o for v in t.values() for o in v}, key=lambda o: (not o.startswith("HU-IP"), "gl=" in o, o))
-    ip_oszl = [o for o in oszl if "gl=" not in o]
-    print("| út | légitársaság | indul → érkezik | " + " | ".join(ip_oszl) + " |")
-    print("|" + "---|" * (3 + len(ip_oszl)))
-    for k in sorted(t, key=lambda k: (k[0], min(min(s) for s in t[k].values()))):
-        v = t[k]
-        if sum(1 for o in ip_oszl if o in v) < 2:
-            continue
-        print(f"| {k[0]} | {k[1]} | {k[2]} → {k[3]} | "
-              + " | ".join("/".join(str(x) for x in sorted(v[o])) if o in v else "" for o in ip_oszl) + " |")
-    gl = [o for o in oszl if "gl=" in o]
-    egyezik = sum(1 for k, v in t.items() if "HU-IP" in v and all(v[o] <= v["HU-IP"] | v[o] for o in gl if o in v))
-    elter = [(k, {o: v[o] for o in gl if o in v and not (v[o] & v["HU-IP"])}) for k, v in t.items() if "HU-IP" in v]
-    elter = [(k, d) for k, d in elter if d]
-    print(f"\n`gl` piacparaméter a HU kijáratról ({len(gl)} piac): {egyezik} járat; eltérő ár: "
-          + ("nincs" if not elter else "; ".join(f"{k[1]} {k[2]}: {d}" for k, d in elter)))
+        h = min(jel, key=lambda x: abs((ido(x) - ido(r)).total_seconds()))
+        s_["par"] += 1
+        d = int(r["ar"]) - int(h["ar"])
+        if abs(d) <= 2:
+            s_["egyezik"] += 1
+        else:
+            s_["elter"].append(f"{kulcs(r)[0]} {kulcs(r)[1]} {kulcs(r)[2]}→{kulcs(r)[3]}: {r['ar']} vs HU {h['ar']}"
+                               + (f" ({r['idotartam']}, {r['atszallas_helyek']} | HU: {h['idotartam']}, "
+                                  f"{h['atszallas_helyek']})" if r.get("idotartam") or h.get("idotartam") else ""))
+    print("| kijárat | mérés (UTC) | párosított ajánlat | azonos ár (±2 EUR) | eltérő ár | csak itt látszó járat |")
+    print("|---|---|---|---|---|---|")
+    for k_ in sorted(stat, key=lambda x: ("gl=" in x, x)):
+        s_ = stat[k_]
+        print(f"| {k_} | {', '.join(sorted(s_['ido']))} | {s_['par']} | {s_['egyezik']} | "
+              f"{'<br>'.join(s_['elter']) or '–'} | {', '.join(sorted(s_['csak_itt'])) or '–'} |")
 
 
 if __name__ == "__main__":
@@ -109,5 +124,5 @@ if __name__ == "__main__":
     booking(False)
     print("\n## Booking.com — kereső-kártya ára (csak tájékoztató: a kártya adótartalma piaconként eltér)\n")
     booking(True)
-    print("\n## Google Flights — kijárat országa (EUR, oda-vissza, 1 felnőtt)\n")
+    print("\n## Google Flights — kijárat országa vs a legközelebbi HU-mérés (EUR, oda-vissza, 1 felnőtt)\n")
     gf()
