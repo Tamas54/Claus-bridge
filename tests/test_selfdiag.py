@@ -216,3 +216,18 @@ def test_model_probe_uses_the_product_parameters():
     src = inspect.getsource(server._probe_siliconflow_model)
     assert "_model_extra(model_id)" in src, \
         "a modell-próba nem a termék paramétereivel hív"
+
+
+def test_onellenorzes_vegpont_kivulrol_es_vedett(monkeypatch):
+    """12-11: a gépi házmester óránként kívülről hívja az önellenőrzést (`/api/onellenorzes`), és a tartós hibát a
+    kabinba jelzi. A végpont ugyanazt adja, mint a `self_diagnose`, és — mint minden új `/api/` út — védett."""
+    import asyncio
+    import json as _json
+    import api_kapu
+    import server
+    hamis = {"checked_at": "2026-12-11T00:00:00Z", "components": {"database": {"verdict": "persistent"}},
+             "unmeasured": ["telegram"], "summary": "1 komponens mérve, 0 zöld, 1 hibás: database"}
+    monkeypatch.setattr(server.selfdiag, "diagnose_all", lambda: hamis)
+    valasz = asyncio.run(server.api_onellenorzes(None))
+    assert valasz.status_code == 200 and _json.loads(valasz.body) == hamis
+    assert api_kapu.vedett_e("/api/onellenorzes")
