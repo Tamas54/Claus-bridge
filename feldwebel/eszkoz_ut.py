@@ -494,7 +494,7 @@ KATEGORIAK: dict[str, dict] = {
         "minta": r"https?://|www\.|weboldal|honlap|\boldal(on|at|rol)?\b|scrape|crawl|kinyer|figyeld\s+az\s+oldal|"
                  r"forrasokkal|(gyujtsd|szedd)\s+ossze|"
                  r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
-                 r"nyaral|csomagut|last\s?minute|all\s?inclusive|"
+                 r"nyaral|csomagut|last\s?minute|all\s?inclusive|\bkorut|"         # 12-10: „körút” (Faber #38)
                  # 12-07 este (a Kommandant: „szóban is ki tudjuk adni a feladatot?”): a természetes mondatban nincs
                  # „repül/szállás/utaz” — „Kettesben mennénk el … 4–7 éjszakára, Olaszországba vagy Görögországba”
                  r"ejszaka(ra|t)\b|\bmennenk\b|\belmenn?(enk|enek|unk)\b|kirandul|orszagba\b|szigetre\b|"

@@ -7663,7 +7663,8 @@ async def utazas(muvelet: str = "ut", hova: str = "", hely: str = "", tol: str =
                  max_ar_ej: int = 0, ellenoriz: int = -1, nev: str = "", url: str = "", ellatas: str = "",
                  ejszaka: int = 0, indulas: str = "", tipus: str = "", piacok: str = "", futas: str = "",
                  celok: str = "", orszag: str = "", gyerekek: str = "", kisagy: bool | None = None,
-                 akadalymentes: bool = False, szobak: int = 0, caller: str = "") -> str:
+                 akadalymentes: bool = False, szobak: int = 0, szakaszok: str = "", vissza_honnan: str = "",
+                 szallas_tol: str = "", caller: str = "") -> str:
     import api_kapu
     if not api_kapu.mcp_zarva():
         return json.dumps({"hiba": "az utazas a Bridge MCP-ajtajának zárása után kapcsol be (BRIDGE_MCP_ZARVA=1)"},
@@ -7679,7 +7680,8 @@ async def utazas(muvelet: str = "ut", hova: str = "", hely: str = "", tol: str =
                  "checkin": checkin, "checkout": checkout, "min_ertekeles": min_ertekeles, "max_ar_ej": max_ar_ej,
                  "ellenoriz": ellenoriz if ellenoriz >= 0 else None, "nev": nev, "url": url, "ellatas": ellatas,
                  "ejszaka": ejszaka, "indulas": indulas, "tipus": tipus, "piacok": piacok, "celok": celok,
-                 "orszag": orszag, "gyerekek": gyerekek, "akadalymentes": akadalymentes, "szobak": szobak}
+                 "orszag": orszag, "gyerekek": gyerekek, "akadalymentes": akadalymentes, "szobak": szobak,
+                 "szakaszok": szakaszok, "vissza_honnan": vissza_honnan, "szallas_tol": szallas_tol}   # 12-10: korut
         args = {k: v for k, v in nyers.items() if v not in ("", 0, None)}
         if kisagy is not None:          # 12-07 este: a kiságy kikapcsolható (3 év alatt alapból kell)
             args["kisagy"] = bool(kisagy)

@@ -1015,7 +1015,7 @@ def vegrehajt(muvelet: str, args: dict, *, get_db, ki: str = "kommandant", vedet
 # út-kérése (`utazas` ut / osszevet) egy EGYSZERI feladat-ügynököt indít `utazas` sablonnal: az a saját futásában
 # keres, a jelentése `kabin_link`-kel jön, és a kabin az ablakában megnyitja az út-tervet. A folytatás („és Bécsből?”,
 # „gyerekkel”) az ablak „Új utasítás” mezőjében megy — ugyanaz az ügynök fut újra. Semmit nem foglal.
-UTAZAS_UGYNOK_MUVELETEK = ("ut", "osszevet")
+UTAZAS_UGYNOK_MUVELETEK = ("ut", "osszevet", "korut")       # 12-10 (Faber #38): + a több állomásos körút
 UTAZAS_MODELL = "sonnet"
 UTAZAS_KERET_USD = 1.0
 _ORSZAGNEV = {"IT": "Olaszország", "GR": "Görögország", "ES": "Spanyolország", "PT": "Portugália", "HR": "Horvátország",
@@ -1027,8 +1027,10 @@ UTAZAS_FELADAT = """UTAZÁS-ÖSSZEVETŐ ÜGYNÖK. {kerdes}Futtasd az `utazas` es
 A JELENTÉSED: 1) az ajánlott csomag: repülő (nap, óra, légitársaság) a foglalóoldal linkjével; szállás (név, értékelés, \
 a létszámra javasolt egység) a foglalási linkkel; végösszeg; megtakarítás; 2) szintenként egy alternatíva; 3) a \
 `tudnivalok` minden sora; 4) a `kabin_link` — ez nyitja meg az út-tervet az ablakodban (összevetésnél a rangsor \
-táblázatban, a nyerő `kabin_link`-je ELSŐKÉNT). Ha a Kommandant új utasítást ad (más dátum, létszám, indulás, cél), \
-futtasd újra a módosított paraméterekkel, és ugyanígy jelents. Semmit nem foglalsz."""
+táblázatban, a nyerő `kabin_link`-je ELSŐKÉNT). KÖRÚTNÁL (`korut`): a repülő, állomásonként az ajánlott szállás és \
+szintenként egy alternatíva, a végösszeg, a `hianyok` és a `nincs_benne` minden sora, a `kabin_link`. Ha a Kommandant \
+új utasítást ad (más dátum, létszám, indulás, cél; több állomásos út: `korut`), futtasd újra a módosított \
+paraméterekkel, és ugyanígy jelents. Semmit nem foglalsz."""
 
 
 def _utazas_nev(conn, a: dict) -> str:
@@ -1037,10 +1039,12 @@ def _utazas_nev(conn, a: dict) -> str:
         orsz = [_ORSZAGNEV.get(o.strip().upper(), o.strip().upper()) for o in str(a.get("orszag") or "").split(",")
                 if o.strip()]
         cel = ", ".join(orsz) or str(a.get("celok") or "több cél").replace(",", ", ")
+    elif a.get("muvelet") == "korut":           # 12-10 (Faber #38): „Utazás – Firenze → Pisa (márc. 3.)”
+        cel = __import__("utazas").korut_cel(a.get("szakaszok"))
     else:
         cel = str(a.get("hely") or a.get("hova") or "út")
     try:
-        d = datetime.fromisoformat(str(a.get("tol") or "")[:10])
+        d = datetime.fromisoformat(str(a.get("tol") or a.get("oda") or "")[:10])
         mikor = f" ({('jan', 'febr', 'márc', 'ápr', 'máj', 'jún', 'júl', 'aug', 'szept', 'okt', 'nov', 'dec')[d.month - 1]}. {d.day}.)"
     except ValueError:
         mikor = ""
@@ -1075,7 +1079,7 @@ def utazas_ugynok_indit(args: dict, *, get_db, ki: str = "feldwebel", kerdes: st
         return out
     u = out["ugynok"]
     link = utazas.kabin_ablak_link(u["id"])
-    hossz = "több cél összevetése 5–8 perc" if a["muvelet"] == "osszevet" else "egy út 1–3 perc"
+    hossz = {"osszevet": "több cél összevetése 5–8 perc", "korut": "a körút 3–6 perc"}.get(a["muvelet"], "egy út 1–3 perc")
     elindult = (out.get("futas") or {}).get("indult")
     out.update(delegalva=True, ablak_link=link, uzenet=(
         f"Elindítottam az utazási ügynököt („{u['nev']}”) — a saját ablakában keres, ott nyílik meg az út-terv is: "
@@ -1652,7 +1656,10 @@ dokumentumot, a következő ellenőrzést); ami kifelé hat, az csak tervezet.
 eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és kimondod, milyen eszköz hiányzik hozzá.
 - UTAZÁSI ÁR: utazási kérésnél ELŐSZÖR az `utazas` ut (egy hívás: repülőablak + foglalható szállás + a szállás ára \
 20 ország piacán → csomagok árszintenként); TÖBB CÉLNÁL vagy országnál („Olaszország vagy Görögország, március végétől”) \
-az `utazas` osszevet (`celok` vagy `orszag`, pl. "IT,GR": városonként a teljes út, rangsor ár/érték szerint). A válaszod \
+az `utazas` osszevet (`celok` vagy `orszag`, pl. "IT,GR": városonként a teljes út, rangsor ár/érték szerint); TÖBB \
+ÁLLOMÁSOS KÖRÚTNÁL (rögzített napok, állomásonként éjszakák: „4 éj X, 2 éj Y, végül Z”) az `utazas` korut — EGY hívás: \
+repülő + állomásonként szállás + végösszeg + `kabin_link`; NE keress városonként külön `szallasok`-kal (az `utazas` \
+kerete egy futásban véges, 12-10-én így fogyott el). A válaszod \
 (12-07, a Kommandant: „egységes csomagot, és onnan vinne linkekkel egyenesen a foglalóoldalakra … mennyit spórol”): \
 1) az `ajanlott_csomag` — repülő (nap, óra, légitársaság) a LÉGITÁRSASÁG foglalóoldalának linkjével (nem a Google \
 Flightsszal), szállás (értékelés, hol, feltételek) a foglalási oldal linkjével, végösszeg, megtakarítás; 2) szintenként \
@@ -2955,7 +2962,11 @@ async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callabl
                      csak_claude=not sf_modell(mk) or vedett_indulas or bool(u["tudasbazis_erintett"])) as gy:
         nyom = Nyom(tudasbazis=vedett_indulas)
         import hopsz
-        nyom.hopsz_kor = hopsz.Kor(f"a(z) „{nev}” feladat-ügynök", u["feladat"])
+        # 12-10 (Faber #38): a Kommandant utasításával induló futásnál a HOPSZ-kérelem „A feladat:”-ja az utasítás is
+        # (egy új utasítású körút-futás hibája az ügynök régi alapfeladatával ment a Fabernek); a védett bemenet, a
+        # figyelő-lelet és a lánc bemenete nem megy
+        nyom.hopsz_kor = hopsz.Kor(f"a(z) „{nev}” feladat-ügynök", f"{bemenet}\n\n{u['feladat']}"
+                                   if bemenet and utasitas and not bemenet_vedett else u["feladat"])
         import kivonat
         tar = kivonat.EredmenyTar()                # a futás közös kivonat-tára: egy URL egyszer jön le (első kör + utókör)
         kert = modell_azonosito(mk, sf_modellek)
