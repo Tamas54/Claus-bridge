@@ -2419,7 +2419,7 @@ def _allomas_ajanlat(j: dict, ej: int) -> dict:
     return {"szallas": j.get("nev"), "szint": j.get("szint"), "ertekeles": j.get("ertekeles"),
             "ertekelesek_szama": j.get("ertekelesek_szama"), "csillag": j.get("csillag"), "fekves": j.get("fekves"),
             "kep": j.get("kep"), "ar_huf": ar, "ej_ar_huf": round(ar / max(1, int(ej or 1))), "hol": hol, "link": link,
-            "feltetelek": felt, "booking_foglalhato": ell,
+            "feltetelek": felt, "booking_foglalhato": ell, **({"trivago_id": j["trivago_id"]} if j.get("trivago_id") else {}),
             "ar_ertek": ar_ertek(j.get("ertekeles") or 0, j.get("ertekelesek_szama") or 0, ar, ej,
                                  tav_km=tavolsag_km(j.get("fekves"))),
             **{k: j[k] for k in ("javaslat", "agyak", "gyerek_info", "kisagy", "akadalymentes", "becsles") if j.get(k)}}
@@ -2455,6 +2455,74 @@ def korut_allomas(a: dict, sz: dict) -> dict:
     return ki
 
 
+# 12-10 este, a Kommandant: „a koncepció szerint kimértük, hogy az utazó ügynök VPN-próbán keresztül más országokból is
+# keressen szállásárakat” — az `ut` ezt csinálta (20 piac), a #38-as `korut` nem: a Srí Lanka-i körút szállásai csak a
+# Bookingon és a magyar Trivagón voltak. Most állomásonként az ajánlott és a szintek legjobbja is ALAP_SZALLAS_PIACOK
+# piacán (10 ország; a 20-as széles sor öt állomásnál ~600 Trivago-hívás lenne), és ahol egy ország piaca olcsóbb, az ár,
+# az eladó és a link onnan jön — a Booking/Trivago ára `eredeti_*`-ként mellette marad.
+KORUT_PIACOK = ALAP_SZALLAS_PIACOK
+KORUT_PIAC_PARHUZAM = 2          # ennyi szálloda egyszerre (szállodánként a piacok párhuzamosan, a Trivago-sor 6-os)
+
+
+def _piaci_legjobb(ab: dict) -> dict | None:
+    """A legolcsóbb piac, adóval mutatott áron (az amerikai/kanadai ár adó nélküli lehet: csak ha nincs más)."""
+    sorok = [x for x in (ab or {}).get("piacok") or [] if x.get("legolcsobb")]
+    adoval = [x for x in sorok if x["piac"] not in ADO_NELKULI_PIAC]
+    return min(adoval or sorok, key=lambda x: x["legolcsobb"]["ar_huf"], default=None)
+
+
+def korut_piac_alkalmaz(c: dict, ab: dict, ej: int) -> dict:
+    """Egy állomás-ajánlat a piaci árral: `piac_arak` mindig; ha egy ország piacán olcsóbb, az ár, az eladó és a link
+    onnan, a régi `eredeti_ar_huf` / `eredeti_hol` / `eredeti_link`, a különbség `piac_megtakaritas_huf`. Tiszta."""
+    if not c or not (ab or {}).get("piacok"):
+        return c
+    ki = {**c, "piac_arak": _piac_arak(ab)}
+    lp = _piaci_legjobb(ab)
+    if lp and int(lp["legolcsobb"]["ar_huf"]) < int(c.get("ar_huf") or 0):
+        d, uj = lp["legolcsobb"], int(lp["legolcsobb"]["ar_huf"])
+        ki.update(eredeti_ar_huf=c["ar_huf"], eredeti_hol=c.get("hol"), eredeti_link=c.get("link"), ar_huf=uj,
+                  ej_ar_huf=round(uj / max(1, int(ej or 1))), hol=f"{d.get('elado') or 'Trivago'} — {lp['piac']} piac "
+                  f"(Trivago)", link=d.get("link") or c.get("link"), feltetelek=d.get("feltetelek") or c.get("feltetelek"),
+                  piac=lp["piac"], piac_megtakaritas_huf=int(c["ar_huf"]) - uj,
+                  ar_ertek=ar_ertek(c.get("ertekeles") or 0, c.get("ertekelesek_szama") or 0, uj, ej,
+                                    tav_km=tavolsag_km(c.get("fekves"))))
+        if lp["piac"] in ADO_NELKULI_PIAC:
+            ki["figyelem"] = ADO_NELKULI_PIAC[lp["piac"]]
+    return ki
+
+
+async def korut_piacok(allomasok: list[dict], u: dict, piacok=None) -> list[dict]:
+    """Állomásonként az ajánlott és a szintek legjobbja több ország piacán (szállodánként egyszer). Több szoba vagy 8 fő
+    fölött nem (a piaci ár más összeállításra szólna — mint az `ut`-ban)."""
+    if int(u.get("szobak") or 0) > 1 or int(u.get("fo") or 0) > 8:
+        return allomasok
+    jeloltek: dict[tuple, tuple] = {}
+    for i, a in enumerate(allomasok):
+        for c in [a.get("ajanlott")] + list((a.get("szintek") or {}).values()):
+            if c and c.get("szallas"):
+                jeloltek.setdefault((i, c["szallas"]), (a["checkin"], a["checkout"], c.get("trivago_id")))
+    sor = asyncio.Semaphore(KORUT_PIAC_PARHUZAM)
+    kul = {"utazok": u} if kulonleges(u) else {}
+
+    async def egy(kulcs, adat):
+        async with sor:
+            try:
+                return kulcs, await arbitrazs_szallas(kulcs[1], adat[0], adat[1], u["felnott"], piacok or KORUT_PIACOK,
+                                                      trivago_id=adat[2], **kul)
+            except Exception as e:  # noqa: BLE001 — a piaci ár hiánya ne vigye el a körutat
+                logger.warning("utazas korut piac %s: %s", kulcs[1], e)
+                return kulcs, {}
+    ab = dict(await asyncio.gather(*(egy(k, v) for k, v in jeloltek.items())))
+    ki = []
+    for i, a in enumerate(allomasok):
+        if a.get("ajanlott"):
+            a = {**a, "ajanlott": korut_piac_alkalmaz(a["ajanlott"], ab.get((i, a["ajanlott"]["szallas"])), a["ej"]),
+                 "szintek": {n: korut_piac_alkalmaz(c, ab.get((i, c.get("szallas"))), a["ej"])
+                             for n, c in (a.get("szintek") or {}).items()}}
+        ki.append(a)
+    return ki
+
+
 def korut_osszesit(repulo_ki: dict, allomasok: list[dict], hova: str, vissza_honnan: str = "") -> dict:
     """A körút végösszege és a kimondott hiányok: repülő + az ajánlott szállások; szintenként is (ha egy állomáson
     nincs az a szint, az ajánlott megy, és a sor `teljes`=False). A földi út állomáspáronként: nincs benne. Tiszta."""
@@ -2483,7 +2551,9 @@ def korut_osszesit(repulo_ki: dict, allomasok: list[dict], hova: str, vissza_hon
         ([f"földi út: {helyek[-1]} → {vissza_honnan or hova} repülőtér"] if helyek else []) + \
         ["a kabinbőrönd és a feladott poggyász (a repülő ára kis személyes táskával)",
          "a beutazási engedély vagy vízum, ha a célország kéri"]
+    piac_m = sum(int(a["ajanlott"].get("piac_megtakaritas_huf") or 0) for a in allomasok if a.get("ajanlott"))
     return {"repulo_huf": rep_ar, "szallas_osszesen_huf": szallas, "osszesen_huf": rep_ar + szallas,
+            **({"piac_megtakaritas_huf": piac_m} if piac_m else {}),
             "teljes": bool(rep) and not hianyok, "szintenkent_osszesen": szintenkent, "hianyok": hianyok,
             "nincs_benne": nincs}
 
@@ -2550,6 +2620,7 @@ async def korut(szakaszok, hova: str, oda: str, vissza: str = "", honnan="BUD", 
         return korut_allomas(a, sz)
 
     allomas_ki = list(await asyncio.gather(*(szallas_egy(a) for a in beo["allomasok"])))
+    allomas_ki = await korut_piacok(allomas_ki, u)
     rep_ki = await rep_feladat
     ossz = korut_osszesit(rep_ki, allomas_ki, hova, vissza_honnan)
     if beo["fedezetlen_ej"]:
@@ -2570,7 +2641,10 @@ async def korut(szakaszok, hova: str, oda: str, vissza: str = "", honnan="BUD", 
             "megjegyzes": "KÖRÚT: a repülő (nap, óra, légitársaság, a foglalóoldal linkje), állomásonként az "
                           "`ajanlott` szállás (értékelés, ár, link; a Booking-ár ellenőrzött végösszeg) és a "
                           "`szintek` (takarékos, közép, kényelmes) legjobbja alternatívaként, az `osszesen_huf` "
-                          "végösszeg és a `szintenkent_osszesen`. A `hianyok` és a `nincs_benne` MINDEN sorát mondd "
+                          "végösszeg és a `szintenkent_osszesen`. A szállás ára a legolcsóbb ország piacáé (`piac`, "
+                          "`piac_arak`), ha az olcsóbb a Bookingnál; az `eredeti_ar_huf` a Booking/Trivago ára, a "
+                          "`piac_megtakaritas_huf` a különbség — mondd ki, melyik ország piacán, és hogy ott kell "
+                          "foglalni. A `hianyok` és a `nincs_benne` MINDEN sorát mondd "
                           "ki (a földi utat a repülőtér és az állomások között ez az eszköz nem árazza). Semmit nem "
                           "foglaltál: a linkek a foglalási oldalra visznek."}
 

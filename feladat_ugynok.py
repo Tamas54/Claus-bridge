@@ -1030,7 +1030,9 @@ a létszámra javasolt egység) a foglalási linkkel; végösszeg; megtakarítá
 táblázatban, a nyerő `kabin_link`-je ELSŐKÉNT). KÖRÚTNÁL (`korut`): a repülő, állomásonként az ajánlott szállás és \
 szintenként egy alternatíva, a végösszeg, a `hianyok` és a `nincs_benne` minden sora, a `kabin_link`. Ha a Kommandant \
 új utasítást ad (más dátum, létszám, indulás, cél; több állomásos út: `korut`), futtasd újra a módosított \
-paraméterekkel, és ugyanígy jelents. Semmit nem foglalsz."""
+paraméterekkel, és ugyanígy jelents. Semmit nem foglalsz.
+KINEK SZÓL: a keresés gyakran nem a Kommandant saját útja (ismerősnek, barátnak keres). Ha a kérés nem mondja ki, hogy ő \
+utazik, ne írd „a Kommandant + egy utas”-nak: „2 fő”, „az utazók”; a jelentés legyen továbbküldhető az utazóknak."""
 
 
 def _utazas_nev(conn, a: dict) -> str:
@@ -1659,7 +1661,9 @@ eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és k
 az `utazas` osszevet (`celok` vagy `orszag`, pl. "IT,GR": városonként a teljes út, rangsor ár/érték szerint); TÖBB \
 ÁLLOMÁSOS KÖRÚTNÁL (rögzített napok, állomásonként éjszakák: „4 éj X, 2 éj Y, végül Z”) az `utazas` korut — EGY hívás: \
 repülő + állomásonként szállás + végösszeg + `kabin_link`; NE keress városonként külön `szallasok`-kal (az `utazas` \
-kerete egy futásban véges, 12-10-én így fogyott el). A válaszod \
+kerete egy futásban véges, 12-10-én így fogyott el). KINEK SZÓL (12-10, a Kommandant: a narbonne-i és a Srí Lanka-i \
+keresés is egy ismerősé volt): ha a kérés nem mondja ki, hogy a Kommandant maga utazik, ne írd így („a Kommandant + egy \
+utas”) — „2 fő”, „az utazók”, és a jelentés legyen továbbküldhető. A válaszod \
 (12-07, a Kommandant: „egységes csomagot, és onnan vinne linkekkel egyenesen a foglalóoldalakra … mennyit spórol”): \
 1) az `ajanlott_csomag` — repülő (nap, óra, légitársaság) a LÉGITÁRSASÁG foglalóoldalának linkjével (nem a Google \
 Flightsszal), szállás (értékelés, hol, feltételek) a foglalási oldal linkjével, végösszeg, megtakarítás; 2) szintenként \

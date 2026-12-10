@@ -52,7 +52,7 @@ def _jelolt(nev, ar, szint, allapot="foglalhato", ert=9.0, db=400):
             "booking_ellenorzes": e}
 
 
-def _hamisok(monkeypatch, *, erkezik="16:20+1", ures_hely=None):
+def _hamisok(monkeypatch, *, erkezik="16:20+1", ures_hely=None, piac_arak=None):
     """Hamis repülő és szállás-kereső; a hívások listája vissza (a teszt ezt nézi)."""
     hivas = {"repulo": [], "szallasok": []}
 
@@ -75,6 +75,11 @@ def _hamisok(monkeypatch, *, erkezik="16:20+1", ures_hely=None):
 
     async def csecsemo(u):
         return None
+
+    async def arbitrazs(nev, ci, co, felnott=2, piacok=None, trivago_id=None, utazok=None):
+        hivas.setdefault("piac", []).append((nev, ci, co, tuple(piacok or ()), trivago_id))
+        return (piac_arak or {}).get(nev) or {}
+    monkeypatch.setattr(U, "arbitrazs_szallas", arbitrazs)
     monkeypatch.setattr(U, "repulo", repulo)
     monkeypatch.setattr(U, "szallasok", szallasok)
     monkeypatch.setattr(U, "csecsemo_dijak", csecsemo)
@@ -308,3 +313,55 @@ def test_utasitasos_futas_hopsz_kerelme_az_utasitast_irja_feladatnak(bridge, mon
                         bemenet="Körút: 4 éj Mirissa, 2 Kandy, végül Colombo. Repjegy és szállás"))
     [kk] = _kerelmek(bridge)
     assert "A feladat: Körút: 4 éj Mirissa, 2 Kandy, végül Colombo." in kk["szoveg"]
+
+
+# ══ 12-10 ESTE: A SZÁLLÁS ÁRA TÖBB ORSZÁG PIACÁN (a Kommandant: „VPN-próbán keresztül más országokból is”) ══════════
+
+def _piacok(*arak):
+    """Kitalált arbitrázs-válasz: [(piac, ár, eladó)] → az `arbitrazs_szallas` alakja (ár szerint rendezve)."""
+    sorok = sorted(({"piac": p, "legolcsobb": {"ar_huf": ar, "elado": el, "link": f"https://t.example/{p}",
+                                               "feltetelek": ["Ingyenes lemondás"]}} for p, ar, el in arak),
+                   key=lambda x: x["legolcsobb"]["ar_huf"])
+    return {"piacok": sorok}
+
+
+def test_korut_szallas_tobb_orszag_piacan_az_olcsobb_piac_ara_a_vegosszegben(monkeypatch, memtar):
+    hivas = _hamisok(monkeypatch, piac_arak={
+        "MirissaJo": _piacok(("HU", 14_500, "Agoda"), ("TR", 11_000, "Trip.com"), ("US", 9_000, "Expedia")),
+        "KandyJo": _piacok(("HU", 15_000, "Agoda")),                     # nincs olcsóbb piac: marad a Booking-ár
+        "ColomboLuxus": _piacok(("IN", 70_000, "Agoda"))})
+    v = json.loads(asyncio.run(U.vegrehajt(dict(KORUT))))
+    # állomásonként minden ajánlott és szint-legjobb EGYSZER, a 10 piacon, a jelölt Trivago-azonosítójával
+    piac = hivas["piac"]
+    assert len(piac) == len({(n, ci) for n, ci, *_ in piac}) == 5 * 3
+    assert all(p[3] == U.ALAP_SZALLAS_PIACOK for p in piac) and ("MirissaJo", "2027-02-11", "2027-02-15",
+                                                                 U.ALAP_SZALLAS_PIACOK, "100-MirissaJo") in piac
+    m = v["allomasok"][0]["ajanlott"]
+    # az amerikai ár adó nélküli lehet: az adóval mutatott legolcsóbb (török) számít
+    assert (m["ar_huf"], m["piac"], m["eredeti_ar_huf"], m["piac_megtakaritas_huf"]) == (11_000, "TR", 14_000, 3_000)
+    assert m["hol"] == "Trip.com — TR piac (Trivago)" and m["link"] == "https://t.example/TR"
+    assert m["eredeti_link"].startswith("https://www.booking.com/") and m["ej_ar_huf"] == 2_750
+    assert [x["piac"] for x in m["piac_arak"]] == ["US", "TR", "HU"]
+    k = v["allomasok"][2]["ajanlott"]
+    assert k["ar_huf"] == 14_000 and "piac" not in k and k["piac_arak"] == [{"piac": "HU", "ar_huf": 15_000}]
+    c = v["allomasok"][4]["szintek"]["kényelmes"]
+    assert (c["ar_huf"], c["piac"]) == (70_000, "IN")
+    # a végösszeg a piaci árral; a megtakarítás kimondva; a szint-összesítő is a piaci árat viszi
+    assert v["szallas_osszesen_huf"] == 4 * 14_000 + 11_000 and v["piac_megtakaritas_huf"] == 3_000
+    assert v["szintenkent_osszesen"]["kényelmes"]["osszesen_huf"] == 600_000 + 4 * 90_000 + 70_000
+    assert "ország piacán" in v["megjegyzes"]
+
+
+def test_korut_piaci_ar_csoportnal_nem_es_a_piac_hibaja_nem_viszi_el(monkeypatch, memtar):
+    hivas = _hamisok(monkeypatch)
+    u = U.utazok_norm(12, szobak=4)
+    allomasok = [{"hely": "X", "checkin": "2027-02-11", "checkout": "2027-02-12", "ej": 1,
+                  "ajanlott": {"szallas": "XJo", "ar_huf": 10_000}, "szintek": {}}]
+    assert asyncio.run(U.korut_piacok(allomasok, u)) == allomasok and "piac" not in hivas
+
+    async def rossz(*a, **k):
+        raise RuntimeError("trivago lehalt")
+    monkeypatch.setattr(U, "arbitrazs_szallas", rossz)
+    ki = asyncio.run(U.korut_piacok(allomasok, U.utazok_norm(2)))
+    assert ki[0]["ajanlott"] == {"szallas": "XJo", "ar_huf": 10_000}
+
