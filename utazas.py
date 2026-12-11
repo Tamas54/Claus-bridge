@@ -2558,6 +2558,8 @@ KOMP_PROBA_MAX = 6              # ennyi kikötő-név pár újrapróbája egy sz
 #: gépe előtt ennyivel érkezzen (Athén: a reptér → Pireusz ~1 óra, beszállás 30 perccel előtte)
 KOMP_REPTER_UTAN_PERC = 120
 KOMP_REPTER_ELOTT_PERC = 150
+#: oda-vissza jegynél a hazaút gépének órája nem látszik: a hazaút napján a komp úgy választ, mintha a gép ekkor indulna
+KOMP_ISMERETLEN_GEP = "17:00"
 KOMP_GYORSTAR_S = 30 * 60
 #: sziget / város → a kompkikötők neve, ahogy a Ferryhopper keresője ismeri (a csoportnév helyett)
 KOMP_KIKOTO = {
@@ -2782,6 +2784,12 @@ async def komp(honnan: str, hova: str, nap: str, felnott: int = 1, utan: str = "
                 "lekerdezve": _most(), "forras_neve": "Ferryhopper"}
     r, h, c = await _komp_proba(str(honnan), str(hova), nap)
     leg = r.get("leg")
+    if leg and not leg.get("options"):
+        # 12-11 élő próba: „Athens → Piraeus” → „CRETE (ALL PORTS) → PIRAEUS”, 0 indulás — a csoportnév vagy az
+        # azonos kikötő nem valódi útvonal (a repülőtér → kikötő út szárazföldi)
+        dp, ap = leg.get("departurePort") or {}, leg.get("arrivalPort") or {}
+        if "ALL PORTS" in f"{dp.get('name')} {ap.get('name')}" or (dp.get("code") and dp.get("code") == ap.get("code")):
+            r, leg = {"hiba": f"a kikötők nem azonosíthatók ({dp.get('name')} → {ap.get('name')}), indulás nincs"}, None
     arf = await arfolyamok(("EUR",)) if leg and leg.get("options") else {}
     opc = komp_opciok(leg, fo, arf) if leg else []
     if leg:
@@ -3062,8 +3070,8 @@ async def programok(hely: str, tol: str, ig: str = "", felnott: int = 2, db: int
         valasztott += [x for x in program_valaszt(civ, db, hely) if program_helyi(x, hely) and x["nev"].lower() not in
                        {y["nev"].lower() for y in valasztott}][:db - len(valasztott)]
     if len(valasztott) < db:
-        valasztott += [x for x in program_valaszt(gyg + civ, db * 3, hely) if not program_helyi(x, hely)][
-            :db - len(valasztott)]
+        valasztott += [{**x, "mashonnan": True} for x in program_valaszt(gyg + civ, db * 3, hely)
+                       if not program_helyi(x, hely)][:db - len(valasztott)]
     arf = await arfolyamok(("EUR",)) if any(x.get("ar_fo_eur") for x in valasztott) else {}
     for x in valasztott:
         if x.get("ar_fo_eur"):
@@ -3082,6 +3090,7 @@ async def programok(hely: str, tol: str, ig: str = "", felnott: int = 2, db: int
     elif len(valasztott) < db:
         ki["megjegyzes_hiany"] = f"csak {len(valasztott)} értékelt program jött ({hely})"
     ki["megjegyzes"] = ("PROGRAMOK: az ár „-tól”, fejenként (felnőtt; a gyerekár és a csoportár a foglaláskor dől el); "
+                        "a `mashonnan` program máshonnan indul (csak pótlás, kevés helyi ajánlatnál); "
                         "az értékelés 5-ös skálán (a Civitatis 10-esét átszámolva). A végösszegben NINCS benne — "
                         "választható. A link a napokra és a létszámra szól; semmit nem foglaltál.")
     return ki
@@ -3172,6 +3181,12 @@ async def korut_foldi(allomasok: list[dict], hova: str, vissza_honnan: str, feln
 
     async def _komp(s: dict) -> dict:
         try:
+            if s.get("gep_ido_ismeretlen"):
+                # a hazaút gépének órája nem látszik: a délután beérkező komp előnyben (mintha a gép 17:00-kor
+                # indulna), ha ilyen nincs, a nap legolcsóbbja — mindkettő `figyelem`-mel
+                k = await komp(s["honnan"], s["hova"], s["nap"], komp_fo, elott=KOMP_ISMERETLEN_GEP)
+                if k.get("ajanlott") or not k.get("indulasok_szama"):
+                    return k
             return await komp(s["honnan"], s["hova"], s["nap"], komp_fo, utan=s.get("utan", ""),
                               elott=s.get("elott", ""))
         except Exception as e:  # noqa: BLE001
@@ -3752,7 +3767,7 @@ def _allomas_tomor(a: dict, szintek: bool) -> dict:
             **({"szintek": {n: {k: x[k] for k in ("szallas", "ertekeles", "ar_huf", "link") if x.get(k)}
                             for n, x in (a.get("szintek") or {}).items() if x}} if szintek and a.get("szintek") else {}),
             "programok": [{k: p[k] for k in ("nev", "ertekeles", "ertekelesek_szama", "ar_fo_eur", "ar_osszes_huf",
-                                             "idotartam", "link", "forras") if p.get(k) is not None}
+                                             "idotartam", "link", "forras", "mashonnan") if p.get(k) is not None}
                           for p in a.get("programok") or []]}
 
 

@@ -150,6 +150,13 @@ def test_komp_szarazfoldi_parnal_egy_hivas_es_kimondott_hiany(ferry):
     assert len(f.keresesek()) == 1                                             # nincs újrapróba-vihar
 
 
+def test_komp_csoportnevre_es_azonos_kikotore_nem_mond_utvonalat(ferry):
+    """12-11 élő próba: „Athens → Piraeus” → „CRETE (ALL PORTS) → PIRAEUS”, 0 indulás — ez nem útvonal."""
+    ferry({}, csoport={"Valahol"})
+    k = asyncio.run(U.komp("Valahol", "Piraeus", NAP, 2))
+    assert "kikoto" not in k and "nem ismer kompot" in k["hiba"] and "nem azonosíthatók" in k["hiba"]
+
+
 def test_komp_aznap_nem_jar_a_szomszed_napokkal(ferry):
     ferry({("Naxos", "Santorini"): {"2027-05-26": [], "2027-05-25": [("13:00", "15:10", 3150)],
                                     "*": [("13:00", "15:10", 3150)]}})
@@ -213,6 +220,21 @@ def test_korut_foldi_komp_ahol_a_kombo_nem_ismeri_es_masik_ahol_mindketto(monkey
     assert f[0]["mod"] == "komp" and f[0]["indul"] == "17:30" and f[0]["ar_osszes_huf"] == 2 * 22_400
     assert f[0]["tarsasagok"] == ["Kikoto Lines"] and "Ferryhopper" in f[0]["ar_forras"]
     assert f[1]["mod"] == "busz" and f[1]["masik"]["komp"]["ar_osszes_huf"] == 2 * 20_400
+
+
+def test_korut_foldi_a_hazaut_napjan_ismeretlen_geppel_a_delutani_komp(monkeypatch, ferry):
+    ferry({("Naxos", "Athens"): {"*": [("08:00", "12:00", 6000), ("18:00", "22:00", 4000)]}})
+
+    async def vonat(h, c, n, fo):
+        return {"hiba": "a Kombo nem ismeri"}
+    monkeypatch.setattr(U, "vonat", vonat)
+    monkeypatch.setattr(U, "repter_varos", lambda iata: {"ATH": "Athens"}.get(iata, ""))
+    allomasok = [{"hely": "Athens", "checkin": NAP, "checkout": "2027-05-22"},
+                 {"hely": "Naxos", "checkin": "2027-05-22", "checkout": "2027-05-26"}]
+    f = asyncio.run(U.korut_foldi(allomasok, "ATH", "", 2, {"oda": NAP, "vissza": "2027-05-26", "erkezik": "10:00"}))
+    haza = f[-1]
+    assert (haza["honnan"], haza["hova"], haza["indul"]) == ("Naxos", "Athens", "08:00")   # nem a 22:00-kor beérő
+    assert "nem látszik" in haza["figyelem"] and "12:00" in haza["figyelem"]
 
 
 def test_foldi_beepit_a_kompos_szakasz_a_vegosszegben(monkeypatch):
@@ -315,6 +337,18 @@ def test_programok_gyg_es_civitatis_potlas_datummal_letszammal(monkeypatch, ferr
     assert hajo["link"].endswith("/tura-t1/?date_from=2027-05-20&date_to=2027-05-22&adults=2")
     assert hajo["ar_osszes_huf"] == 2 * 95 * 400 and p["forras"] == "GetYourGuide + Civitatis"
     assert "hiba" not in p and "NINCS benne" in p["megjegyzes"]
+
+
+def test_programok_a_mashonnan_indulo_csak_potlas_es_jelolve(monkeypatch, ferry):
+    async def engine(url):
+        return _gyg_regi([_gyg_kartya(1, "From Split: Szigetek hajóval", 4.9, 3000, 120, "split-l268")]), ""
+
+    async def civ(hely):
+        return ""
+    monkeypatch.setattr(U, "_engine_html", engine)
+    monkeypatch.setattr(U, "_civitatis_html", civ)
+    p = asyncio.run(U.programok("Korcula", NAP, "", 2))
+    assert [x.get("mashonnan") for x in p["programok"]] == [True] and "`mashonnan`" in p["megjegyzes"]
 
 
 def test_programok_ha_semmi_nem_jon_kimondott_hiany_a_keresolinkkel(monkeypatch, ferry):

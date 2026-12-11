@@ -705,7 +705,8 @@ export function utazasRajzol(cel, h) {
       ps.length ? ps.map((p) => el('div', { class: 'ut-hol-sor' },
         el('span', { class: 'ut-hol-nev' }, link(p.link, p.nev),
           p.ertekeles ? el('span', { class: 'chip' }, `★ ${String(p.ertekeles).replace('.', ',')}${p.ertekelesek_szama ? ` (${(+p.ertekelesek_szama).toLocaleString('hu-HU')})` : ''}`) : null,
-          p.idotartam ? el('small', { class: 'halk' }, ` ${p.idotartam}`) : null),
+          p.idotartam ? el('small', { class: 'halk' }, ` ${p.idotartam}`) : null,
+          p.mashonnan ? el('span', { class: 'chip ut-figy', title: 'kevés helyi ajánlat: ez máshonnan indul' }, 'máshonnan indul') : null),
         el('span', { class: 'ut-ar' }, p.ar_fo_eur != null ? eur(p.ar_fo_eur) : '–'),
         gombLink(p.link, `${p.forras || 'Megnyitás'} ↗`) || el('span', {})))
         : hibaSor(a.programok_hiba));
