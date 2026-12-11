@@ -11,7 +11,9 @@ Amit ezek a tesztek őriznek (mindegyik a memória-soron ÉS — `FABER_SOR_TESZ
      a zárás a tényleges költséggel számol el, és a kérelem költségéhez adja (árnyéknál nem);
   6. az árnyék: a gép kérelmét a felhő is lefuttatja, a kérelem állapotához nem nyúl, legfeljebb FABER_ARNYEK_MAX-szor;
   7. az átvétel: a gép régi sorai azonos számmal, a számláló utánuk lép;
-  8. a kabin összképe: hol fut, mennyit költött, mi vár.
+  8. a kabin összképe: hol fut, mennyit költött, mi vár;
+  9. a gépi Faber 11-30 utáni mezői (12-11): `kommandant_szava`, `csendes`, az írható `dontes_ideje`, a
+     `feltoltes_hiba` állapot — a felvételnél, az írásnál és az átvételnél; a régi táblához a hiányzó oszlop hozzáadódik.
 """
 import os
 from datetime import datetime, timedelta, timezone
@@ -214,3 +216,71 @@ def test_osszkep(sor, monkeypatch):
     assert k["honap"]["foglalt"] == 10.0 and k["honap"]["marad"] == 110.0
     with pytest.raises(faber_sor.SorHiba):
         sor.eletjel("idegen")
+
+
+# ── 9. a gépi Faber 11-30 utáni mezői (12-11) ────────────────────────────
+
+def test_kommandant_szava_csendes_es_feltoltes_hiba(sor):
+    a = sor.uj(forras="telegram", repo="bridge", kivansag="javítsd, de csak a Mehet-em után",
+               kommandant_szava="javítsd, de csak a Mehet-em után", csendes=True)
+    b = sor.uj(forras="telegram-szoban", repo="bridge", kivansag="a Feldwebel kívánsága")
+    ka, kb = sor.kerelem(a["id"]), sor.kerelem(b["id"])
+    assert ka["kommandant_szava"] == "javítsd, de csak a Mehet-em után" and ka["csendes"] is True
+    assert kb["kommandant_szava"] is None and kb["csendes"] is False
+    k = sor.allit(b["id"], {"kommandant_szava": "x", "csendes": 1, "allapot": "feltoltes_hiba"}, munkas="gep")
+    assert k["kommandant_szava"] == "x" and k["csendes"] is True and k["allapot"] == "feltoltes_hiba"
+    assert [s["id"] for s in sor.lista(10, allapotok=("feltoltes_hiba",))] == [b["id"]]
+    assert sor.felvesz("gep", ["bridge"])["kerelem"]["id"] == a["id"]       # a feltoltes_hiba nem vehető fel újra
+
+
+def test_dontes_ideje_irhato(sor):
+    kid = sor.uj(forras="telegram", repo="bridge", kivansag="k")["id"]
+    assert sor.allit(kid, {"dontes": "mehet"}, munkas="gep")["dontes_ideje"]       # a döntés ideje magától
+    ido = datetime(2026, 12, 10, 19, 55, tzinfo=timezone.utc)
+    k = sor.allit(kid, {"allapot": "elesitve", "dontes_ideje": ido.isoformat()}, munkas="gep")
+    assert datetime.fromisoformat(k["dontes_ideje"]) == ido                       # a házmester: a kézi beolvasztásé
+    k = sor.allit(kid, {"dontes": "auto", "dontes_ideje": ido.isoformat()}, munkas="gep")
+    assert datetime.fromisoformat(k["dontes_ideje"]) == ido and k["dontes"] == "auto"   # a kimondott idő marad
+    with pytest.raises(faber_sor.SorHiba, match="ISO"):
+        sor.allit(kid, {"dontes_ideje": "tegnap"}, munkas="gep")
+
+
+def test_atvetel_viszi_a_gepi_mezoket(sor):
+    regi = [{"id": 30, "forras": "telegram", "repo": "bridge", "kivansag": "k", "allapot": "feltoltes_hiba",
+             "kommandant_szava": "csináld meg", "csendes": True, "dontes": "mehet",
+             "dontes_ideje": "2026-12-10T19:55:00+00:00"},
+            {"id": 31, "forras": "telegram-szoban", "repo": "bridge", "kivansag": "m", "allapot": "elesitve",
+             "kommandant_szava": None, "csendes": False}]
+    assert sor.atvesz(regi) == 2
+    k = sor.kerelem(30)
+    assert (k["allapot"], k["kommandant_szava"], k["csendes"], k["dontes"]) == \
+        ("feltoltes_hiba", "csináld meg", True, "mehet")
+    assert datetime.fromisoformat(k["dontes_ideje"]) == datetime(2026, 12, 10, 19, 55, tzinfo=timezone.utc)
+    assert (sor.kerelem(31)["kommandant_szava"], sor.kerelem(31)["csendes"]) == (None, False)
+
+
+def test_sema_mezok_csak_a_hianyzo_oszlopra():
+    assert "ALTER TABLE faber_sor ADD COLUMN IF NOT EXISTS kommandant_szava text" in faber_sor.SEMA_MEZOK
+    assert faber_sor.SEMA_MEZOK.count("IF NOT EXISTS (SELECT 1 FROM information_schema.columns") == 2
+    for nev, _ in faber_sor.UJ_OSZLOPOK:
+        assert nev in faber_sor.SEMA and nev in faber_sor.IRHATO          # az új táblában is, és írható
+    assert "feltoltes_hiba" in faber_sor.ALLAPOTOK and "feltoltes_hiba" not in faber_sor.NYITOTT
+
+
+@pytest.mark.skipif(not DSN, reason="FABER_SOR_TESZT_DSN nélkül (eldobható Postgres)")
+def test_regi_tabla_uj_oszlopai_pg():
+    import psycopg
+    regi_sema = faber_sor.SEMA.replace(",\n    kommandant_szava text,\n    csendes      boolean NOT NULL DEFAULT false",
+                                       "")
+    assert "kommandant_szava" not in regi_sema
+    with psycopg.connect(DSN, autocommit=True) as k:                  # a 11-30-i tábla, az új oszlopok nélkül
+        k.execute("DROP TABLE IF EXISTS faber_futas, faber_sor, bridge_kv")
+        k.execute(regi_sema)
+        k.execute("INSERT INTO faber_sor (repo, kivansag) VALUES ('bridge', 'régi sor')")
+    faber_sor.pgtar._SEMA_KESZ.clear()
+    s = faber_sor.PgSor(DSN)
+    assert s.kerelem(1)["csendes"] is False and s.kerelem(1)["kommandant_szava"] is None
+    kid = s.uj(forras="telegram", repo="bridge", kivansag="k", kommandant_szava="sz", csendes=True)["id"]
+    assert (s.kerelem(kid)["kommandant_szava"], s.kerelem(kid)["csendes"]) == ("sz", True)
+    faber_sor.pgtar._SEMA_KESZ.clear()
+    assert s.kerelem(kid)["csendes"] is True                         # másodszor: idempotens, nincs hiba

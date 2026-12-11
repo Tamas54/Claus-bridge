@@ -112,6 +112,17 @@ def test_szerepek(app, mem):
     assert _keres(app, FELHO_KULCS, "POST", f"kerelem/{kid}/allit", {"mezok": {"gazda": "gep"}})[0] == 409
 
 
+def test_uj_viszi_a_kommandant_szavat_es_a_csendes_jelet(app, mem):
+    """12-11: a gépi Faber `FABER_SOR=bridge` mellett ezekkel nyit kérelmet; az állapot egy helyen, a Bridge-ben van."""
+    st, v = _keres(app, GEP_KULCS, "POST", "uj", {"forras": "telegram", "repo": "memoria-rag", "kivansag": "k",
+                                                  "kommandant_szava": "csak a Mehet-em után", "csendes": True})
+    assert st == 200 and v["uj"]
+    k = mem.kerelem(v["id"])
+    assert k["kommandant_szava"] == "csak a Mehet-em után" and k["csendes"] is True
+    st, k = _keres(app, GEP_KULCS, "POST", f"kerelem/{v['id']}/allit", {"mezok": {"allapot": "feltoltes_hiba"}})
+    assert st == 200 and k["allapot"] == "feltoltes_hiba"
+
+
 def test_tudasbazis_kikapcsolt_gepnel_kimondott_hiany(app):
     st, v = _keres(app, FELHO_KULCS, "GET", "tudas?q=van-e%20m%C3%A1r%20ilyen")
     assert st == 200 and v["elerheto"] is False and "nem elérhető" in v["ok"]

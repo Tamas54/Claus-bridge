@@ -30,6 +30,12 @@ MI VAN BENNE
   gombjára lesz `uj`. A keret elfogyása megállás (`keret_elfogyott`), nem hiba.
 * ALKOTMÁNY (`faber_alkotmany.py`): gépi forrás kérelme, amely a Faber kapujára, a jóváhagyási útra, a
   jogosultságaira, a védett listára vagy az őrző tesztekre mutat, NEM INDUL (`kihagyva`: „ALKOTMÁNY: …”).
+* A GÉPI FABER 11-30 UTÁNI MEZŐI (12-11, a `FABER_SOR=bridge` átállás előtt): `kommandant_szava` (a Kommandant saját
+  mondata, ha a kérelem elkülöníti — az önálló élesítés és az alkotmány kapuja ezt nézi), `csendes` (a Coordinator
+  ügyéé: a rutinüzenet csak a kabinba), a `dontes_ideje` írható (a házmester a kézi beolvasztás idejét írja), és a
+  `feltoltes_hiba` állapot (helyben élesítve, a feltöltés nem ment: élesben még a régi fut). Az állapot így egy helyen
+  van: a gépi és a felhős Faber ugyanazt látja. A meglévő táblához az oszlop induláskor, csak ha hiányzik, adódik hozzá
+  (`SEMA_MEZOK`): a meglévő oszlopnál nincs ALTER, nincs zár.
 
 DSN nélkül (teszt, helyi gép) memória-sor fut ugyanazzal a felülettel, és ezt a `pg()` kimondja (pgtar-szabály).
 """
@@ -45,7 +51,8 @@ import faber_alkotmany
 import pgtar
 
 ALLAPOTOK = ("uj", "dolgozik", "jovahagyasra_var", "elesitve", "bukott", "elvetve", "nincs_valtozas", "nem_tudta",
-             "visszaallitva", "cli_clausnak", "inditasra_var", "keret_elfogyott", "alkotmany_tiltva")
+             "visszaallitva", "cli_clausnak", "inditasra_var", "keret_elfogyott", "alkotmany_tiltva",
+             "feltoltes_hiba")
 #: ezekben az állapotokban a kérelem még a műhelyé vagy a Kommandanté (a kabin „mi vár” listája)
 NYITOTT = ("uj", "dolgozik", "jovahagyasra_var", "inditasra_var")
 #: a gépi forrás EGY kapuja (HOPSZ, tanuló, és az önfejlesztő új forrásai: hiány, tanulság, használat, ötlet)
@@ -58,7 +65,7 @@ MUNKASOK = ("gep", "felho")
 FUTAS_ALLAPOTOK = ("fut", "kesz", "bukott", "megszakitva")
 #: a kérelem mezői, amelyeket a műhely (gépi vagy felhős) írhat — a `gazda`, a `forras`, a `kivansag` nem ilyen
 IRHATO = ("allapot", "ag", "munkafa", "jelentes", "diffstat", "teszt", "dontes", "smoke", "megjegyzes", "nonce",
-          "pr_szam", "pr_fej_sha", "alap_sha")
+          "pr_szam", "pr_fej_sha", "alap_sha", "kommandant_szava", "csendes", "dontes_ideje")
 HOPSZ_JEL = "[hopsz:{}]"
 _SZOVEG_MAX = 20000
 
@@ -81,7 +88,9 @@ CREATE TABLE IF NOT EXISTS faber_sor (
     pr_szam      integer,
     pr_fej_sha   text,
     alap_sha     text,
-    koltseg_usd  numeric(10,4) NOT NULL DEFAULT 0
+    koltseg_usd  numeric(10,4) NOT NULL DEFAULT 0,
+    kommandant_szava text,
+    csendes      boolean NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS faber_sor_felvetel ON faber_sor (allapot, gazda, id);
 CREATE TABLE IF NOT EXISTS faber_futas (
@@ -106,6 +115,15 @@ CREATE TABLE IF NOT EXISTS faber_futas (
 CREATE INDEX IF NOT EXISTS faber_futas_honap ON faber_futas (honap);
 CREATE INDEX IF NOT EXISTS faber_futas_kerelem ON faber_futas (kerelem_id);
 """
+#: A 12-11-i oszlopok a MEGLÉVŐ táblához (az új táblában a fenti CREATE már tartalmazza őket). Csak a hiányzó oszlopra
+#: fut ALTER: az `ADD COLUMN IF NOT EXISTS` a meglévő oszlopnál is ACCESS EXCLUSIVE zárat kérne, ezért előbb az
+#: information_schema dönt; az IF NOT EXISTS csak két egyszerre induló folyamat versenyére marad. Idempotens.
+UJ_OSZLOPOK = (("kommandant_szava", "text"), ("csendes", "boolean NOT NULL DEFAULT false"))
+SEMA_MEZOK = "DO $$\nBEGIN\n" + "".join(
+    f"  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+    f"AND table_name = 'faber_sor' AND column_name = '{nev}') THEN\n"
+    f"    ALTER TABLE faber_sor ADD COLUMN IF NOT EXISTS {nev} {tipus};\n  END IF;\n" for nev, tipus in UJ_OSZLOPOK
+) + "END $$;\n"
 
 
 class SorHiba(ValueError):
@@ -220,7 +238,8 @@ class MemSor:
 
     # — kérelem —
     def uj(self, *, forras: str, repo: str, kivansag: str, alairas: str = "", forras_kulcs: str = "",
-           allapot: str = "uj", most: datetime | None = None) -> dict:
+           allapot: str = "uj", kommandant_szava: str = "", csendes: bool = False,
+           most: datetime | None = None) -> dict:
         most = most or datetime.now(timezone.utc)
         with self._zar:
             if forras_kulcs:
@@ -234,7 +253,8 @@ class MemSor:
             kid = next(self._kid)
             while kid in self.sorok:
                 kid = next(self._kid)
-            self.sorok[kid] = _uj_sor(kid, forras, repo, kivansag, allapot, alairas, forras_kulcs, most)
+            self.sorok[kid] = _uj_sor(kid, forras, repo, kivansag, allapot, alairas, forras_kulcs, most,
+                                      kommandant_szava=kommandant_szava, csendes=csendes)
             return {"id": kid, "uj": True, "kihagyva": None, "gazda": self.sorok[kid]["gazda"]}
 
     def _kapu(self, forras, alairas, kivansag, most):
@@ -259,9 +279,10 @@ class MemSor:
                 if kid in self.sorok:
                     continue
                 s = _uj_sor(kid, r.get("forras"), r["repo"], r["kivansag"], r.get("allapot") or "uj", "",
-                            f"gep:{kid}", _ido(r.get("letrehozva")) or datetime.now(timezone.utc))
+                            f"gep:{kid}", _ido(r.get("letrehozva")) or datetime.now(timezone.utc),
+                            kommandant_szava=r.get("kommandant_szava") or "", csendes=bool(r.get("csendes")))
                 for k in IRHATO:
-                    if r.get(k) is not None and k != "dontes":
+                    if r.get(k) is not None and k not in ("dontes", "dontes_ideje", "kommandant_szava", "csendes"):
                         s[k] = r[k]
                 s["dontes"] = r.get("dontes")
                 s["dontes_ideje"] = _ido(r.get("dontes_ideje"))
@@ -291,7 +312,7 @@ class MemSor:
             _munkas_jog(s, munkas)
             for k, v in mezok.items():
                 s[k] = v
-            if "dontes" in mezok:
+            if "dontes" in mezok and "dontes_ideje" not in mezok:
                 s["dontes_ideje"] = datetime.now(timezone.utc)
             s["frissitve"] = datetime.now(timezone.utc)
             return _kifele(copy.deepcopy(s))
@@ -414,7 +435,8 @@ def _kezdo_allapot(forras, allapot) -> str:
     return allapot
 
 
-def _uj_sor(kid, forras, repo, kivansag, allapot, alairas, forras_kulcs, most) -> dict:
+def _uj_sor(kid, forras, repo, kivansag, allapot, alairas, forras_kulcs, most, *, kommandant_szava="",
+            csendes=False) -> dict:
     if allapot not in KEZDO_ALLAPOTOK and not forras_kulcs.startswith("gep:"):
         raise SorHiba(f"új kérelem csak {'/'.join(KEZDO_ALLAPOTOK)} állapottal jöhet, nem {allapot}")
     if not str(repo or "").strip() or not str(kivansag or "").strip():
@@ -424,7 +446,9 @@ def _uj_sor(kid, forras, repo, kivansag, allapot, alairas, forras_kulcs, most) -
             "alairas": alairas or None, "forras_kulcs": forras_kulcs or None, "ag": None, "munkafa": None,
             "jelentes": None, "diffstat": None, "teszt": None, "dontes": None, "dontes_ideje": None, "smoke": None,
             "megjegyzes": None, "nonce": None, "lefoglalta": None, "lefoglalva": None, "pr_szam": None,
-            "pr_fej_sha": None, "alap_sha": None, "koltseg_usd": 0.0}
+            "pr_fej_sha": None, "alap_sha": None, "koltseg_usd": 0.0,
+            "kommandant_szava": str(kommandant_szava)[:_SZOVEG_MAX] if str(kommandant_szava or "").strip() else None,
+            "csendes": bool(csendes)}
 
 
 def _ellenoriz_mezok(mezok: dict) -> dict:
@@ -436,6 +460,12 @@ def _ellenoriz_mezok(mezok: dict) -> dict:
             raise SorHiba(f"ismeretlen állapot: {v}")
         if k == "pr_szam" and v is not None:
             v = int(v)
+        if k == "csendes":
+            v = bool(v)
+        if k == "dontes_ideje" and v is not None:
+            v = _ido(v)
+            if v is None:
+                raise SorHiba("a dontes_ideje ISO-időpont legyen")
         if isinstance(v, str):
             v = v[:_SZOVEG_MAX]
         ki[k] = v
@@ -466,12 +496,14 @@ class PgSor:
 
     @staticmethod
     def _sema(k):
-        pgtar.sema(k, "faber_sor", SEMA)
+        pgtar.sema(k, "faber_sor", SEMA + SEMA_MEZOK)
 
     def uj(self, *, forras: str, repo: str, kivansag: str, alairas: str = "", forras_kulcs: str = "",
-           allapot: str = "uj", most: datetime | None = None) -> dict:
+           allapot: str = "uj", kommandant_szava: str = "", csendes: bool = False,
+           most: datetime | None = None) -> dict:
         most = most or datetime.now(timezone.utc)
-        s = _uj_sor(0, forras, repo, kivansag, _kezdo_allapot(forras, allapot), alairas, forras_kulcs, most)
+        s = _uj_sor(0, forras, repo, kivansag, _kezdo_allapot(forras, allapot), alairas, forras_kulcs, most,
+                    kommandant_szava=kommandant_szava, csendes=csendes)
         with self._k() as k:
             self._sema(k)
             k.execute("SELECT pg_advisory_xact_lock(hashtext('faber_sor_kapu'))")
@@ -483,9 +515,10 @@ class PgSor:
             if ok:
                 return {"id": None, "uj": False, "kihagyva": ok, "gazda": s["gazda"]}
             r = k.execute("INSERT INTO faber_sor (letrehozva, frissitve, forras, repo, kivansag, allapot, gazda, "
-                          "alairas, forras_kulcs) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                          "alairas, forras_kulcs, kommandant_szava, csendes) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                          "RETURNING id",
                           [most, most, s["forras"], s["repo"], s["kivansag"], s["allapot"], s["gazda"], s["alairas"],
-                           s["forras_kulcs"]]).fetchone()
+                           s["forras_kulcs"], s["kommandant_szava"], s["csendes"]]).fetchone()
             return {"id": r["id"], "uj": True, "kihagyva": None, "gazda": s["gazda"]}
 
     @staticmethod
@@ -512,17 +545,20 @@ class PgSor:
             for r in sorok:
                 kid = int(r["id"])
                 s = _uj_sor(kid, r.get("forras"), r["repo"], r["kivansag"], r.get("allapot") or "uj", "",
-                            f"gep:{kid}", _ido(r.get("letrehozva")) or datetime.now(timezone.utc))
+                            f"gep:{kid}", _ido(r.get("letrehozva")) or datetime.now(timezone.utc),
+                            kommandant_szava=r.get("kommandant_szava") or "", csendes=bool(r.get("csendes")))
                 mezok = {m: r.get(m) for m in IRHATO if r.get(m) is not None}
                 cur = k.execute(
                     "INSERT INTO faber_sor (id, letrehozva, frissitve, forras, repo, kivansag, allapot, gazda, "
                     "forras_kulcs, ag, munkafa, jelentes, diffstat, teszt, dontes, dontes_ideje, smoke, megjegyzes, "
-                    "nonce) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "nonce, kommandant_szava, csendes) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                     "ON CONFLICT (id) DO NOTHING",
                     [kid, s["letrehozva"], s["letrehozva"], s["forras"], s["repo"], s["kivansag"], s["allapot"],
                      s["gazda"], s["forras_kulcs"], mezok.get("ag"), mezok.get("munkafa"), mezok.get("jelentes"),
                      mezok.get("diffstat"), mezok.get("teszt"), r.get("dontes"), _ido(r.get("dontes_ideje")),
-                     mezok.get("smoke"), mezok.get("megjegyzes"), mezok.get("nonce")])
+                     mezok.get("smoke"), mezok.get("megjegyzes"), mezok.get("nonce"), s["kommandant_szava"],
+                     s["csendes"]])
                 n += cur.rowcount
             k.execute("SELECT setval(pg_get_serial_sequence('faber_sor', 'id'), "
                       "GREATEST((SELECT COALESCE(max(id), 0) FROM faber_sor), 1))")
@@ -559,7 +595,7 @@ class PgSor:
         _munkas_jog(s, munkas)
         if mezok:
             reszek = [f"{m} = %s" for m in mezok] + ["frissitve = now()"]
-            if "dontes" in mezok:
+            if "dontes" in mezok and "dontes_ideje" not in mezok:
                 reszek.append("dontes_ideje = now()")
             s = k.execute(f"UPDATE faber_sor SET {', '.join(reszek)} WHERE id = %s RETURNING *",
                           [*mezok.values(), int(kid)]).fetchone()

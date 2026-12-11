@@ -10,7 +10,8 @@ KI HÍVJA, MIVEL
 Az utak ezért a saját kapujukon mennek (`api_kapu.NYILVANOS_ELOTAG`-ban a `/api/faber/sor/`): kulcs nélkül 401.
 
 UTAK (`/api/faber/sor/…`)
-  POST uj                    gep    új kérelem (a kapun át: gépi forrásnál 7 nap + napi plafon), idempotens kulccsal
+  POST uj                    gep    új kérelem (a kapun át: gépi forrásnál 7 nap + napi plafon), idempotens kulccsal;
+                                    a Kommandant elkülönített szava (`kommandant_szava`) és a `csendes` jel is (12-11)
   POST atvesz                gep    a gép régi sorai, azonos számmal (egyszeri átvitel)
   POST felvesz               gep|felho  a következő saját kérelem + a futás nyitása (felhőben a keret foglalása)
   GET  kerelem/{id}, lista   gep|felho
@@ -119,7 +120,8 @@ async def api_uj(request, sz):
     d = await _test(request)
     r = _sor().uj(forras=str(d.get("forras") or "parancssor"), repo=str(d.get("repo") or ""),
                   kivansag=str(d.get("kivansag") or ""), alairas=str(d.get("alairas") or ""),
-                  forras_kulcs=str(d.get("forras_kulcs") or ""), allapot=str(d.get("allapot") or "uj"))
+                  forras_kulcs=str(d.get("forras_kulcs") or ""), allapot=str(d.get("allapot") or "uj"),
+                  kommandant_szava=str(d.get("kommandant_szava") or ""), csendes=bool(d.get("csendes")))
     if r["uj"]:
         logger.info("faber_api: új kérelem #%s (%s, %s)", r["id"], d.get("forras"), d.get("repo"))
     return JSONResponse(r)
