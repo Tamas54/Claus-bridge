@@ -2560,6 +2560,10 @@ KOMP_REPTER_UTAN_PERC = 120
 KOMP_REPTER_ELOTT_PERC = 150
 #: oda-vissza jegynél a hazaút gépének órája nem látszik: a hazaút napján a komp úgy választ, mintha a gép ekkor indulna
 KOMP_ISMERETLEN_GEP = "17:00"
+#: az ajánlott indulás pontja fejenként EUR-ban: ár + óránként ennyi a hajón + az éjfél utáni érkezés büntetése (12-11
+#: élő próba: a 11 €-val olcsóbb, 10,5 órás, 01:20-kor Szantorinira érő hajó jött a 8 órás nappali helyett)
+KOMP_ORA_EUR = 8
+KOMP_EJFEL_EUR = 30
 KOMP_GYORSTAR_S = 30 * 60
 #: sziget / város → a kompkikötők neve, ahogy a Ferryhopper keresője ismeri (a csoportnév helyett)
 KOMP_KIKOTO = {
@@ -2634,8 +2638,14 @@ def _perc(hhmm: str) -> int | None:
     return int(m[1]) * 60 + int(m[2]) if m else None
 
 
+def komp_pont(o: dict) -> float:
+    """Egy indulás pontja (kisebb a jobb): ár/fő + a hajón töltött idő ára + az éjfél utáni érkezés büntetése."""
+    ar = o["ar_fo_eur"] if o.get("ar_fo_eur") is not None else 1e6
+    return ar + (o.get("menetido_perc") or 0) / 60 * KOMP_ORA_EUR + (KOMP_EJFEL_EUR if "+" in str(o.get("erkezik")) else 0)
+
+
 def komp_valaszt(opciok: list[dict], utan: str = "", elott: str = "") -> dict:
-    """Az ajánlott indulás: a legolcsóbb (egyenlő árnál a gyorsabb), ami a repülőhöz fér — `utan`: a repülő érkezése
+    """Az ajánlott indulás: a legjobb pontú (ár + idő, az éjszakai érkezés büntetve), ami a repülőhöz fér — `utan`: a repülő érkezése
     (a komp ennél `KOMP_REPTER_UTAN_PERC`-cel később induljon), `elott`: a hazaút gépének indulása (a komp ennél
     `KOMP_REPTER_ELOTT_PERC`-cel előbb érkezzen, aznap). → {ajanlott, leggyorsabb?, kiesett}. Tiszta függvény."""
     u, e = _perc(utan), _perc(elott)
@@ -2650,8 +2660,7 @@ def komp_valaszt(opciok: list[dict], utan: str = "", elott: str = "") -> dict:
     jok = [o for o in opciok if jo(o)]
     if not jok:
         return {"ajanlott": None, "kiesett": len(opciok)}
-    aj = min(jok, key=lambda o: (o["ar_fo_eur"] if o.get("ar_fo_eur") is not None else 1e9,
-                                 o.get("menetido_perc") or 1e9, o["indul"]))
+    aj = min(jok, key=lambda o: (komp_pont(o), o["indul"]))
     gy = min(jok, key=lambda o: (o.get("menetido_perc") or 1e9, o.get("ar_fo_eur") or 1e9))
     return {"ajanlott": aj, **({"leggyorsabb": gy} if gy is not aj and (gy.get("menetido_perc") or 0) <
                                (aj.get("menetido_perc") or 0) else {}), "kiesett": len(opciok) - len(jok)}
@@ -3433,7 +3442,7 @@ VALTOZAT_MIN_HELY, VALTOZAT_MAX_HELY = 2, 5
 VALTOZAT_DB = 3
 #: a sorrend pontja fejenként EUR-ban: a komp ára + óránként ennyi (a hajón töltött idő), a komp nélküli szakasz
 #: (szárazföld vagy átszállás) büntetése — a szárazföldi utat a körút a Kombóval árazza
-VALTOZAT_ORA_EUR = 8
+VALTOZAT_ORA_EUR = KOMP_ORA_EUR
 VALTOZAT_NINCS_KOMP_EUR = 150
 
 

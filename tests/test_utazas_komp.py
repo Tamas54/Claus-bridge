@@ -110,7 +110,7 @@ def test_komp_valaszt_a_repulohoz_igazit():
          {"indul": "17:30", "erkezik": "23:05", "ar_fo_eur": 51.0, "menetido_perc": 335},
          {"indul": "21:00", "erkezik": "01:10+1", "ar_fo_eur": 30.0, "menetido_perc": 250}]
     v = U.komp_valaszt(o)
-    assert v["ajanlott"]["indul"] == "21:00" and v["kiesett"] == 0              # a legolcsóbb
+    assert v["ajanlott"]["indul"] == "07:25" and v["kiesett"] == 0   # a 21 €-val olcsóbb, de éjjel 01:10-kor érő nem
     # a gép 12:30-kor érkezik: a kikötőig + beszállás 2 óra → 14:30 előtt nem indulhat
     v = U.komp_valaszt(o, utan="12:30")
     assert v["ajanlott"]["indul"] == "21:00" and v["kiesett"] == 2
@@ -413,7 +413,7 @@ def _gorog_hamisok(monkeypatch, ferry, tiltott=()):
     monkeypatch.setattr(U, "komp", _VALODI_KOMP)        # a valódi komp, a hamis Ferryhopperrel
     f = ferry(_gorog_halo(tiltott))
     monkeypatch.setattr(U, "repter_varos", lambda iata: {"ATH": "Athens", "JTR": "Santorini"}.get(iata, ""))
-    monkeypatch.setattr(U, "varos_repter", lambda hely: {"Santorini": "JTR"}.get(hely, ""))
+    monkeypatch.setattr(U, "varos_repter", lambda hely: {"Santorini": "JTR", "Paros": "PAS"}.get(hely, ""))
 
     async def programok(hely, tol, ig="", felnott=2, db=3):
         hivas.setdefault("programok", []).append((hely, tol, ig, felnott))
@@ -497,9 +497,11 @@ def test_valtozatok_ket_harom_sorrend_vegosszeggel_kozos_repulovel(monkeypatch, 
     b = next(x for x in vs if x["szakaszok"].startswith("Santorini"))
     assert b["allomasok"][0]["programok"][0]["link"].endswith("date_from=2027-05-20&date_to=2027-05-22&adults=2")
     assert b["allomasok"][2]["programok_link"].endswith("date_from=2027-05-26&date_to=2027-05-28&adults=2")
-    # a komp-háló és a tipp (Santorininek repülőtere van), a kabin-link; az ügynök a tömör változatot kapja
+    # a komp-háló és a tipp (az ajánlott változat utolsó helyének repülőtere van), a kabin-link; az ügynök a tömör
+    # változatot kapja
     assert any(x["honnan"] == "Paros" and x["hova"] == "Naxos" for x in v["komp_halo"])
-    assert "JTR" in v["tippek"][0] and v["kabin_link"].endswith("ut=1")
+    utolso = vs[0]["szakaszok"].split(", ")[-1].split(":")[0]
+    assert {"Santorini": "JTR", "Paros": "PAS"}[utolso] in v["tippek"][0] and v["kabin_link"].endswith("ut=1")
     assert "szintek" in vs[0]["allomasok"][0] and "szintek" not in vs[1]["allomasok"][0]
     teljes = U.ut_egy(1)
     assert teljes["muvelet"] == "valtozatok" and teljes["valtozatok"][0]["korut"]["allomasok"][0]["szintek"]
