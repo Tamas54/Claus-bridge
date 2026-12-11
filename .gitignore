@@ -15,3 +15,11 @@ vertical_plugins/pilot_results/
 
 # Az átvett kapcsolók helyi állapota (OAuth-tokenek): soha nem megy gitbe
 data/atvett/
+
+# 12-03: a hívás-szimulátor eredményei (átirat a cél szövegével) — helyi és privát, nem megy gitbe
+probak/szimulacio_eredmeny/
+
+# A szimulátor hívott-fél szerepei helyiek (valódi ismerősökről mintázott személyleírás nem megy gitbe); csak a kitalált
+# minta (`pelda.txt`) kerül a repóba
+probak/szimulacio_szemelyek/*
+!probak/szimulacio_szemelyek/pelda.txt

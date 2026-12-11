@@ -101,11 +101,26 @@ ATIRO_ARAK = {"gpt-4o-transcribe": (2.50, 10.00, 0.006), "gpt-4o-mini-transcribe
 ALAPVONAL_B = {"vad": 0.9, "atirat": (2.0, 4.1), "modell": (2.7, 4.2), "felolvasas": 1.0,
                "modellnev": "Claude Opus 5.5 + gpt-4o-transcribe + gpt-4o-mini-tts"}
 
+#: 12-03, B-hívás #5: elfogyott az OpenAI-egyenleg — a válasz „failed”, az átirat `credit_balance_exhausted`; az ügynök
+#: néma maradt, a túloldal csendet hallott, amíg kézzel le nem tettük. Ezekre a kód azonnal leteszi.
+VEGZETES_KODOK = {"invalid_api_key", "insufficient_quota", "model_not_found", "credit_balance_exhausted",
+                  "billing_hard_limit_reached", "billing_not_active", "account_deactivated"}
+
 LETESZ = {"type": "function", "name": "letesz",
-          "description": "A hívás vége. Hívd meg, miután elköszöntél: az ügy lezárult, megakadt, vagy a túloldal elköszönt.",
+          "description": ("A hívás vége. Csak azután hívd meg, hogy elköszöntél, és csak ha az ügy lezárult, vagy a "
+                          "túloldal egyértelműen elköszönt vagy le akarja tenni. Érthetetlen mondatra soha."),
           "parameters": {"type": "object", "properties": {"ok": {"type": "string",
-                                                                  "description": "egy mondatban: miért ér véget a hívás"}},
+                                                                  "description": "egy mondatban, csak abból, ami tényleg "
+                                                                                 "elhangzott: miért ér véget a hívás"}},
                          "required": ["ok"]}}
+
+
+#: 12-03 (hanghívás): a cél számozott pontjai — a KÓD tartja nyilván, mi hangzott el, nem a modell emlékezete
+PONT_KESZ = {"type": "function", "name": "pont_kesz",
+             "description": "Hívd meg, amikor a feladat egy számozott pontját elmondtad, és a túloldal reagált rá.",
+             "parameters": {"type": "object", "properties": {"sorszam": {"type": "integer",
+                                                                          "description": "a pont sorszáma"}},
+                            "required": ["sorszam"]}}
 
 
 # ══ a forgatókönyv (fájlos mérés) ═══════════════════════════════════════════════════════════════════════════════
@@ -149,6 +164,7 @@ class Beallitas:
     zajszuro: str = "near_field"        # near_field | far_field | "" (ki) — a szerver zajszűrése
     max_hivas_s: float = MAX_HIVAS_S
     utolso_var_s: float = 15.0          # fájlos módban ennyit vár egy sor után a válaszra
+    vad_kuszob: float | None = None     # server_vad threshold (0–1); None = a szerver alapértéke (0,5)
 
     @property
     def hz(self) -> int:
@@ -182,8 +198,11 @@ def fordulo_erzekeles(b: Beallitas, valaszol: bool) -> dict:
     """A beszédvég-érzékelés a SZERVERÉ. Küszöböt nem adunk meg: a szerver alapértéke marad (11-29, (4))."""
     if b.vad == "semantic":
         return {"type": "semantic_vad", "eagerness": "high", "create_response": valaszol, "interrupt_response": True}
-    return {"type": "server_vad", "silence_duration_ms": b.csend_ms, "prefix_padding_ms": ELOTAG_MS,
-            "create_response": valaszol, "interrupt_response": True}
+    td = {"type": "server_vad", "silence_duration_ms": b.csend_ms, "prefix_padding_ms": ELOTAG_MS,
+          "create_response": valaszol, "interrupt_response": True}
+    if b.vad_kuszob is not None:
+        td["threshold"] = b.vad_kuszob
+    return td
 
 
 def utasitas(m: mb.Megbizas) -> str:
@@ -213,24 +232,31 @@ HOGYAN BESZÉLJ
 - Amikor az ügy lezárult vagy megakadt, vagy a túloldal elköszönt: köszönj el röviden, és hívd meg a `letesz` eszközt."""
 
 
-def nyito_utasitas(m: mb.Megbizas) -> str:
-    return f"Mondd el pontosan ezt, szó szerint, magyarul, semmi mást se előtte, se utána: «{mb.nyito_mondat(m)}»"
+def nyito_utasitas(m: mb.Megbizas, nyito: str | None = None, nyelv: str = "hu") -> str:
+    """A nyitómondat elmondatása szó szerint. `nyito`: a hívó által adott mondat (alapból a megbízásé)."""
+    mondat = nyito or mb.nyito_mondat(m)
+    if nyelv == "en":
+        return f"Say exactly this, word for word, in English, nothing before or after it: «{mondat}»"
+    return f"Mondd el pontosan ezt, szó szerint, magyarul, semmi mást se előtte, se utána: «{mondat}»"
 
 
-def bemenet(b: Beallitas, *, valaszol: bool) -> dict:
+def bemenet(b: Beallitas, *, valaszol: bool, nyelv: str = "hu") -> dict:
     """A bemenő hang beállítása. Az átíró NEM kap szószedetet (`prompt`): 11-29-én zajra azt adta vissza ((1))."""
-    be = {"format": b.formatum, "transcription": {"model": ATIRO, "language": "hu"},
+    be = {"format": b.formatum, "transcription": {"model": ATIRO, "language": nyelv},
           "turn_detection": fordulo_erzekeles(b, valaszol)}
     if b.zajszuro:
         be["noise_reduction"] = {"type": b.zajszuro}
     return be
 
 
-def munkamenet(m: mb.Megbizas, b: Beallitas, *, valaszol: bool = False) -> dict:
-    """A `session.update` tartalma (a modell a kapcsolódáskor megy, itt nem állítható)."""
-    return {"type": "realtime", "instructions": utasitas(m), "output_modalities": ["audio"],
-            "max_output_tokens": MAX_VALASZ_TOKEN, "tools": [LETESZ], "tool_choice": "auto",
-            "audio": {"input": bemenet(b, valaszol=valaszol), "output": {"format": b.formatum, "voice": b.hang}}}
+def munkamenet(m: mb.Megbizas, b: Beallitas, *, valaszol: bool = False, utasitas_szoveg: str | None = None,
+               nyelv: str = "hu", eszkozok: list | None = None) -> dict:
+    """A `session.update` tartalma (a modell a kapcsolódáskor megy, itt nem állítható). `utasitas_szoveg`: a hívó saját
+    utasítása (a hanghívás célja, `hanghivas.ugynok`); alapból a panaszügy (`utasitas`)."""
+    return {"type": "realtime", "instructions": utasitas_szoveg or utasitas(m), "output_modalities": ["audio"],
+            "max_output_tokens": MAX_VALASZ_TOKEN, "tools": [LETESZ, *(eszkozok or [])], "tool_choice": "auto",
+            "audio": {"input": bemenet(b, valaszol=valaszol, nyelv=nyelv),
+                      "output": {"format": b.formatum, "voice": b.hang}}}
 
 
 # ══ ár ══════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -292,6 +318,24 @@ class Keret:
 
 def _szavak(s: str) -> list[str]:
     return re.sub(r"[^\w]+", " ", s.lower()).split()
+
+
+# 12-03 (D-hívás): a „szia” KÖSZÖNÉS is — a félbeszakított „Szia <név>!”-t a kód búcsúnak vette, és 4,6 s után
+# letette. Csak az egyértelmű búcsú számít.
+_BUCSU = re.compile(r"\b(viszlát|viszonthallásra|viszont hallásra|további szép (napot|estét|hetet)|szép napot|szép estét"
+                    r"|minden jót|jó éjt|majd beszélünk|később beszélünk|goodbye|bye[- ]bye|have a (nice|good|great) day"
+                    r"|take care)\b", re.I)
+
+
+#: a túloldal búcsúja (12-03, D-hívás: „Minden jót!” — az ügynök a pont-kapu miatt nem köszönt vissza)
+_TULOLDAL_BUCSU = re.compile(r"\b(minden jót|viszlát|viszonthallásra|viszont hallásra|szép napot|jó éjt|mennem kell"
+                             r"|le kell tennem|goodbye|bye[- ]bye|have to go)\b", re.I)
+
+
+def bucsu_e(szoveg: str) -> bool:
+    """Az ügynök megszólalásának UTOLSÓ mondata búcsú-e („Szia, további szép napot!”)."""
+    mondatok = [m for m in re.split(r"(?<=[.!?…])\s+", str(szoveg or "").strip()) if m.strip()]
+    return bool(mondatok) and bool(_BUCSU.search(mondatok[-1]))
 
 
 def hasonlosag(a: str, b: str) -> float:
@@ -714,10 +758,12 @@ class HamisKapcsolat:
             m = re.search(r"«(.+?)»", valasz.get("instructions") or "")
             szoveg = m.group(1) if m else (self.valaszok.pop(0) if self.valaszok else "Értem.")
             letesz = "[letesz]" in szoveg
-            szoveg = szoveg.replace("[letesz]", "").strip()
+            pont_jelek = [int(x) for x in re.findall(r"\[pont:(\d+)\]", szoveg)]
+            szoveg = re.sub(r"\[pont:\d+\]", "", szoveg.replace("[letesz]", "")).strip()
             darab_ms = 100
             darab = (b"\xff" if self._pcmu() else b"\x00\x00") * ((8000 if self._pcmu() else 24000) * darab_ms // 1000)
-            for _ in range(max(4, len(szoveg.split()) * self.ms_per_szo // darab_ms)):
+            csak_pont = szoveg == "" and bool(pont_jelek)          # a válasz csak a pont_kesz hívás, beszéd nélkül
+            for _ in range(0 if csak_pont else max(4, len(szoveg.split()) * self.ms_per_szo // darab_ms)):
                 hang += darab
                 await self._ad({"type": "response.output_audio.delta", "response_id": rid, "item_id": item,
                                 "output_index": 0, "content_index": 0, "delta": base64.b64encode(darab).decode()})
@@ -727,6 +773,10 @@ class HamisKapcsolat:
             await self._ad({"type": "response.output_audio_transcript.done", "response_id": rid, "item_id": item,
                             "output_index": 0, "content_index": 0, "transcript": szoveg})
             kimenet = [{"id": item, "type": "message", "role": "assistant"}]
+            for j, pn in enumerate(pont_jelek):
+                await self._ad({"type": "response.function_call_arguments.done", "response_id": rid,
+                                "item_id": f"{item}_p{j}", "output_index": 1 + j, "call_id": f"call_p{self.n}_{j}",
+                                "name": "pont_kesz", "arguments": json.dumps({"sorszam": pn})})
             if letesz:
                 await self._ad({"type": "response.function_call_arguments.done", "response_id": rid, "item_id": f"{item}_f",
                                 "output_index": 1, "call_id": f"call_{self.n}", "name": "letesz",
@@ -801,14 +851,54 @@ class Valasz:
     atirat: str = ""
     fordulo: Fordulo | None = None
     levagva: bool = False
+    #: 12-03, C-hívás: egy válaszban két hang-item jött („Oké, akkor nézzük…” + „Rendben, mit szeretnél…”) —
+    #: mindkettő elhangzott, de csak az első került az átiratba (és a súgóhoz)
+    szovegek: dict = field(default_factory=dict)
 
 
 class Hivas:
     """Egy élő hívás: a munkamenet, a nyitómondat, a fordulók mérése, a közbevágás kezelése és a költés határa."""
 
     def __init__(self, kapcs, m: mb.Megbizas, b: Beallitas, forras, kimenet: VirtualisKimenet, *, ora: Ora,
-                 keret: Keret, naplo=print, stop: Path | None = None):
+                 keret: Keret, naplo=print, stop: Path | None = None, utasitas_fv=None, nyito: str | None = None,
+                 nyelv: str = "hu", nyito_varakozas_s: float | None = None, cel_kezdes: str | None = None,
+                 csend_noszogat_s: float | None = None, csend_max: int = 3, pontok: list[str] | None = None,
+                 sugo=None):
+        """`utasitas_fv(m)`, `nyito`, `nyelv`: a hanghívás (`hanghivas.ugynok`) saját célja, nyitómondata és nyelve —
+        alapból a panaszügy, magyarul. `nyito_varakozas_s`: ha a túloldal ennyi ideig nem szól, az ügynök kezd
+        (bejövő hívásnál 0: azonnal); None = megvárja a túloldalt (a próbák régi rendje)."""
         self.kapcs, self.m, self.b, self.forras, self.kimenet, self.ora = kapcs, m, b, forras, kimenet, ora
+        self.utasitas_fv, self.nyelv, self.nyito_varakozas_s = utasitas_fv or utasitas, nyelv, nyito_varakozas_s
+        self.cel_kezdes = cel_kezdes or "A nyitómondat elhangzott. Most mondd el röviden, miért telefonálsz."
+        # 12-03 (az első élő Signal-hívás): az ügynök a túloldal szavára vár; ha az nem jön, percekig csend van.
+        # `csend_noszogat_s`: ennyi csend után az ügynök rákérdez (legfeljebb `csend_max`-szor, utána elköszön)
+        self.csend_noszogat_s, self.csend_max = csend_noszogat_s, csend_max
+        self.csend_szam = 0
+        self.utolso_tuloldal = 0.0                # a túloldal utolsó beszédjele (óraidő)
+        # a cél számozott pontjai: {sorszám: {"szoveg", "kesz"}}; a letétel egyszer visszautasítva, ha hiányzik pont
+        self.pontok = {i + 1: {"szoveg": p, "kesz": False} for i, p in enumerate(pontok or [])}
+        self.letesz_visszautasitva = 0
+        self._general = False                     # a szerver épp választ generál (response.created → response.done)
+        self._hibas_valasz = 0                    # egymás utáni „failed” válaszok
+        self._rossz_vonal = False                 # a vonalfigyelő már szólt
+        self._rossz_vonal_fuggo: str | None = None
+        self._sugo_fuggo = False                  # a súgó tanácsa a válasz végén lép életbe
+        self._utana: str | None = None            # a folyó válasz után kérendő új válasz utasítása
+        self._pont_valaszok: set[str] = set()     # azok a válaszok, amelyekben pont_kesz hívás volt
+        self._utolso_noszogatas = 0.0             # a csendóra innen is indul (a néma rákérdezés-válasz után)
+        self.bucsu_elhangzott = False             # az ügynök utolsó mondata búcsú volt (a kód teszi le)
+        self.tuloldal_bucsu = False               # a túloldal elköszönt: a pont-kapu nem tartja vissza a letételt
+        # 12-03 (A-hívás #5): a háttér-súgó (`hanghivas.sugo`) — a beszélő modell eszköz nélkül beszél, a súgó tartja
+        # a pontokat
+        self.sugo = sugo
+        # a nyitómondat kikényszerítése: ha félbeszakad, a túloldal mondata után újra (legfeljebb 2-szer)
+        self.nyito_probak = 0
+        self._nyito_alap: float | None = None
+        self._tuloldal_beszel = False
+        # a búcsú kikényszerítése: letesz búcsúmondat nélkül → előbb elköszönés, utána a letétel
+        self._bucsu_utan_letesz: str | None = None
+        self._letesz_valasz: set[str] = set()
+        self._letesz_elutasitva_valasz: set[str] = set()   # válaszok, amelyekben a letesz-t a pont-kapu visszaküldte
         self.keret, self.naplo_f, self.stop = keret, naplo, stop
         self.vege = asyncio.Event()
         self.vege_ok = ""
@@ -827,7 +917,7 @@ class Hivas:
         self.kozbevag_kezd: float | None = None
         self.kozbevag_eszlelve: float | None = None
         self.kozbevag_levagva: tuple[int, Valasz | None] | None = None
-        self.nyito_szoveg, self.nyito_egyezes = mb.nyito_mondat(m), None
+        self.nyito_szoveg, self.nyito_egyezes = nyito or mb.nyito_mondat(m), None
         self.kezdet = self.hossz_s = 0.0
         self.usd_valasz = self.usd_atiras = 0.0
         self.hibak: list[str] = []
@@ -895,24 +985,74 @@ class Hivas:
     # ── a futás ──
     async def fut(self) -> None:
         self.kezdet = self.ora.most()
-        await self.kapcs.kuld({"type": "session.update", "session": munkamenet(self.m, self.b, valaszol=False)})
+        await self.kapcs.kuld({"type": "session.update", "session": munkamenet(
+            self.m, self.b, valaszol=False, utasitas_szoveg=self.utasitas_fv(self.m), nyelv=self.nyelv,
+            eszkozok=[PONT_KESZ] if self.pontok else None)})
         fogado = asyncio.ensure_future(self._fogad())
         feladatok = [asyncio.ensure_future(self.forras.fut(self)), asyncio.ensure_future(self._figyel())]
         await self.vege.wait()
+        # 12-03 (helyi próba): a letétel után még elhangzott egy fél mondat — a kapcsolat zárása 5 s-ig tartott, és
+        # közben a beérkező hang még szólt. Most: előbb a fogadás és a lejátszás áll le, csak utána zárul a kapcsolat.
+        fogado.cancel()
         for t in feladatok:
             t.cancel()
-        await asyncio.gather(*feladatok, return_exceptions=True)
+        await asyncio.gather(fogado, *feladatok, return_exceptions=True)
+        try:
+            self.kimenet.torol()
+        except Exception:  # noqa: BLE001
+            pass
         self.hossz_s = self.ora.most() - self.kezdet
         try:
-            await asyncio.wait_for(self.kapcs.zar(), timeout=5)
+            await asyncio.wait_for(self.kapcs.zar(), timeout=3)
         except Exception as e:      # noqa: BLE001 — a zárás hibája ne vigye el a mérést
             self.hibak.append(f"zárás: {type(e).__name__}")
-        fogado.cancel()
-        await asyncio.gather(fogado, return_exceptions=True)
         self.kimenet.zar()
+
+    async def _nyit(self) -> None:
+        """A nyitómondat kérése (egyszer): a túloldal első megszólalása után, vagy a `nyito_varakozas_s` leteltével."""
+        if self.szakasz != "felvetel":
+            return
+        self.szakasz = "nyito"
+        self.nyito_probak += 1
+        await self._valasz_kerese("nyito", nyito_utasitas(self.m, self.nyito_szoveg, self.nyelv))
+
+    def _noszogat_kell(self) -> bool:
+        # 12-03 (szimulátor): a 8 mp-nél hosszabb túloldali mondat KÖZEPÉN kérdezett rá („Halló, hallasz?”) — amíg a
+        # túloldal beszél, a csendóra nem jár
+        if (self.csend_noszogat_s is None or self.szakasz != "beszelgetes" or self.var_valaszra or self.kimenet.szol()
+                or self._tuloldal_beszel):
+            return False
+        utolso = max(self.utolso_tuloldal, self.kimenet.vege, self._utolso_noszogatas)
+        return self.ora.most() - utolso >= self.csend_noszogat_s
+
+    async def _noszogat(self) -> None:
+        self.csend_szam += 1
+        self._utolso_noszogatas = self.ora.most()
+        if self.csend_szam > self.csend_max:
+            self.esemeny(f"a túloldal {self.csend_max} rákérdezés után sem szólt")
+            await self._valasz_kerese("bucsu", (
+                "The other side has not answered for a long time. Say a short goodbye and call the `letesz` tool."
+                if self.nyelv == "en" else
+                "A túloldal hosszú ideje nem szól. Köszönj el röviden, és hívd meg a `letesz` eszközt."))
+            return
+        self.naplo(f"   csend {self.csend_noszogat_s:.0f} mp óta: rákérdez ({self.csend_szam}/{self.csend_max})")
+        await self._valasz_kerese("noszogat", self.teljes_utasitas() + "\n\n" + (
+            f"The other side has been silent for {self.csend_noszogat_s:.0f} seconds. Briefly ask whether they can "
+            "hear you; if they did not answer your last question, ask it again more simply; if everything is done, "
+            "say goodbye and call `letesz`." if self.nyelv == "en" else
+            f"A túloldal {self.csend_noszogat_s:.0f} másodperce nem szól. Röviden kérdezd meg, hall-e; ha az előző "
+            "kérdésedre nem válaszolt, tedd fel újra egyszerűbben; ha minden megvolt, köszönj el, és hívd meg a "
+            "`letesz` eszközt."))
 
     async def _figyel(self) -> None:
         while not self.vege.is_set():
+            if self._noszogat_kell():
+                await self._noszogat()
+            alap = self._nyito_alap if self._nyito_alap is not None else self.kezdet
+            if (self.nyito_varakozas_s is not None and self.szakasz == "felvetel" and not self._tuloldal_beszel
+                    and self.ora.most() - max(alap, self.utolso_tuloldal if self._nyito_alap is not None else alap)
+                    >= (self.nyito_varakozas_s if self._nyito_alap is None else 0.8)):
+                await self._nyit()
             if self.stop is not None and self.stop.exists():
                 self.befejez("a stop fájl megvan")
             elif self.ora.most() - self.kezdet > self.b.max_hivas_s:
@@ -935,7 +1075,7 @@ class Hivas:
         valasz: dict = {"metadata": {"szerep": szerep}}
         if utasitas_:
             valasz["instructions"] = utasitas_
-        if szerep == "nyito":
+        if szerep in ("nyito", "bucsu_kotelezo"):
             valasz["tool_choice"] = "none"
         self.var_valaszra = True
         await self.kapcs.kuld({"type": "response.create", "response": valasz})
@@ -946,7 +1086,7 @@ class Hivas:
             hiba = e.get("error") or {}
             self.hibak.append(f"{hiba.get('type')}/{hiba.get('code')}: {hiba.get('message')}"[:300])
             self.naplo(f"!! szerverhiba: {hiba.get('code') or hiba.get('type')}: {hiba.get('message')}")
-            vegzetes = (hiba.get("code") in ("invalid_api_key", "insufficient_quota", "model_not_found")
+            vegzetes = (hiba.get("code") in VEGZETES_KODOK
                         or hiba.get("type") == "authentication_error"
                         or (self.szakasz == "felvetel" and "session" in str(hiba.get("param") or "")))
             if vegzetes:
@@ -966,8 +1106,14 @@ class Hivas:
                 if f.item_id == e.get("item_id"):
                     f.ugyintezo = (e.get("transcript") or "").strip()
             self.naplo(f"   átirat: {(e.get('transcript') or '').strip()}")
+            if _TULOLDAL_BUCSU.search(e.get("transcript") or ""):
+                self.tuloldal_bucsu = True
+            self._sugo_frissit()
         elif t == "conversation.item.input_audio_transcription.failed":
-            self.esemeny(f"a túloldal egy megszólalásának átirata nem készült el ({(e.get('error') or {}).get('code')})")
+            kod = (e.get("error") or {}).get("code")
+            self.esemeny(f"a túloldal egy megszólalásának átirata nem készült el ({kod})")
+            if kod in VEGZETES_KODOK:
+                self.befejez(f"a hangszolgáltató hibája: {kod} — az ügynök nem tud tovább beszélni")
         elif t == "response.created":
             r = e.get("response") or {}
             szerep = (r.get("metadata") or {}).get("szerep") or ""
@@ -977,6 +1123,7 @@ class Hivas:
             self.valaszok[v.id] = v
             self.aktualis = v
             self.var_valaszra = True
+            self._general = True
         elif t == "response.output_audio.delta":
             v = self.valaszok.get(e.get("response_id", ""))
             if v is None:           # a created előtt jött (a hálózat sorrendje szerint nem fordulhat elő, de ne vesszen el)
@@ -985,30 +1132,81 @@ class Hivas:
             if v.elso_hang is None:
                 v.elso_hang, v.item_id = most, e.get("item_id", "")
                 self.atirat.append({"t": most, "ki": "ügynök", "item_id": v.item_id, "szoveg": ""})
+                v.szovegek.setdefault(v.item_id, "")
                 f = self.nyitott
                 if f is not None and f.elso_hang is None and most >= f.beszed_vege:
                     f.elso_hang, v.fordulo = most, f
                     self.naplo(f"   első hang {f.keses:.2f} mp a beszéd vége után"
                                + (f" (a szerver {f.vad_keses:.2f} mp-nél jelezte a végét)" if f.vad_keses is not None else ""))
+            elif e.get("item_id") and e["item_id"] not in v.szovegek:
+                v.szovegek[e["item_id"]] = ""          # ugyanennek a válasznak egy újabb hang-itemje
+                self.atirat.append({"t": most, "ki": "ügynök", "item_id": e["item_id"], "szoveg": ""})
             v.hang_ms += self.b.ms(len(hang))
             if not v.levagva:
-                self.kimenet.fogad(v.item_id, hang)
+                # 12-03 (szimulátor): egy válaszban több hang-item is jöhet — mindegyik a saját azonosítójával
+                self.kimenet.fogad(e.get("item_id") or v.item_id, hang)
         elif t == "response.output_audio_transcript.done":
             szoveg = (e.get("transcript") or "").strip()
+            v_ = self.valaszok.get(e.get("response_id", ""))
+            if (self.szakasz == "beszelgetes" and bucsu_e(szoveg) and v_ is not None and not v_.levagva
+                    and v_.szerep not in ("nyito", "cel")):
+                self.bucsu_elhangzott = True
             v = self.valaszok.get(e.get("response_id", ""))
             if v is not None:
-                v.atirat = szoveg
+                v.szovegek[e.get("item_id") or v.item_id] = szoveg
+                v.atirat = " ".join(x for x in v.szovegek.values() if x) or szoveg
                 if v.fordulo is not None:
-                    v.fordulo.ugynok = szoveg
+                    v.fordulo.ugynok = v.atirat
             for a in self.atirat:
                 if a["item_id"] == e.get("item_id"):
                     a["szoveg"] = szoveg + (" (közbevágva)" if v is not None and v.levagva else "")
-            self.naplo(f"ÜGYNÖK: {szoveg}")
+            self.naplo(f"ÜGYNÖK: {' '.join(szoveg.split())}")       # egy sorban: a több soros válasz is látszik
+        elif t == "response.function_call_arguments.done" and e.get("name") == "pont_kesz":
+            await self._pont_kesz(e)
         elif t == "response.function_call_arguments.done" and e.get("name") == "letesz":
             try:
-                self.letesz_ok = str(json.loads(e.get("arguments") or "{}").get("ok") or "nincs ok")
+                ok = str(json.loads(e.get("arguments") or "{}").get("ok") or "nincs ok")
             except ValueError:
-                self.letesz_ok = "nincs ok"
+                ok = "nincs ok"
+            hianyzik = self.hatravan()
+            sugo_hatra = self._sugo_hatravan()
+            if sugo_hatra and self.letesz_visszautasitva < 1 and not self.tuloldal_bucsu:
+                # 12-03, C-hívás: egy érthetetlen mondatra („Tűzsd a mákot be egylit!”) elköszönt és letette, az
+                # okba pedig kitalált egy üzenetet. A súgó szerint még volt hátra: egyszer visszafordítja.
+                self.letesz_visszautasitva += 1
+                if e.get("response_id"):
+                    self._letesz_elutasitva_valasz.add(e["response_id"])
+                self.esemeny(f"letétel visszautasítva (súgó: még hátravan {len(sugo_hatra)} pont): {ok}")
+                await self._fuggveny_valasz(e, {"elutasitva": "Még ne tedd le."})
+                lista = "; ".join(sugo_hatra)
+                self._utana = (
+                    ("Don't hang up yet. If you didn't understand their last sentence, say sorry, you didn't catch it, and "
+                     f"ask them to repeat it. Otherwise carry on with what is still left: {lista}. If you already said "
+                     "goodbye, turn back naturally (\"Oh, wait, before I go…\"). Never mention tools or ending the call."
+                     ) if self.nyelv == "en" else
+                    ("Még ne tedd le. Ha az utolsó mondatát nem értetted, mondd, hogy bocs, nem értetted, és kérd meg, "
+                     f"hogy ismételje meg. Ha értetted, folytasd azzal, ami még hátravan: {lista}. Ha az előbb már "
+                     "elköszöntél, fordulj vissza természetesen („Jaj, várj, mielőtt leteszem…”). Eszközökről, a hívás "
+                     "lezárásáról ne beszélj."))
+                return
+            if hianyzik and self.letesz_visszautasitva < 1 and not self.tuloldal_bucsu:
+                # a kód nem hiszi el, hogy „minden megvolt”: egyszer visszaküldi a hiányzó pontokkal
+                self.letesz_visszautasitva += 1
+                if e.get("response_id"):
+                    self._letesz_elutasitva_valasz.add(e["response_id"])
+                lista = "; ".join(f"{n}. {p}" for n, p in hianyzik)
+                self.esemeny(f"letétel visszautasítva, hiányzó pont: {', '.join(str(n) for n, _ in hianyzik)}")
+                await self._fuggveny_valasz(e, {"elutasitva": f"Még nincs meg: {lista}"})
+                self._utana = ("Ezek a pontok nincsenek kipipálva: " + lista + ". Amit ezekből MÁR elmondtál, arra most "
+                               "némán hívd meg a `pont_kesz`-t, és köszönj el. Amit még nem mondtál el, azt mondd el "
+                               "természetesen, a beszélgetésbe illesztve. Erről (pontok, eszközök, lezárás) a túloldalnak "
+                               "SEMMIT ne mondj.")
+                return
+            if e.get("response_id"):
+                self._letesz_valasz.add(e["response_id"])
+            self.letesz_ok = ok
+            if hianyzik:
+                self.esemeny(f"letétel a hiányzó pontok ellenére (második kérés): {', '.join(str(n) for n, _ in hianyzik)}")
         elif t == "conversation.item.truncated":
             self.nyugtazott.add(e.get("item_id", ""))
             for f in self.fordulok:
@@ -1017,7 +1215,81 @@ class Hivas:
         elif t == "response.done":
             await self._valasz_kesz(e.get("response") or {}, most)
 
+    def teljes_utasitas(self) -> str:
+        alap = self.utasitas_fv(self.m)
+        if self.sugo is not None and getattr(self.sugo, "hivasok", 0):
+            return alap + "\n\n" + self.sugo.allapot_szoveg()
+        return alap
+
+    def _sugo_frissit(self) -> None:
+        if self.sugo is None or self.szakasz != "beszelgetes":
+            return
+        atirat = [(a["ki"], a["szoveg"]) for a in sorted(self.atirat, key=lambda a: a["t"]) if a.get("szoveg")]
+        self.sugo.frissits(atirat, kesz_fv=self._sugo_alkalmaz)
+
+    async def _sugo_alkalmaz(self, _sugo) -> None:
+        if self.vege.is_set() or self.szakasz != "beszelgetes":
+            return
+        if self._general:
+            # 12-03, C-hívás: a válasz közben érkező utasításcsere után a válasz egy második hang-itemmel folytatódott
+            # (ugyanazt mondta el kétszer) — a súgó a válasz végén lép életbe
+            self._sugo_fuggo = True
+            return
+        self._sugo_fuggo = False
+        await self.kapcs.kuld({"type": "session.update", "session": {"type": "realtime",
+                                                                     "instructions": self.teljes_utasitas()}})
+
+    async def rossz_vonal(self, leiras: str) -> None:
+        """12-03, B-hívás: a túloldal hangja nem ért ide (40–65% veszteség, 1,5–6 s késés), az ügynök hatszor kérdezett
+        rá („hallasz?”). A vonalfigyelő (`hanghivas.vonal`) jelzésére egyszer, kedvesen kimondja, és leteszi."""
+        if self.vege.is_set() or self._rossz_vonal or self.szakasz != "beszelgetes":
+            return
+        self._rossz_vonal = True
+        self.esemeny(f"rossz a vonal ({leiras}): elköszön és leteszi")
+        self._bucsu_utan_letesz = f"rossz a vonal: {leiras}"
+        megbizo = self.m.megbizo or ("my principal" if self.nyelv == "en" else "a megbízód")
+        szoveg = (self.teljes_utasitas() + "\n\n" + (
+            f"The line is very bad right now, you can hardly hear them. In one short, warm sentence say the line is "
+            f"too bad, {megbizo} will write to them, and say goodbye using their name. Nothing else."
+            if self.nyelv == "en" else
+            f"A vonal most nagyon rossz, alig hallod. Egy rövid, meleg mondatban mondd el, hogy sajnos nagyon rossz a "
+            f"vonal, {megbizo} majd ír neki, és köszönj el a nevén szólítva. Mást ne mondj."))
+        if self._general:
+            self._rossz_vonal_fuggo = szoveg          # a mostani válasz végén
+        else:
+            await self._valasz_kerese("bucsu_kotelezo", szoveg)
+
+    def _sugo_hatravan(self) -> list[str]:
+        """A súgó szerint hátralévő pontok — üres, ha nincs súgó, még nem szólt, vagy szerinte vége lehet."""
+        s = self.sugo
+        if s is None or not getattr(s, "hivasok", 0) or getattr(s, "vege_johet", False):
+            return []
+        return [p for i, p in enumerate(s.pontok, 1) if i not in s.kesz]
+
+    def hatravan(self) -> list[tuple[int, str]]:
+        return [(n, p["szoveg"]) for n, p in self.pontok.items() if not p["kesz"]]
+
+    async def _fuggveny_valasz(self, e: dict, kimenet: dict) -> None:
+        if e.get("call_id"):
+            await self.kapcs.kuld({"type": "conversation.item.create", "item": {
+                "type": "function_call_output", "call_id": e["call_id"], "output": json.dumps(kimenet, ensure_ascii=False)}})
+
+    async def _pont_kesz(self, e: dict) -> None:
+        if e.get("response_id"):
+            self._pont_valaszok.add(e["response_id"])
+        try:
+            n = int(json.loads(e.get("arguments") or "{}").get("sorszam"))
+        except (ValueError, TypeError):
+            n = -1
+        if n in self.pontok:
+            self.pontok[n]["kesz"] = True
+            self.naplo(f"   pont kész: {n}")
+        await self._fuggveny_valasz(e, {"rendben": n in self.pontok,
+                                        "hatravan": [f"{m}. {p}" for m, p in self.hatravan()]})
+
     async def _beszed_indul(self, e: dict, most: float) -> None:
+        self.utolso_tuloldal, self.csend_szam = most, 0
+        self._tuloldal_beszel = True
         if not self.kimenet.szol():
             return
         # KÖZBEVÁGÁS: az ügynök hangja még szól. Azonnal elhallgat, és a szervernek megmondjuk, mennyi hangzott el,
@@ -1026,7 +1298,8 @@ class Hivas:
         lejatszva = self.kimenet.torol()
         if v is not None:
             v.levagva = True
-            await self.kapcs.kuld({"type": "conversation.item.truncate", "item_id": v.item_id, "content_index": 0,
+            await self.kapcs.kuld({"type": "conversation.item.truncate",
+                                   "item_id": getattr(self.kimenet, "item", None) or v.item_id, "content_index": 0,
                                    "audio_end_ms": lejatszva})
         self.kozbevag_eszlelve = most
         self.kozbevag_levagva = (lejatszva, v)
@@ -1044,6 +1317,8 @@ class Hivas:
                    + (f", a szerver {most - self.kozbevag_kezd:.2f} mp alatt jelezte" if self.kozbevag_kezd else ""))
 
     async def _beszed_all(self, e: dict, most: float) -> None:
+        self.utolso_tuloldal = most
+        self._tuloldal_beszel = False
         item = e.get("item_id", "")
         self.atirat.append({"t": most, "ki": "ügyintéző", "item_id": item, "szoveg": ""})
         if isinstance(self.forras, FajlForras):
@@ -1064,14 +1339,27 @@ class Hivas:
             self.fordulok.append(f)
             self.nyitott = f
         if self.szakasz == "felvetel":
-            self.szakasz = "nyito"
-            await self._valasz_kerese("nyito", nyito_utasitas(self.m))
+            await self._nyit()
         elif self.szakasz == "beszelgetes":
             self.var_valaszra = True        # a szerver magától válaszol (create_response)
 
     async def _valasz_kesz(self, r: dict, most: float) -> None:
         v = self.valaszok.get(r.get("id", "")) or Valasz(id=r.get("id", ""), letrejott=most)
         v.statusz = r.get("status") or ""
+        self._general = False
+        if v.statusz == "failed":
+            sd = r.get("status_details") or {}
+            kod = (sd.get("error") or {}).get("code") or sd.get("reason") or ""
+            self._hibas_valasz += 1
+            if kod in VEGZETES_KODOK or self._hibas_valasz >= 2:
+                self.esemeny(f"a válasz állapota: failed {kod}".strip())
+                self.befejez(f"a hangszolgáltató hibája: {kod or 'két válasz egymás után hibás'} — az ügynök nem tud "
+                             "tovább beszélni")
+                return
+        elif v.statusz == "completed":
+            self._hibas_valasz = 0
+        if self._sugo_fuggo:
+            await self._sugo_alkalmaz(self.sugo)
         v.ok = ((r.get("status_details") or {}).get("reason") or "")
         v.usd = valasz_ara(r.get("usage"), self.b.modell)
         self.keret.hozzaad(v.usd)
@@ -1086,16 +1374,64 @@ class Hivas:
         if self.keret.tullepve:
             self.befejez(f"elérte a költési határt ({self.keret.elkoltve:.2f} / {self.keret.max_usd:.2f} USD)")
             return
+        if self._bucsu_utan_letesz is not None and v.szerep == "bucsu_kotelezo":
+            self.letesz_ok, self._bucsu_utan_letesz = self._bucsu_utan_letesz, None
+            self.var_valaszra = False
+            return
+        if self._rossz_vonal_fuggo:
+            szoveg, self._rossz_vonal_fuggo, self._utana = self._rossz_vonal_fuggo, None, None
+            await self._valasz_kerese("bucsu_kotelezo", szoveg)
+            return
+        if v.id in self._letesz_valasz and self.letesz_ok and not bucsu_e(v.atirat) and v.statusz == "completed":
+            # 12-03: „ezt röviden elintézem, és utána lezárjuk a hívást” — és búcsú nélkül letette. Előbb elköszön.
+            self._bucsu_utan_letesz, self.letesz_ok = self.letesz_ok, None
+            await self._valasz_kerese("bucsu_kotelezo", (
+                "Say goodbye now with one short, warm sentence, using their name. Nothing else."
+                if self.nyelv == "en" else
+                "Most köszönj el egy rövid, meleg mondattal, a nevén szólítva (pl. „Szia, minden jót!”). Mást ne mondj."))
+            return
+        if v.id in self._letesz_elutasitva_valasz:
+            self.bucsu_elhangzott = False           # a pont-kapu visszaküldte: a búcsú nem végleges, a pótlás jön
+        if self.bucsu_elhangzott and (v.statusz != "completed" or v.levagva):
+            self.bucsu_elhangzott = False           # félbeszakított válasz búcsúja nem végleges
+        if self.bucsu_elhangzott and self.letesz_ok is None and v.szerep != "nyito":
+            # 12-03 (helyi próba): elköszönt, de nem tette le (az utolsó pontot nem pipálta ki) → 8 s csend, két
+            # rákérdezés, és egy gépies „a hívás lezárása folyamatban van”. Most a kód teszi le a búcsú után.
+            hianyzik = self.hatravan()
+            if hianyzik:
+                self.esemeny(f"elköszönt; kipipálatlan pont: {', '.join(str(n) for n, _ in hianyzik)}")
+            self.letesz_ok = "elköszönt (a kód tette le a búcsú után)"
+            self._utana = None
+            self.var_valaszra = False
+            return
+        if self._utana and v.szerep != "nyito":
+            utasitas_, self._utana = self._utana, None
+            await self._valasz_kerese("potlas", self.utasitas_fv(self.m) + "\n\n" + utasitas_)
+            return
+        if v.id in self._pont_valaszok and v.elso_hang is None and self.letesz_ok is None:
+            # 12-03 (helyi próba): a válasz CSAK a pont_kesz hívás volt, beszéd nélkül — a modell a függvény kimenetére
+            # várt, és 8 s csend lett. Most a kód kéri a folytatást.
+            await self._valasz_kerese("folytatas", self.utasitas_fv(self.m) + "\n\n" + (
+                "Now react to what the other person just said, then move on to the next point (one point; if you ask, "
+                "the question is your last sentence)." if self.nyelv == "en" else
+                "Most reagálj arra, amit a túloldal az imént mondott, aztán térj rá a következő pontra (egy pont; ha "
+                "kérdezel, a kérdés az utolsó mondatod)."))
+            return
         if v.szerep == "nyito":
             self.nyito_egyezes = hasonlosag(self.nyito_szoveg, v.atirat)
             self.naplo(f"   nyitómondat egyezése: {self.nyito_egyezes:.2f}")
+            if (v.levagva or v.statusz != "completed" or self.nyito_egyezes < 0.8) and self.nyito_probak < 3:
+                # 12-03 (A-hívás #5): a „Halló?” belevágott a nyitómondatba, és az ügynök a gépi mivoltát nem mondta ki.
+                # A nyitómondat nem hagyható el: a túloldal mondata után újra, a beszélgetés csak utána indul.
+                self.esemeny(f"a nyitómondat nem hangzott el teljesen ({self.nyito_egyezes:.2f}): újra")
+                self.szakasz, self._nyito_alap, self.var_valaszra = "felvetel", self.ora.most(), False
+                return
             self.szakasz = "beszelgetes"
             # A teljes bemenő beállítás megy újra (nem csak a turn_detection), hogy a részleges frissítés ne törölje
             # a formátumot; a kimenetet (hang) nem küldjük: az első hang után nem változtatható.
             await self.kapcs.kuld({"type": "session.update", "session": {
-                "type": "realtime", "audio": {"input": bemenet(self.b, valaszol=True)}}})
-            await self._valasz_kerese("cel", utasitas(self.m) + "\n\nA nyitómondat elhangzott. "
-                                              "Most mondd el röviden, miért telefonálsz.")
+                "type": "realtime", "audio": {"input": bemenet(self.b, valaszol=True, nyelv=self.nyelv)}}})
+            await self._valasz_kerese("cel", self.teljes_utasitas() + "\n\n" + self.cel_kezdes)
             return
         self.var_valaszra = False
 

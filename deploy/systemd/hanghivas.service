@@ -1,0 +1,19 @@
+# Hanghívás — helyi szolgáltatás (systemd --user): bejövő Signal-hívások + vezérlő-socket a parancssornak.
+# Telepítés:  cp deploy/systemd/hanghivas.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#             systemctl --user enable --now hanghivas      (előtte: signal-gep "hivas": true, és a tunnel lefordítva)
+[Unit]
+Description=Hanghívás — a hangügynök a Signal-hívásokban (signal-gep relé + signal-call-tunnel)
+After=signal-gep.service pipewire.service
+Wants=signal-gep.service
+
+[Service]
+WorkingDirectory=%h/Claus/claus-bridge-mcp
+ExecStart=%h/Claus/claus-bridge-mcp/.venv/bin/python -m hanghivas serve --szolgaltatok signal
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=1G
+
+[Install]
+WantedBy=default.target
