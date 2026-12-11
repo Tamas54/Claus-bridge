@@ -501,6 +501,9 @@ KATEGORIAK: dict[str, dict] = {
                  r"startup[\s-]*otlet|tudomanyos\s+(attores|ujdonsag)|kutatasi\s+eredmeny|"
                  r"repul|repjegy|jarat|szallas|szalloda|hotel|airbnb|booking|trivago|utazas|utaz(ni|nek|unk)|"
                  r"nyaral|csomagut|last\s?minute|all\s?inclusive|\bkorut|"         # 12-10: „körút” (Faber #38)
+                 # 12-11: szigetről szigetre, komppal, programok az állomásokon
+                 r"island\s?hopp|szigetrol\s+szigetre|\bkomp(pal|ot|ok|on|ra|rol|jarat)?\b|\bferry|"
+                 r"programlehetoseg|programok(at)?\s+(is\b|vannak|ott\b|helyben|a\s+sziget)|"
                  # 12-07 este (a Kommandant: „szóban is ki tudjuk adni a feladatot?”): a természetes mondatban nincs
                  # „repül/szállás/utaz” — „Kettesben mennénk el … 4–7 éjszakára, Olaszországba vagy Görögországba”
                  r"ejszaka(ra|t)\b|\bmennenk\b|\belmenn?(enk|enek|unk)\b|kirandul|orszagba\b|szigetre\b|"

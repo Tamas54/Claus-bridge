@@ -1015,7 +1015,7 @@ def vegrehajt(muvelet: str, args: dict, *, get_db, ki: str = "kommandant", vedet
 # út-kérése (`utazas` ut / osszevet) egy EGYSZERI feladat-ügynököt indít `utazas` sablonnal: az a saját futásában
 # keres, a jelentése `kabin_link`-kel jön, és a kabin az ablakában megnyitja az út-tervet. A folytatás („és Bécsből?”,
 # „gyerekkel”) az ablak „Új utasítás” mezőjében megy — ugyanaz az ügynök fut újra. Semmit nem foglal.
-UTAZAS_UGYNOK_MUVELETEK = ("ut", "osszevet", "korut")       # 12-10 (Faber #38): + a több állomásos körút
+UTAZAS_UGYNOK_MUVELETEK = ("ut", "osszevet", "korut", "valtozatok")   # 12-10: + körút (Faber #38); 12-11: + változatok
 UTAZAS_MODELL = "sonnet"
 UTAZAS_KERET_USD = 1.0
 _ORSZAGNEV = {"IT": "Olaszország", "GR": "Görögország", "ES": "Spanyolország", "PT": "Portugália", "HR": "Horvátország",
@@ -1028,7 +1028,10 @@ A JELENTÉSED: 1) az ajánlott csomag: repülő (nap, óra, légitársaság) a f
 a létszámra javasolt egység) a foglalási linkkel; végösszeg; megtakarítás; 2) szintenként egy alternatíva; 3) a \
 `tudnivalok` minden sora; 4) a `kabin_link` — ez nyitja meg az út-tervet az ablakodban (összevetésnél a rangsor \
 táblázatban, a nyerő `kabin_link`-je ELSŐKÉNT). KÖRÚTNÁL (`korut`): a repülő, állomásonként az ajánlott szállás és \
-szintenként egy alternatíva, a végösszeg, a `hianyok` és a `nincs_benne` minden sora, a `kabin_link`. Ha a Kommandant \
+szintenként egy alternatíva, a földi út és a KOMP (nap, óra, társaság, ár, link), állomásonként a programok, a végösszeg, \
+a `hianyok` és a `nincs_benne` minden sora, a `kabin_link`. VÁLTOZATOKNÁL (`valtozatok`): változatonként a sorrend és az \
+éjszakák, a `miert`, a végösszeg, a kompok és az ajánlott szállások röviden, az ajánlott változat kiemelve, a `tippek`, a \
+`kabin_link` (ott mindegyik változat kártyákon). Ha a Kommandant \
 új utasítást ad (más dátum, létszám, indulás, cél; több állomásos út: `korut`), futtasd újra a módosított \
 paraméterekkel, és ugyanígy jelents. Semmit nem foglalsz.
 KINEK SZÓL: a keresés gyakran nem a Kommandant saját útja (ismerősnek, barátnak keres). Ha a kérés nem mondja ki, hogy ő \
@@ -1043,6 +1046,9 @@ def _utazas_nev(conn, a: dict) -> str:
         cel = ", ".join(orsz) or str(a.get("celok") or "több cél").replace(",", ", ")
     elif a.get("muvelet") == "korut":           # 12-10 (Faber #38): „Utazás – Firenze → Pisa (márc. 3.)”
         cel = __import__("utazas").korut_cel(a.get("szakaszok"))
+    elif a.get("muvelet") == "valtozatok":      # 12-11: „Utazás – Paros, Naxos, Santorini (máj. 20.)”
+        cel = ", ".join(x.split(":")[0].strip() for x in re.split(r"[,;\n]|→|->", str(a.get("szakaszok") or ""))
+                        if x.strip()) or "szigetek"
     else:
         cel = str(a.get("hely") or a.get("hova") or "út")
     try:
@@ -1081,7 +1087,8 @@ def utazas_ugynok_indit(args: dict, *, get_db, ki: str = "feldwebel", kerdes: st
         return out
     u = out["ugynok"]
     link = utazas.kabin_ablak_link(u["id"])
-    hossz = {"osszevet": "több cél összevetése 5–8 perc", "korut": "a körút 3–6 perc"}.get(a["muvelet"], "egy út 1–3 perc")
+    hossz = {"osszevet": "több cél összevetése 5–8 perc", "korut": "a körút 3–6 perc",
+             "valtozatok": "a változatok 5–9 perc"}.get(a["muvelet"], "egy út 1–3 perc")
     elindult = (out.get("futas") or {}).get("indult")
     out.update(delegalva=True, ablak_link=link, uzenet=(
         f"Elindítottam az utazási ügynököt („{u['nev']}”) — a saját ablakában keres, ott nyílik meg az út-terv is: "
@@ -1661,7 +1668,10 @@ eszközzel megy, megteszed; ami nem, az igazolt hiány (mit néztél meg), és k
 az `utazas` osszevet (`celok` vagy `orszag`, pl. "IT,GR": városonként a teljes út, rangsor ár/érték szerint); TÖBB \
 ÁLLOMÁSOS KÖRÚTNÁL (rögzített napok, állomásonként éjszakák: „4 éj X, 2 éj Y, végül Z”) az `utazas` korut — EGY hívás: \
 repülő + állomásonként szállás + végösszeg + `kabin_link`; NE keress városonként külön `szallasok`-kal (az `utazas` \
-kerete egy futásban véges, 12-10-én így fogyott el). KINEK SZÓL (12-10, a Kommandant: a narbonne-i és a Srí Lanka-i \
+kerete egy futásban véges, 12-10-én így fogyott el). SZIGETRŐL SZIGETRE, KOMPPAL („island hopping”), vagy ha csak a \
+helyek és a hossz adott (sorrend, éjszakák nélkül): az `utazas` valtozatok — 2–3 sorrend / beosztás teljes körútként, \
+változatonként végösszeggel; a körút a KOMPOT (a nap menetrendje, ár, foglalási link) és állomásonként 3 programot \
+magától hoz. KINEK SZÓL (12-10, a Kommandant: a narbonne-i és a Srí Lanka-i \
 keresés is egy ismerősé volt): ha a kérés nem mondja ki, hogy a Kommandant maga utazik, ne írd így („a Kommandant + egy \
 utas”) — „2 fő”, „az utazók”, és a jelentés legyen továbbküldhető. A válaszod \
 (12-07, a Kommandant: „egységes csomagot, és onnan vinne linkekkel egyenesen a foglalóoldalakra … mennyit spórol”): \

@@ -674,8 +674,64 @@ export function utazasRajzol(cel, h) {
         el('small', { class: 'halk' }, ` · ${ft(c.ej_ar_huf)}/éj · ${rovidHol(c.hol)}`, (c.feltetelek || []).slice(0, 2).map((x) => ` · ${feltetelHu(x)}`).join(''))),
       el('div', { class: 'ut-hotel-gombok' }, gombLink(c.link, `Szállás: ${rovidHol(c.hol)} ↗`, ajanlott))));
 
+  // 12-11 — FÖLDI ÚT ÉS KOMP: az állomások közti szakasz (vonat, busz, komp) kártyája, a foglalási linkkel; ahol nincs
+  // adat, kimondva. PROGRAMOK: állomásonként 3 élmény (értékelés, ár/fő, link a napokra és a létszámra).
+  const MOD_IKON = { komp: '⛴', vonat: '🚆', busz: '🚌' };
+  const eur = (x) => (x == null ? '' : `${String(x).replace('.', ',')} €/fő`);
+  function foldiKartya(f) {
+    const k = el('section', { class: 'ut-kartya ut-foldi' },
+      fej(MOD_IKON[f.mod] || '🧭', `${f.honnan} → ${f.hova}`, `${napFmt(f.nap)}${f.mod ? ` · ${f.mod}` : ''}`));
+    if (f.hiba) { k.append(hibaSor(f.hiba)); return k; }
+    const ido = f.indul ? `${f.indul} → ${f.erkezik || '?'}` : '';
+    const tart = f.menetido_perc ? `${Math.floor(f.menetido_perc / 60)} óra ${f.menetido_perc % 60} perc` : '';
+    k.append(el('div', { class: 'ut-hotel-jegyek' },
+      ido ? el('span', { class: 'chip' }, `🕐 ${ido}`) : null,
+      tart ? el('small', { class: 'halk' }, tart) : null,
+      (f.tarsasagok || []).length ? el('small', { class: 'halk' }, ` · ${f.tarsasagok.slice(0, 3).join(', ')}`) : null),
+    el('div', { class: 'ut-hotel-ar' }, el('span', { class: 'ut-ar-nagy' }, ft(f.ar_osszes_huf)),
+      el('small', { class: 'halk' }, f.ar_fo_eur != null ? ` · ${eur(f.ar_fo_eur)}` : '', f.ar_forras ? ` · ${f.ar_forras}` : '')),
+    el('div', { class: 'ut-hotel-gombok' }, gombLink(f.foglalas, f.mod === 'komp' ? 'Komp: Ferryhopper ↗' : 'Jegy: Kombo ↗', true)));
+    if (f.figyelem) k.append(el('div', { class: 'ut-hiba' }, f.figyelem));
+    const m = f.masik?.komp;
+    if (m) k.append(el('small', { class: 'halk' }, `Komppal is: ${ft(m.ar_osszes_huf)}${m.indul ? `, ${m.indul}-kor` : ''} `, gombLink(m.foglalas, 'komp ↗')));
+    return k;
+  }
+
+  function programokSor(a) {
+    const ps = a.programok || [];
+    if (!ps.length && !a.programok_hiba) return null;
+    return el('div', { class: 'ut-programok' },
+      el('div', { class: 'ut-cimke' }, '🎟 Programok', a.programok_link ? [' · ', link(a.programok_link, 'több a napokra ↗')] : null),
+      ps.length ? ps.map((p) => el('div', { class: 'ut-hol-sor' },
+        el('span', { class: 'ut-hol-nev' }, link(p.link, p.nev),
+          p.ertekeles ? el('span', { class: 'chip' }, `★ ${String(p.ertekeles).replace('.', ',')}${p.ertekelesek_szama ? ` (${(+p.ertekelesek_szama).toLocaleString('hu-HU')})` : ''}`) : null,
+          p.idotartam ? el('small', { class: 'halk' }, ` ${p.idotartam}`) : null,
+          p.mashonnan ? el('span', { class: 'chip ut-figy', title: 'kevés helyi ajánlat: ez máshonnan indul' }, 'máshonnan indul') : null),
+        el('span', { class: 'ut-ar' }, p.ar_fo_eur != null ? eur(p.ar_fo_eur) : '–'),
+        gombLink(p.link, `${p.forras || 'Megnyitás'} ↗`) || el('span', {})))
+        : hibaSor(a.programok_hiba));
+  }
+
+  // 12-11 — VÁLTOZATOK: a helyek 2–3 sorrendje / beosztása; felül a váltó (végösszeggel), alatta a választott körút.
+  function valtozatokRajzol(r, i = 0) {
+    const vs = r.valtozatok || [];
+    const v = vs[i] || vs[0];
+    if (!v) { tEredmeny.replaceChildren(hibaSor('nem jött változat')); return; }
+    const valto = el('section', { class: 'ut-osszeg ut-terv-fej' },
+      el('div', { class: 'ut-terv-cim' }, el('b', {}, `${vs.length} változat: ${r.hely || ''}`),
+        el('span', { class: 'halk' }, ` ${lsz(r)} · ${napFmt(r.tol)} → ${napFmt(r.ig)}`)),
+      el('div', { class: 'ut-chipek', role: 'group', 'aria-label': 'Változatok' }, vs.map((x, j) => el('button', {
+        type: 'button', class: `ut-chip${j === i ? ' be' : ''}`, 'aria-pressed': String(j === i), onclick: () => valtozatokRajzol(r, j),
+      }, `${x.jel}) ${(x.sorrend || []).join(' → ') || x.szakaszok || ''} · ${ft(x.osszesen_foldi_uttal_huf || x.osszesen_huf)}${x.jel === r.ajanlott_valtozat ? ' ⭐' : ''}`))),
+      el('small', { class: 'halk' }, `${v.jel}) ${v.sorrend_szoveg || v.szakaszok || ''} — ${v.miert || ''}`),
+      (r.tippek || []).map((t) => el('div', { class: 'halk' }, `💡 ${t}`)));
+    const k = v.korut || v;              // a mentett eredményben teljes körút, az ügynöki válaszban tömör
+    korutRajzol({ repulo: r.repulo, felnott: r.felnott, utazok: r.utazok, tol: r.tol, ig: r.ig, ...k,
+      kereses_id: r.kereses_id, kereses: r.kereses, _elotte: [valto], _szulo: r });
+  }
+
   function korutRajzol(r) {
-    utolsoR = r;
+    utolsoR = r._szulo || r;
     aktivId = r.kereses_id || r.kereses?.id || null;
     if (aktivId) { allapot.utolso = aktivId; ment(); }
     tKorabbiLista.querySelectorAll('.ut-korabbi-sor').forEach((b) => b.classList.toggle('be', String(aktivId) === b.dataset.id));
@@ -684,23 +740,31 @@ export function utazasRajzol(cel, h) {
     const allomasok = r.allomasok || [];
     const szint = Object.entries(r.szintenkent_osszesen || {}).filter(([, x]) => x.teljes)
       .map(([nev, x]) => `${nev} ${ft(x.osszesen_huf)}`).join(' · ');
-    const resz = [el('section', { class: 'ut-osszeg ut-terv-fej' },
+    const resz = [...(r._elotte || []), el('section', { class: 'ut-osszeg ut-terv-fej' },
       el('div', { class: 'ut-terv-cim' }, el('b', {}, `Körút: ${allomasok.map((a) => a.hely).join(' → ')}`),
         el('span', { class: 'halk' }, ` ${n} · ${napFmt(r.tol)} → ${napFmt(r.ig)}`)),
       el('div', { class: `ut-itelet ${r.teljes ? 'jo' : 'csomag'}` },
-        `Összesen ${ft(r.osszesen_huf)} (${n}): repülő ${ft(r.repulo_huf)} + szállás ${ft(r.szallas_osszesen_huf)}`,
+        `Összesen ${ft(r.osszesen_foldi_uttal_huf || r.osszesen_huf)} (${n}): repülő ${ft(r.repulo_huf)} + szállás ${ft(r.szallas_osszesen_huf)}`
+          + (r.foldi_ut_huf ? ` + földi út, komp ${ft(r.foldi_ut_huf)}` : ''),
         r.teljes ? '' : ' — nem teljes, a hiányt lent mondom ki'),
       szint ? el('small', { class: 'halk' }, `Szintenként: ${szint}`) : null)];
     if (rep.ar_fo_huf) resz.push(repuloKartya(r, rep, n));
+    const foldi = [...(r.foldi_ut || [])];           // az állomásra vivő szakasz az állomás előtt, a hazaút a végén
+    const odaviv = (hely) => { const j = foldi.findIndex((f) => f.hova === hely); return j >= 0 ? foldi.splice(j, 1)[0] : null; };
     allomasok.forEach((a, i) => {
+      const be = odaviv(a.hely);
+      if (be) resz.push(foldiKartya(be));
       const k = el('section', { class: 'ut-kartya' }, fej('🏨', `${i + 1}. ${a.hely}`, `${napFmt(a.checkin)} → ${napFmt(a.checkout)} · ${a.ej} éj`));
       if (!a.ajanlott) k.append(hibaSor(a.hiba || 'erre az állomásra nem jött szállás'));
       else {
         k.append(allomasHotel(a.ajanlott, true));
         for (const x of Object.values(a.szintek || {})) if (x && x.szallas !== a.ajanlott.szallas) k.append(allomasHotel(x, false));
       }
+      const prog = programokSor(a);
+      if (prog) k.append(prog);
       resz.push(k);
     });
+    foldi.forEach((f) => resz.push(foldiKartya(f)));
     const megj = [...(r.hianyok || []).map((h) => el('div', { class: 'ut-hiba' }, h)),
       ...(r.megjegyzesek || []).map((t) => el('div', {}, t)),
       (r.nincs_benne || []).length ? el('div', {}, `Nincs az összegben: ${r.nincs_benne.join(' · ')}`) : null,
@@ -711,6 +775,7 @@ export function utazasRajzol(cel, h) {
   }
 
   function tervRajzol(r) {
+    if (r?.muvelet === 'valtozatok') { valtozatokRajzol(r); return; }
     if (r?.muvelet === 'korut') { korutRajzol(r); return; }
     utolsoR = r;
     // a megnyitott keresés lesz az űrlap: a „módosítás” ebből indul (12-07: a Chania-eredmény fölött Palermo állt)
