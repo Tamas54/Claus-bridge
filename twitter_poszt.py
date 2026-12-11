@@ -30,6 +30,13 @@ az `en(metrika=True)` a követőszámot is hozza (`public_metrics`). Az önkiszo
 akkor válaszolhat, ha a szerző megemlítette, vagy idézte egy posztját (docs.x.com, „summoned replies”, 2026-02-23):
 a 403-at a `_hiba_szoveg` kimondja, a HOG idézetre esik vissza, és a telefon-linket adja.
 
+KÉTNYELVŰ PÁR (2026-12-11, Faber #39): a közlés-figyelő tervezetei párban állnak (`kozles:<kulcs>:en` és `:hu`). Eddig
+két külön kártya volt, két külön jóváhagyással; a US CPI-nél (12-10) a magyar 23:23-kor, az angol 00:24-kor ment ki,
+és a Kommandant ismétlésnek látta. Most a pár EGY jóváhagyással megy ki (`dont`): a jóváhagyott tervezet után a pár
+többi függő tagja is, egy foglalással (a napi plafon az egész párra számol: ha nem fér bele, egyik sem megy ki). Ha az
+első poszt bukik, a párja sem megy ki (függő marad). A „nem posztoltuk már ki?” kérdésre (válasz a poszt értesítésére) a
+kód felel a tweet-naplóból, LLM nélkül (`ismetles_kezel`): ismétlés-e, vagy a kétnyelvű pár másik fele.
+
 KERET: napi plafon `TWITTER_NAPI_MAX` (alap 10, a budapesti naptári napra; a tweet és a HOG KÖZÖS keretből), túllépésnél
 kimondott hiba, a tervezet függő marad. A plafont ugyanaz az UPDATE nézi, ami foglal (két egyidejű jóváhagyás sem lépi át). Ár: használatalapú,
 ~0,01 $/tweet.
@@ -418,6 +425,42 @@ def cim(szoveg: str) -> str:
     return s if len(s) <= 90 else s[:89].rstrip() + "…"
 
 
+#: Ezeknek a forrásoknak a tervezetei nyelvi párt alkotnak: `source_message_id = <forrás>:<kulcs>:<nyelv>` — ugyanaz a
+#: forrás és kulcs, más nyelv (a közlés-figyelő: `kozles:<kulcs>:en` és `kozles:<kulcs>:hu`).
+PAR_FORRASOK = ("kozles",)
+_PAR = re.compile(r"^(?P<csoport>(?:" + "|".join(map(re.escape, PAR_FORRASOK)) + r"):.+):(?P<nyelv>[a-z]{2})$")
+NYELV_NEV = {"hu": "magyar", "en": "angol"}
+
+
+def par_csoport(source_message_id) -> tuple[str, str] | None:
+    """(a pár csoportja, a nyelv), ha a tervezet egy nyelvi pár tagja; különben None."""
+    m = _PAR.match(str(source_message_id or ""))
+    return (m.group("csoport"), m.group("nyelv")) if m else None
+
+
+def _par_tagok(conn, draft_id: int, source_message_id) -> list[dict]:
+    """A pár TÖBBI tagja (bármilyen állapotban), id szerint: {"id", "nyelv", "status", "szoveg", "payload"}."""
+    pc = par_csoport(source_message_id)
+    if not pc:
+        return []
+    elotag = pc[0] + ":"
+    sorok = conn.execute("SELECT id, status, payload_json, source_message_id FROM action_drafts WHERE kind = ? AND "
+                         "id != ? AND substr(source_message_id, 1, ?) = ? ORDER BY id",
+                         (KIND, int(draft_id), len(elotag), elotag)).fetchall()
+    ki = []
+    for r in sorok:
+        tag = par_csoport(r["source_message_id"])
+        if tag and tag[0] == pc[0]:
+            p = _payload(r)
+            ki.append({"id": int(r["id"]), "nyelv": tag[1], "status": r["status"], "szoveg": str(p.get("szoveg") or ""),
+                       "payload": p})
+    return ki
+
+
+def nyelv_nev(nyelv: str) -> str:
+    return NYELV_NEV.get(nyelv, (nyelv or "").upper())
+
+
 def tervezet(get_db, szoveg: str, link: str = "", *, forras: str, source_message_id: str, chat_id: str = "") -> dict:
     """Tweet-TERVEZET a meglévő `action_drafts`-ba (pending). Nem posztol. → az eszköz válasza (dict)."""
     link = str(link or "").strip()
@@ -429,6 +472,8 @@ def tervezet(get_db, szoveg: str, link: str = "", *, forras: str, source_message
         return {"error": hiba, "karakter": hossz(s)}
     n = hossz(s)
     payload = {"szoveg": s, "link": link, "karakter": n, "details": s, "forras": forras, "chat_id": str(chat_id or "")}
+    if par_csoport(source_message_id):
+        payload["par"] = par_csoport(source_message_id)[0]   # a kabin kártyája kimondja: a párjával együtt megy ki
     conn = get_db()
     try:
         schema_biztosit(conn)
@@ -474,12 +519,15 @@ def _frissit(conn, did: int, statusz: str, decided_at: str, ujdonsag: dict) -> N
 
 async def dont(get_db, draft_id: int, dontes: str, *, ertesit=None, ki: str = "kabin", kliens=None) -> dict:
     """A Kommandant döntése egy tweet-tervezetről: 'approve' → posztol, 'reject' → elveti (POST nélkül).
-    `ertesit(chat_id, szoveg)` [async]: az eredmény a Feldwebel-szálba és a Telegramra (a hívó köti be)."""
+    `ertesit(chat_id, szoveg)` [async]: az eredmény a Feldwebel-szálba és a Telegramra (a hívó köti be).
+    KÉTNYELVŰ PÁR (12-11): a jóváhagyás a pár többi függő tagját is kiposztolja (egy foglalás, egy értesítés); az
+    elvetés csak a megnevezett tervezetet veti el."""
     if dontes not in ("approve", "reject"):
         return {"error": "a döntés 'approve' vagy 'reject'"}
+    par: list[dict] = []
     conn = get_db()
     try:
-        sor = conn.execute("SELECT id, kind, status, payload_json FROM action_drafts WHERE id = ?",
+        sor = conn.execute("SELECT id, kind, status, payload_json, source_message_id FROM action_drafts WHERE id = ?",
                            (int(draft_id),)).fetchone()
         if not sor or sor["kind"] != KIND:
             return {"error": f"nincs ilyen tweet-tervezet: #{draft_id}"}
@@ -500,17 +548,27 @@ async def dont(get_db, draft_id: int, dontes: str, *, ertesit=None, ki: str = "k
         if hiba:
             return {"error": hiba, "draft_id": int(draft_id), "status": "pending", "posztolva": False}
         plafon = napi_max()
-        # FOGLALÁS egy utasításban: csak függőből, és csak ha a mai (kiment + épp kimenő) szám a plafon alatt van
+        # KÉTNYELVŰ PÁR (12-11): a pár többi FÜGGŐ tagja ugyanebben a jóváhagyásban megy ki
+        par = [t for t in _par_tagok(conn, int(draft_id), sor["source_message_id"]) if t["status"] == "pending"]
+        n = 1 + len(par)
+        # FOGLALÁS egy utasításban: csak függőből, és csak ha a mai (kiment + épp kimenő) szám mellé az egész pár befér
         cur = conn.execute(
             "UPDATE action_drafts SET status = 'approved', decided_at = ? WHERE id = ? AND status = 'pending' AND "
             f"(SELECT COUNT(*) FROM action_drafts WHERE kind IN {PLAFON_KINDS!r} AND status IN ('approved', 'created') "
-            "AND decided_at >= ?) < ?", (most, int(draft_id), _nap_kezdet(), plafon))
+            "AND decided_at >= ?) < ?", (most, int(draft_id), _nap_kezdet(), plafon - n + 1))
+        if cur.rowcount == 1:
+            # ugyanabban a tranzakcióban (az első UPDATE óta az írászár nálunk van): a pár tagjai is lefoglalva; amit
+            # közben más már elvitt (állapota nem függő), az kimarad
+            par = [t for t in par if conn.execute(
+                "UPDATE action_drafts SET status = 'approved', decided_at = ? WHERE id = ? AND status = 'pending'",
+                (most, t["id"])).rowcount == 1]
         conn.commit()
         if cur.rowcount != 1:
             allapot = conn.execute("SELECT status FROM action_drafts WHERE id = ?", (int(draft_id),)).fetchone()[0]
             if allapot == "pending":
+                parszoveg = f"; a kétnyelvű pár {n} helyet kér, és csak együtt megy ki" if n > 1 else ""
                 return {"error": f"elérted a napi plafont: ma már {napi_szam(conn)} tweet ment ki (TWITTER_NAPI_MAX="
-                                 f"{plafon}) — a tervezet függő marad, holnap jóváhagyható",
+                                 f"{plafon}{parszoveg}) — a tervezet függő marad, holnap jóváhagyható",
                         "draft_id": int(draft_id), "status": "pending", "posztolva": False}
             return {"error": f"a #{draft_id} tervezet már nem vár döntésre (állapot: {allapot})",
                     "draft_id": int(draft_id), "status": allapot}
@@ -531,10 +589,21 @@ async def dont(get_db, draft_id: int, dontes: str, *, ertesit=None, ki: str = "k
             uzenet = (f"❌ Nem ment ki a tweet (#{draft_id}): {res.get('error')}\n"
                       f"A tervezet a kabin munkapadján maradt, újra jóváhagyható.")
             statusz = "pending"
+            if par:
+                # az első bukott: a párja sem megy ki egyedül (a foglalás visszaadva, a tervezet függő marad)
+                for t in par:
+                    conn.execute("UPDATE action_drafts SET status = 'pending', decided_at = '' WHERE id = ? AND "
+                                 "status = 'approved'", (t["id"],))
+                tagok = ", ".join("#{} {}".format(t["id"], nyelv_nev(t["nyelv"])) for t in par)
+                uzenet += f"\nA párját ({tagok}) sem posztoltam: a kétnyelvű pár együtt megy ki."
         conn.commit()
     finally:
         conn.close()
-    logger.info("twitter_poszt: #%s %s (%s)", draft_id, "KIMENT" if statusz == "created" else "bukott", ki)
+    par_ki = await _par_posztol(get_db, par, most, ki, kliens) if (par and res.get("ok")) else []
+    if par_ki:
+        uzenet += "".join(_par_sor(t) for t in par_ki)
+    logger.info("twitter_poszt: #%s %s (%s)%s", draft_id, "KIMENT" if statusz == "created" else "bukott", ki,
+                f" + pár: {[(t['draft_id'], t['posztolva']) for t in par_ki]}" if par_ki else "")
     if ertesit:
         try:
             await ertesit(str(p.get("chat_id") or ""), uzenet)
@@ -545,7 +614,39 @@ async def dont(get_db, draft_id: int, dontes: str, *, ertesit=None, ki: str = "k
         out.update(url=res["url"], tweet_id=res["id"])
     else:
         out.update(error=res.get("error"), x_status=res.get("status"))
+    if par_ki:
+        out["par"] = [{k: t[k] for k in ("draft_id", "nyelv", "posztolva", "url", "error") if t.get(k) is not None}
+                      for t in par_ki]
+        out["urlek"] = [res["url"]] + [t["url"] for t in par_ki if t.get("url")]
     return out
+
+
+async def _par_posztol(get_db, par: list[dict], most: str, ki: str, kliens) -> list[dict]:
+    """A lefoglalt (approved) pártagok kiposztolása, egymás után. Bukásnál a tag függő marad a hibával."""
+    ki_lista = []
+    for t in par:
+        r = await posztol(t["szoveg"], kliens=kliens)
+        conn = get_db()
+        try:
+            if r.get("ok"):
+                _frissit(conn, t["id"], "created", most, {"tweet_id": r["id"], "url": r["url"], "posztolva": _iso(),
+                                                          "jovahagyta": f"{ki} (a pár)"})
+            else:
+                _frissit(conn, t["id"], "pending", "", {"utolso_hiba": r.get("error"), "utolso_proba": _iso(),
+                                                        "utolso_status": r.get("status")})
+            conn.commit()
+        finally:
+            conn.close()
+        ki_lista.append({"draft_id": t["id"], "nyelv": t["nyelv"], "szoveg": t["szoveg"],
+                         "posztolva": bool(r.get("ok")), "url": r.get("url"), "error": r.get("error")})
+    return ki_lista
+
+
+def _par_sor(t: dict) -> str:
+    if t["posztolva"]:
+        return f"\n\n🐦 {_az(nyelv_nev(t['nyelv']), nagy=True)} párja is kiment: {t['url']}\n«{t['szoveg']}»"
+    return (f"\n\n❌ {_az(nyelv_nev(t['nyelv']), nagy=True)} párja (#{t['draft_id']}) nem ment ki: {t['error']}\n"
+            f"A tervezet a kabin munkapadján maradt, újra jóváhagyható.")
 
 
 # ══ A FELDWEBEL-SZÁL ÉS A KIFEJEZETT MONDAT ════════════════════════════════
@@ -613,13 +714,149 @@ def _lista_szoveg(tervezetek: list[dict], n: int = 3) -> str:
     return "; ".join(f"#{t['id']} «{cim(t['szoveg'])[:60]}»" for t in tervezetek[:n])
 
 
+# ══ „NEM POSZTOLTUK MÁR KI?” (2026-12-11, Faber #39) ═══════════════════════
+#: A Kommandant 12-11 00:24-kor a kiment angol US CPI-posztra válaszolva megkérdezte: „Ezt nem posztoltuk már ki?” — és
+#: nem kapott választ: az idézett link szavaira („echolotnews…/agora/…”) az Echolot-szerkesztési útmutató töltődött be,
+#: és a modell annak kérdéseit tette fel. A kérdés adatból eldönthető: a kód felel a tweet-naplóból (az `action_drafts`
+#: kiment tweetjei), LLM nélkül — ismétlés-e (ugyanaz a szöveg vagy link), vagy a kétnyelvű pár másik fele.
+_STATUS_ID = re.compile(r"x\.com/i/status/(\d+)")
+#: egymagában is az ismétlésre kérdez („dupla?”, „kétszer ment?”)
+_ISMETLES_SZO = frozenset({"ketszer", "dupla", "duplan", "duplazva", "duplikalt", "ismetles", "ismetlodik", "ismetelt",
+                           "ismeteltuk"})
+#: csak a kimenetel szavával együtt („már kiment?”, „megint kiment?”) — magában a tartalomra is kérdezhet („megint 3,7%?”)
+_MAR_SZO = frozenset({"mar", "ujra", "ismet", "megint", "ugyanaz", "ugyanezt", "ugyanazt"})
+_KIMENT_TO = ("kiment", "kiposzt", "poszt", "tweet", "twit", "kitett", "kirakt", "kikuldt", "elkuldt")
+#: a felszólítás (posztold / posztoljuk ki újra) nem kérdés arról, hogy ismétlés volt-e
+_PARANCS_TO = ("posztolj", "posztold", "kiposztolj", "kiposztold", "tedd", "kuldd", "rakd")
+ISMETLES_MAX_SZO = 20
+ISMETLES_ABLAK = 300
+
+
+def ismetles_kerdes(sajat: str) -> bool:
+    """A Kommandant saját szava egy kiment posztról azt kérdezi-e, hogy ismétlés-e („nem posztoltuk már ki?”, „ez
+    megint kiment?”, „duplán ment?”). Rövid kérdés kell; a felszólítás (posztold, posztoljuk ki újra) nem ilyen."""
+    s = _ekezet_nelkul(sajat)
+    szavak = re.findall(r"[a-z]+", s)
+    if not szavak or len(szavak) > ISMETLES_MAX_SZO or any(w.startswith(_PARANCS_TO) for w in szavak):
+        return False
+    if not ("?" in s or {"nem", "vajon", "ugye"} & set(szavak)):
+        return False
+    if _ISMETLES_SZO & set(szavak):
+        return True
+    return bool(_MAR_SZO & set(szavak)) and any(w in ("ki", "ment") or w.startswith(_KIMENT_TO) for w in szavak)
+
+
+def _az(szo: str, *, nagy: bool = False) -> str:
+    """A névelő a szó elé („az angol”, „a magyar”); `nagy`: mondat elején."""
+    n = "az" if _ekezet_nelkul(szo[:1]) in "aeiou" and szo else "a"
+    return f"{n.capitalize() if nagy else n} {szo}"
+
+
+def _kiment_tweetek(conn) -> list[dict]:
+    """A kiment tweetek a naplóból, a legfrissebb elöl (legfeljebb `ISMETLES_ABLAK`)."""
+    sorok = conn.execute("SELECT id, source_message_id, payload_json, decided_at FROM action_drafts WHERE kind = ? AND "
+                         "status = 'created' ORDER BY id DESC LIMIT ?", (KIND, ISMETLES_ABLAK)).fetchall()
+    ki = []
+    for r in sorok:
+        p = _payload(r)
+        ki.append({"id": int(r["id"]), "smid": str(r["source_message_id"] or ""), "tweet_id": str(p.get("tweet_id") or ""),
+                   "url": str(p.get("url") or ""), "szoveg": str(p.get("szoveg") or ""), "link": str(p.get("link") or ""),
+                   "ido": str(p.get("posztolva") or r["decided_at"] or "")})
+    return ki
+
+
+def _ido_bp(iso: str) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    from zoneinfo import ZoneInfo
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Europe/Budapest"))
+
+
+def _ido_szoveg(iso: str, *, kor: bool = False) -> str:
+    """„12-10 23:23” (Budapest), `kor`-ral „12-10 23:23-kor”; ismeretlen időnél „ismeretlen időpontban”."""
+    d = _ido_bp(iso)
+    return (f"{d:%m-%d %H:%M}" + ("-kor" if kor else "")) if d else "ismeretlen időpontban"
+
+
+def _tartalom(szoveg: str) -> str:
+    """A szöveg a link nélkül, kisbetűvel, szóközök nélkül összevetve."""
+    return " ".join(_URL.sub(" ", unicodedata.normalize("NFC", szoveg or "")).lower().split())
+
+
+def ismetles_valasz(get_db, tweet_idk: list[str]) -> str | None:
+    """A válasz a „nem posztoltuk már ki?” kérdésre a tweet-naplóból; None, ha a kérdezett poszt nincs a naplóban."""
+    conn = get_db()
+    try:
+        tweetek = _kiment_tweetek(conn)
+    finally:
+        conn.close()
+    cel = next((t for i in tweet_idk for t in tweetek if t["tweet_id"] == i), None)
+    if cel is None:
+        return None
+    tobbi = [t for t in tweetek if t["id"] != cel["id"]]
+    dupla = [t for t in tobbi if (_tartalom(t["szoveg"]) and _tartalom(t["szoveg"]) == _tartalom(cel["szoveg"]))
+             or (cel["link"] and t["link"] == cel["link"])]
+    forras = "Forrás: a Bridge tweet-naplója (a kiment tervezetek)."
+    if dupla:
+        d = dupla[-1]                         # a legkorábbi ugyanilyen
+        mi = "szöveg" if _tartalom(d["szoveg"]) == _tartalom(cel["szoveg"]) else "link"
+        return (f"Igen, ez ismétlés. Ugyanez a {mi} {_ido_szoveg(d['ido'], kor=True)} már kiment: {d['url']}. "
+                f"A mostani poszt {_ido_szoveg(cel['ido'], kor=True)} ment ki: {cel['url']}. {forras}")
+    pc = par_csoport(cel["smid"])
+    par = [t for t in tobbi if pc and par_csoport(t["smid"]) and par_csoport(t["smid"])[0] == pc[0]
+           and par_csoport(t["smid"])[1] != pc[1]]
+    if par:
+        sorok = [f"Nem ismétlés. Ez {_az(nyelv_nev(pc[1]))} poszt ({_ido_szoveg(cel['ido'])}, {cel['url']})."]
+        for t in par:
+            sorok.append(f"{_az(nyelv_nev(par_csoport(t['smid'])[1]), nagy=True)} párja "
+                         f"{_ido_szoveg(t['ido'], kor=True)} ment ki: {t['url']}.")
+        sorok.append("A közlés-adat posztjai két nyelven, párban mennek ki, mindegyik a saját nyelvű "
+                     "Agora-közleményre linkel.")
+        idok = [d for d in (_ido_bp(x["ido"]) for x in [cel, *par]) if d]
+        if len(idok) > 1 and (max(idok) - min(idok)).total_seconds() > 300:
+            perc = round((max(idok) - min(idok)).total_seconds() / 60)
+            sorok.append(f"A kettő között {perc} perc telt el, mert a két tervezetet külön hagytad jóvá. Mostantól egy "
+                         f"jóváhagyás a párt együtt posztolja.")
+        return " ".join(sorok + [forras])
+    return (f"Nem ismétlés. Ezzel a szöveggel és linkkel csak ez az egy poszt ment ki "
+            f"({_ido_szoveg(cel['ido'])}, {cel['url']}). {forras}")
+
+
+async def ismetles_kezel(ctx, szoveg: str, chat_id) -> str | None:
+    """A Feldwebel elején, LLM nélkül: válasz egy kiment poszt értesítésére („Ezt nem posztoltuk már ki?”) → a kód
+    felel a tweet-naplóból. → a válasz szövege (elküldve és az előzménybe írva), vagy None (megy tovább a modellhez).
+    Sosem dob: a hibája a rendes kört nem állíthatja meg."""
+    try:
+        import kerelem_irany
+        tweet_idk = _STATUS_ID.findall(kerelem_irany.idezet(szoveg))
+        if not tweet_idk or not ismetles_kerdes(kerelem_irany.sajat_szoveg(szoveg)):
+            return None
+        valasz = ismetles_valasz(ctx.get_db, tweet_idk)
+    except Exception as e:  # noqa: BLE001 — a horog sosem dob: a modell felel helyette
+        logger.warning("twitter_poszt: az ismétlés-kérdés nem dönthető el kódból: %s", _tisztit(e))
+        return None
+    if valasz is None:
+        return None
+    from html import escape as html_escape
+
+    from cimzett import fejlec as cim_fejlec
+    from feldwebel.history import add_message
+    add_message(chat_id, "user", szoveg)
+    await ctx.telegram_push(f"{cim_fejlec('feldwebel')}\n\n{html_escape(valasz)}")
+    add_message(chat_id, "assistant", valasz, "feldwebel")
+    return valasz
+
+
 async def kezel(ctx, szoveg: str, chat_id) -> str | None:
     """A Feldwebel elején, LLM nélkül: ha az üzenet a KIFEJEZETT mondat, a kód dönt (posztol, vagy kimondja, miért
-    nem). → a válasz szövege (elküldve és az előzménybe írva), vagy None, ha az üzenet nem ilyen."""
+    nem); ha egy kiment poszt értesítésére kérdez rá, hogy ismétlés-e, a kód felel (`ismetles_kezel`). → a válasz
+    szövege (elküldve és az előzménybe írva), vagy None, ha az üzenet nem ilyen."""
     from html import escape as html_escape
     idezet = kifejezett(szoveg)
     if idezet is None:
-        return None
+        return await ismetles_kezel(ctx, szoveg, chat_id)
     from cimzett import fejlec as cim_fejlec
     from feldwebel.history import add_message
     add_message(chat_id, "user", szoveg)
