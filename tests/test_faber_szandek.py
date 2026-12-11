@@ -246,3 +246,22 @@ def test_feldwebel_kerdezett_a_tortenetbol(telegram):
     assert server._feldwebel_kerdezett("43") is False      # régi kérdés
     assert server._feldwebel_kerdezett("44") is False      # nem kérdés
     assert server._feldwebel_kerdezett("99") is False      # nincs előzmény
+
+
+def test_feldwebel_mehet_kerese_kerdojel_nelkul(telegram):
+    """12-11: a Feldwebel a tervezet végén kér, nem kérdez — a 16:03-as „Oké mehet” így a Faberhez ment."""
+    get_db, _ = telegram
+    from datetime import datetime, timezone
+    most = datetime.now(timezone.utc).isoformat()
+    c = get_db()
+    for chat, szoveg in (("50", "Itt a tervezet. Nem küldtem el.\n\nSzia!\n\nHa jó, mondd: „mehet\". A válasz a "
+                                "levél szálába megy."),
+                         ("51", "**Ma 16:20, Signalon hívom X Y-t.**\n\nMondd, hogy **„mehet”**, és jóváhagyom."),
+                         ("52", "Elküldtem, a levél ment.")):
+        c.execute("INSERT INTO telegram_history (chat_id, role, content, timestamp) VALUES (?,'assistant',?,?)",
+                  (chat, szoveg, most))
+    c.commit()
+    c.close()
+    assert server._feldwebel_kerdezett("50") is True
+    assert server._feldwebel_kerdezett("51") is True
+    assert server._feldwebel_kerdezett("52") is False

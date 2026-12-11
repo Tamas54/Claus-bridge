@@ -125,6 +125,46 @@ def test_igazit_sosem_dob(monkeypatch):
     assert K.igazit(sz, "Faber, javítsd") == sz
 
 
+
+# ── 2b. Jóváhagyás egy Bridge-ügynök üzenetére (12-11) ──────────────────
+# A mai három eset: a Kommandant a Feldwebel hívástervezetére a Telegram „Válasz” gombjával felelt. Az idézetben állt a
+# „#6-os hívás” / „A #6 tervezet”: a felismerő kérelemszámnak és Faber-jelnek vette, a jóváhagyás a Faberhez ment
+# („Faber #6: nincs mit eldönteni”), a hívás nem indult el. (A név kitalált: a repó nyilvános.)
+HIVAS_16_15 = ("16:15kor" + ELOTAG + "🪖 FELDWEBEL · Sonnet 5.5\n\nA #6-os hívás tervezetként megvan, és most 16:13 "
+               "van. Az időpont (ma 16:20) még a jövőben van, ezért nem kell újraterveznem.\n\n**Ma 16:20, Signalon "
+               "hívom X Y-t.**\n\nMondd, hogy **„mehet”**, és jóváhagyom. Ha még az indu…»)")
+HIVAS_17_40 = ("Mehet, 17:40-kor" + ELOTAG + "🪖 FELDWEBEL · Sonnet 5.5\n\nAzért nem hívtam, mert a hívás sosem "
+               "indult el. Az én hibám.\n\nA #6 tervezet azóta is jóváhagyásra vár, és nem is ütemeztem be. Most 17:35 "
+               "van, így a 16:20 régen elmúlt.\n\nHa most hívjam, mondd, hogy **„mehet”**…»)")
+
+
+@pytest.mark.parametrize("szoveg", [HIVAS_16_15, HIVAS_17_40])
+def test_a_feldwebelnek_adott_jovahagyas_a_bridge_e(szoveg):
+    assert K.bridge_valasz(szoveg)
+    assert K.igazit({"szandek": "jovahagy", "szoveg": szoveg, "repo": None, "kerelem": 6}, szoveg) is None
+    assert K.igazit({"szandek": "elvet", "szoveg": szoveg, "repo": None, "kerelem": None}, szoveg) is None
+
+
+def test_a_kimondott_faber_jel_a_faberhez_viszi_de_a_szam_a_sajat_szavakbol_jon():
+    sz = "Faber, mehet" + HIVAS_17_40[len("Mehet, 17:40-kor"):]
+    d = K.igazit({"szandek": "jovahagy", "szoveg": sz, "repo": None, "kerelem": 6}, sz)
+    assert d["szandek"] == "jovahagy" and d["kerelem"] is None         # a #6 az idézeté, nem a Kommandanté
+    sz = "a #41-et élesítsd" + HIVAS_17_40[len("Mehet, 17:40-kor"):]
+    d = K.igazit({"szandek": "jovahagy", "szoveg": sz, "repo": None, "kerelem": 6}, sz)
+    assert d["szandek"] == "jovahagy" and d["kerelem"] == 41
+
+
+def test_a_faber_kartyajara_adott_mehet_a_faberhez_megy_a_kartya_szamaval():
+    sz = "mehet" + ELOTAG + "🔧 Faber #41: kész, nézd meg — [Mehet] vagy [Mégse]»)"
+    assert not K.bridge_valasz(sz)
+    d = K.igazit({"szandek": "jovahagy", "szoveg": sz, "repo": None, "kerelem": 41}, sz)
+    assert d == {"szandek": "jovahagy", "szoveg": sz, "repo": None, "kerelem": 41}
+
+
+def test_idezet_nelkuli_jovahagyas_valtozatlan():
+    d = K.igazit({"szandek": "jovahagy", "szoveg": "mehet", "repo": None, "kerelem": None}, "mehet")
+    assert d["szandek"] == "jovahagy"
+
 # ── 3. Bekötés: a Telegram-út, a kabin Faber-ablaka, a Feldwebel faber-eszköze ──
 
 import server  # noqa: E402
@@ -216,3 +256,18 @@ def test_feldwebel_faber_eszkoze_repo_nelkul_bridge(monkeypatch, get_db):
                           kor={"chat_id": "42", "text": "nézd meg a PDF-eket"})
     responder._faber_uzen({"tipus": "kivansag", "szoveg": "x", "repo": "statdata"}, ctx, kor=None)
     assert [a["repo"] for a in _relay_adat(get_db)] == ["bridge", "memoria-rag", "statdata"]
+
+
+def test_telegram_mai_hivas_jovahagyas_a_bridge_be_megy(monkeypatch, telegram):
+    """A 12-11-i 17:35-ös eset végig a Telegram-úton: a felismerő (Haiku) jóváhagyást és kérelemszámot (6) adott —
+    most a Bridge-be (Feldwebel) megy, nem a Faberhez."""
+    get_db, pushed = telegram
+
+    async def haiku(text, **kw):
+        return {"szandek": "jovahagy", "szoveg": text, "repo": None, "kerelem": 6}
+    monkeypatch.setattr(server.faber_relay, "szandek", haiku)
+    _run(server._handle_telegram_message(HIVAS_17_40, "42"))
+    assert _relay_adat(get_db) == []
+    sorok = get_db().execute("SELECT recipient FROM messages").fetchall()
+    assert [r["recipient"] for r in sorok] == ["bridge"]
+    assert faber_relay.NYUGTA["jovahagy"] not in pushed

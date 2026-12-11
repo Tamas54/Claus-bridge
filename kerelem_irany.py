@@ -151,6 +151,8 @@ def igazit(sz: dict | None, szoveg: str) -> dict | None:
     * a puszta megszólításból nem lesz kívánság: ÁLLAPOT (a Faber egy mondatban felel, kérelmet nem nyit);
     * a kívánság repója determinisztikus (`repo_dontes`), a modell javaslata helyett (a többi szándéknál a repó nem
       számít, változatlan).
+    * egy Bridge-ügynök (Feldwebel…) üzenetére adott jóváhagyás/elvetés a Bridge-é (None), ha a Kommandant SAJÁT
+      szavaiban nincs Faber-jel (név, „élesít”, kérelemszám); a kérelemszám ilyenkor csak a saját szavakból jöhet.
     Az önfejlesztő kérés (`mod: fejleszt|epit`) szándéka nem változik. Sosem dob: hibánál a bemenet megy tovább."""
     if not sz:
         return sz
@@ -161,6 +163,18 @@ def igazit(sz: dict | None, szoveg: str) -> dict | None:
             logger.info("kerelem_irany: puszta megszólítás → állapot (nem kérelem): %r", sajat_szoveg(szoveg)[:80])
         if ki.get("szandek") == "kivansag":     # a repó csak a kívánságnál számít (élesítés, állapot: a kérelemé)
             ki["repo"] = repo_dontes(szoveg)
+        if ki.get("szandek") in ("jovahagy", "elvet", "vissza") and bridge_valasz(szoveg):
+            # 12-11: a Feldwebel hívástervezetére adott „Mehet, 17:40-kor” a Faberhez ment, mert az IDÉZETBEN állt a
+            # „#6-os hívás” — a felismerő kérelemszámnak és Faber-jelnek vette. A Bridge-ügynök üzenetére adott
+            # válaszban a Faber-jel és a kérelemszám csak a Kommandant SAJÁT szavaiból jöhet.
+            from faber_relay import _faber_jel, _kerelem_szam
+            sajat = sajat_szoveg(szoveg)
+            if ki.get("kerelem") is not None and str(ki["kerelem"]) not in sajat:
+                ki["kerelem"] = _kerelem_szam(sajat)
+            if ki["szandek"] in ("jovahagy", "elvet") and not _faber_jel(sajat):
+                logger.info("kerelem_irany: válasz egy Bridge-ügynöknek, Faber-jel nélkül → a Feldwebelé: %r",
+                            sajat[:80])
+                return None
         return ki
     except Exception as e:  # noqa: BLE001
         logger.warning("kerelem_irany.igazit: hiba (%s) — a szándék változatlan", type(e).__name__)

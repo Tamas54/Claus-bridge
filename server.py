@@ -12743,9 +12743,15 @@ _telegram_state = {"last_update_id": 0}
 TELEGRAM_POLL_INTERVAL = 5  # seconds
 
 
+#: 12-11: a Feldwebel a tervezet végén nem kérdez, hanem kér: „Ha jó, mondd: „mehet”.” / „Mondd, hogy „mehet”, és
+#: jóváhagyom.” Kérdőjel nélkül a Kommandant 16:03-as „Oké mehet”-je a Faberhez ment, a levél nem ment el.
+_MEHET_KERES = _re_module.compile(r"\bmondd\b[^\n]{0,40}?mehet", _re_module.I)
+
+
 def _feldwebel_kerdezett(chat_id: str, percen_belul: int = 30) -> bool:
-    """A Feldwebel legutóbbi válasza az elmúlt `percen_belul` percben kérdés volt-e (pl. „posztoljam?”). Ilyenkor egy
-    puszta „mehet” neki felel, nem a Fabernek (`faber_relay.szandek`). Hibánál False — sosem dob."""
+    """A Feldwebel legutóbbi válasza az elmúlt `percen_belul` percben kérdés volt-e (pl. „posztoljam?”), vagy „mehet”-et
+    kért („Ha jó, mondd: „mehet”.”). Ilyenkor egy puszta „mehet” neki felel, nem a Fabernek (`faber_relay.szandek`).
+    Hibánál False — sosem dob."""
     try:
         conn = get_db()
         try:
@@ -12756,7 +12762,10 @@ def _feldwebel_kerdezett(chat_id: str, percen_belul: int = 30) -> bool:
         finally:
             conn.close()
         from feldwebel.history import lepesek_szetvalaszt
-        if not row or row["role"] != "assistant" or "?" not in lepesek_szetvalaszt(row["content"])[0]:
+        if not row or row["role"] != "assistant":
+            return False
+        fo = lepesek_szetvalaszt(row["content"])[0]
+        if "?" not in fo and not _MEHET_KERES.search(fo):
             return False
         mikor = datetime.fromisoformat(row["timestamp"])
         if mikor.tzinfo is None:
