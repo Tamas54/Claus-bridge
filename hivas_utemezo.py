@@ -22,7 +22,10 @@ HOGYAN
    `kiadva`), egyszerre egyet. Tárcsázás előtt nyugtáz (`fut`); ha közben törölték, nem hív. A `fut` nélkül 2 percig álló
    kiadás újra kiadható (a gép `fut` nélkül soha nem tárcsáz); az időpont után 30 percig fel nem vett hívás `lejart`.
 4. EREDMÉNY (`POST /api/hivas-gep/nyugta`): kesz | nem_vette_fel | bukott | nem_engedelyezett. Nem vette fel: EGY
-   újrapróba 15 perc múlva (ha az ablakba fér), utána jelentés. Minden kimenetel jelentés a Kommandantnak a közös
+   újrapróba 15 perc múlva (ha az ablakba fér), utána jelentés. Rossz vonal (12-11: `bukott`, a hiba „nem hívok:”-kal
+   kezdődik — a gép hálózatmérése tiltotta, nem tárcsázott): 5 perc múlva újra, legfeljebb 3 tiltásig, ha az ablakba fér,
+   rövid értesítéssel („a vonal rossz volt, HH:MM-kor újra próbálom”); a 3. után a jelentés a próbák idejével.
+   Minden kimenetel jelentés a Kommandantnak a közös
    értesítőn (`csatorna_bekotes.ertesit`): mikor, meddig, mit beszéltek meg, mi maradt nyitva — néma siker nincs. Az
    összegzés Claude-dal készül (`llm_kapu.strukturalt`, közép szint); az átirat csak ehhez jön fel: nem tárolódik, naplóba
    nem kerül.
@@ -78,6 +81,12 @@ PONT_MIN, PONT_MAX = 2, 6
 PONT_KAR, CEL_KAR, NEV_MAX, HIANY_KAR = 300, 300, 80, 400
 MAX_PROBA = 2                   # egy újrapróba
 UJRA_S = 15 * 60
+#: 12-11 10:00: a gép hálózatmérése tiltotta a tárcsázást („nem hívok: a hálózat nem mérhető …”, hanghivas/__main__.py),
+#: a wifi pár percig akadozott, a jóváhagyott hívás mégis elmaradt → a hálózati tiltás múló hiba: 5 perc múlva újra,
+#: legfeljebb 3 tiltásig (a „nem vette fel” újrapróbájától külön számolva: a tiltott próba nem tárcsázott)
+HALOZAT_JEL = "nem hivok:"      # a hibaszöveg eleje, `hajt`-va
+HALOZAT_PROBA = 3
+HALOZAT_UJRA_S = 5 * 60
 HORIZONT_S = 30 * 86400
 KESES_S = 30 * 60               # az időpont után ennyivel a fel nem vett hívás lejár
 KIADVA_LEJAR_S = 120.0          # a `fut` nélküli kiadás ennyi után újra kiadható (a gép `fut` nélkül nem tárcsáz)
@@ -972,15 +981,26 @@ def _atirat(lista) -> list[tuple[str, str]]:
     return ki
 
 
-def _alap_eredmeny(sor: dict, d: dict, eredmeny: str) -> dict:
+def halozati_tiltas(d: dict) -> bool:
+    """A gép el sem indította a hívást: a hívás előtti hálózatmérés tiltotta (`bukott`, a hiba „nem hívok:”-kal
+    kezdődik). Múló hiba (rossz vonal), nem tárcsázott — újra lehet próbálni."""
+    hiba = hajt(_egysor(d.get("hiba")).lstrip("✗ "))
+    return str(d.get("eredmeny") or "") == "bukott" and hiba.startswith(HALOZAT_JEL)
+
+
+def _alap_eredmeny(sor: dict, d: dict, eredmeny: str, *, halozat: bool = False) -> dict:
     regi = sor.get("eredmeny") or {}
-    probak = list(regi.get("probak") or []) + [{"ido": _szam(d.get("kezdes"), _most()), "eredmeny": eredmeny}]
-    e = {"eredmeny": eredmeny, "probak": probak[-MAX_PROBA - 1:],
+    proba = {"ido": _szam(d.get("kezdes"), _most()), "eredmeny": eredmeny, **({"halozat": True} if halozat else {})}
+    probak = list(regi.get("probak") or []) + [proba]
+    e = {"eredmeny": eredmeny, "probak": probak[-(MAX_PROBA + HALOZAT_PROBA):],
          "perc": round(_szam(d.get("perc"), 0.0) or 0.0, 1), "koltes_usd": round(_szam(d.get("koltes_usd"), 0.0) or 0.0, 4),
          "pontok": _pontok_eredmeny(d.get("pontok")), "ok": _rovid(d.get("ok"), 200), "hiba": _rovid(d.get("hiba"), 300)}
     k = _szam(d.get("kezdes"))
     if k:
         e["kezdes"] = k
+    tiltas = int(regi.get("halozat_tiltas") or 0) + (1 if halozat else 0)
+    if tiltas:
+        e["halozat_tiltas"] = tiltas
     return e
 
 
@@ -1032,7 +1052,9 @@ def jelentes_szoveg(s: dict, *, html: bool = True) -> str:
     e = s.get("eredmeny") or {}
     fej = f"☎ Hívás #{int(s['id'])} — {x(nev_sor(s))}, Signal"
     probak = [p for p in (e.get("probak") or []) if isinstance(p, dict)]
-    idok = ", ".join(datetime.fromtimestamp(float(p["ido"]), tz=BP).strftime("%H:%M") for p in probak if p.get("ido"))
+
+    def idok(ps) -> str:
+        return ", ".join(datetime.fromtimestamp(float(p["ido"]), tz=BP).strftime("%H:%M") for p in ps if p.get("ido"))
     a = s.get("allapot")
     if a == "kesz":
         sorok = [f"{fej}: lezajlott."]
@@ -1052,9 +1074,10 @@ def jelentes_szoveg(s: dict, *, html: bool = True) -> str:
                          + x("; ".join(f"{'✓' if p.get('kesz') else '✗'} {p['pont']}" for p in e.get("pontok") or [])
                              or "—"))
         return "\n".join(sorok)
-    if a == "nem_vette_fel":
-        return (f"{fej}: nem vette fel ({idok or _kezdes_szoveg(e, s)}). Magától nem próbálom újra; szólj, ha hívjam "
-                f"később.")
+    if a == "nem_vette_fel":                    # csak a kicsöngött próbák: a rossz vonal miatt tiltott nem tárcsázott
+        csorgott = idok(p for p in probak if not p.get("halozat"))
+        return (f"{fej}: nem vette fel ({csorgott or _kezdes_szoveg(e, s)}). Magától nem próbálom újra; szólj, ha "
+                f"hívjam később.")
     if a == "lejart":
         return (f"{fej}: NEM hívtam fel — a hívógép az időpont ({_kezdes_szoveg(e, s)}) után {KESES_S // 60} percig nem "
                 f"jelentkezett (a laptop ki volt kapcsolva, vagy a hivas-gep szolgáltatás nem fut). Adj új időpontot, "
@@ -1067,10 +1090,18 @@ def jelentes_szoveg(s: dict, *, html: bool = True) -> str:
                 f"Nem ismétlem; nézd meg a telefonon.")
     ok = x(_egysor(e.get("hiba") or e.get("ok") or "ismeretlen hiba"))
     reszlet = f", {str(e.get('perc')).replace('.', ',')} perc után" if e.get("perc") else ""
+    if len(probak) > 1:
+        reszlet += f"; {len(probak)} próba: {idok(probak)}"
     sor = f"{fej}: nem sikerült ({_kezdes_szoveg(e, s)}{reszlet}): {ok}. Magától nem próbálom újra."
     if e.get("osszegzes"):
         sor += f"\nAmi elhangzott: {x(e['osszegzes'])}"
     return sor
+
+
+def halozat_ertesites(s: dict, kov: float) -> str:
+    """A rövid értesítés a Kommandantnak, ha a rossz vonal miatt újra próbáljuk."""
+    return (f"☎ Hívás #{int(s['id'])} — {escape(nev_sor(s))}: a vonal rossz volt, "
+            f"{datetime.fromtimestamp(kov, tz=BP).strftime('%H:%M')}-kor újra próbálom.")
 
 
 async def _ertesit(szoveg: str) -> None:
@@ -1092,9 +1123,22 @@ async def nyugta_feldolgoz(kid: int, d: dict) -> dict | None:
     if sor is None or sor["allapot"] not in ("fut", "kiadva"):
         return None
     eredmeny = str(d.get("eredmeny") or "")
-    e = _alap_eredmeny(sor, d, eredmeny)
+    halozat = halozati_tiltas(d)
+    e = _alap_eredmeny(sor, d, eredmeny, halozat=halozat)
     most = _most()
-    if eredmeny == "nem_vette_fel" and sor["allapot"] == "fut" and int(sor.get("proba") or 0) < MAX_PROBA:
+    if halozat and sor["allapot"] == "fut" and e["halozat_tiltas"] < HALOZAT_PROBA:
+        kov = most + HALOZAT_UJRA_S
+        if ablakban(kov) or sor.get("ablakon_kivul"):
+            s = await asyncio.to_thread(t.ujraprobal, kid, kov, e)
+            if s is not None:
+                _jelez()
+                logger.info("hivas_utemezo: #%s rossz vonal (%s/%s) — újrapróba 5 perc múlva", kid,
+                            e["halozat_tiltas"], HALOZAT_PROBA)
+                await _ertesit(halozat_ertesites(s, kov))
+                return s
+    # a „nem vette fel” egy újrapróbája a kicsöngött próbákat számolja: a hálózati tiltás nem tárcsázott
+    tarcsazott = int(sor.get("proba") or 0) - int((sor.get("eredmeny") or {}).get("halozat_tiltas") or 0)
+    if eredmeny == "nem_vette_fel" and sor["allapot"] == "fut" and tarcsazott < MAX_PROBA:
         kov = most + UJRA_S
         if ablakban(kov) or sor.get("ablakon_kivul"):
             s = await asyncio.to_thread(t.ujraprobal, kid, kov, e)
