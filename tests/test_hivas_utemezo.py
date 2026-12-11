@@ -12,7 +12,9 @@ Amit őriznek:
   4. A GÉP SORA: csak az esedékes, jóváhagyott hívás megy ki, egyszerre egy, csak a gép munkáskulcsával; `fut` nélkül
      a kiadás 2 perc után újra kiadható; a közben törölt hívásra a `fut` „ne hívd”-et mond.
   5. AZ EREDMÉNY: kesz → jelentés (mikor, meddig, megbeszéltük, nyitva), az átirat nem marad a Bridge-en; nem vette fel
-     → egy újrapróba 15 perc múlva, aztán jelentés; nem engedélyezett, lejárt: kimondva. Néma siker nincs.
+     → egy újrapróba 15 perc múlva, aztán jelentés; nem engedélyezett, lejárt: kimondva. Néma siker nincs. Rossz vonal
+     (a gép hálózatmérése tiltotta, „nem hívok:”): 5 perc múlva újra, legfeljebb 3-szor, rövid értesítéssel, külön
+     számolva a „nem vette fel”-től; más `bukott` hibára továbbra sincs újrapróba.
   6. BEKÖTÉS: rejtett `hivas` kategória (a hívás szavára előtöltve), bizalmi osztályok, csak Claude-kör.
 """
 from __future__ import annotations
@@ -365,6 +367,82 @@ def test_nem_engedelyezett_bukott_es_lejart_kimondva(k):
     assert "NEM hívtam fel — a hívógép az időpont (12-07 17:00) után 30 percig nem jelentkezett" in naplo["ertesit"][-1]
     allapot = json.loads(_run(H.eszkoz({"muvelet": "lista"}, ctx, {"chat_id": CHAT})))
     assert any(f"#{c} " in x and "elmaradt" in x for x in allapot["hivasok"])
+
+
+# ── rossz vonal (Faber #41, 12-11 10:00): a gép hálózatmérése tiltotta a tárcsázást → 5 perc múlva újra, legfeljebb 3×
+#: kitalált hívott (a repó nyilvános: valódi név, szám nem kerül bele)
+KITALALT = {"kontakt": "Teszt Elek", "megszolitas": "Elek"}
+ROSSZ_VONAL = "nem hívok: a hálózat nem mérhető (nincs válasz) (felülbírálás: --halozat-mindegy)"
+
+
+def test_rossz_vonal_ujraproba_5_perc_mulva_rovid_ertesitessel(k):
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    v = _lefut(ora, hid, "bukott", hiba=ROSSZ_VONAL)
+    assert v == {"ok": True, "talalt": True, "allapot": "jovahagyva"}
+    s = H.tar().sor(hid)
+    assert s["kovetkezo"] == HOLNAP_15 + H.HALOZAT_UJRA_S and s["eredmeny"]["halozat_tiltas"] == 1
+    assert naplo["ertesit"] == [f"☎ Hívás #{hid} — Teszt Elek: a vonal rossz volt, 15:05-kor újra próbálom."]
+    ora.t = HOLNAP_15 + 60
+    assert _ki() == []                                                            # az 5 perc még nem telt le
+    ora.t = s["kovetkezo"]
+    assert _ki()[0]["proba"] == 2
+    _nyugta({"id": hid, "eredmeny": "fut"})
+    _nyugta({"id": hid, "eredmeny": "kesz", "kezdes": ora.t, "perc": 2.0, "pontok": []})
+    assert H.tar().sor(hid)["allapot"] == "kesz"
+    assert "Mikor: 12-07 15:05, 2,0 perc, 2. próbálkozásra." in naplo["ertesit"][-1]
+
+
+def test_harom_halozati_tiltas_utan_lezaras_a_probak_idejevel(k):
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    for _ in range(H.HALOZAT_PROBA):
+        _lefut(ora, hid, "bukott", hiba=ROSSZ_VONAL)
+    s = H.tar().sor(hid)
+    assert s["allapot"] == "bukott" and s["proba"] == 3 and s["eredmeny"]["halozat_tiltas"] == 3
+    assert naplo["ertesit"][:2] == [f"☎ Hívás #{hid} — Teszt Elek: a vonal rossz volt, {o}-kor újra próbálom."
+                                    for o in ("15:05", "15:10")]
+    jel = naplo["ertesit"][2]
+    assert len(naplo["ertesit"]) == 3
+    assert jel == (f"☎ Hívás #{hid} — Teszt Elek, Signal: nem sikerült (12-07 15:10; 3 próba: 15:00, 15:05, 15:10): "
+                   f"{ROSSZ_VONAL}. Magától nem próbálom újra.")
+    ora.t += H.HALOZAT_UJRA_S
+    assert _ki() == []                                                            # a negyedik már nem megy ki
+
+
+@pytest.mark.parametrize("hiba", ["a signal-gep relé nem fut", "a hanghívás nem indult (OSError: nem hívok: x)",
+                                  "signal: nem fut", ""])
+def test_mas_bukott_hiba_tovabbra_sem_probalkozik_ujra(k, hiba):
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    _lefut(ora, hid, "bukott", hiba=hiba)
+    assert H.tar().sor(hid)["allapot"] == "bukott"
+    jel, = naplo["ertesit"]
+    assert "nem sikerült (12-07 15:00)" in jel and "Magától nem próbálom újra." in jel and "vonal rossz" not in jel
+
+
+def test_rossz_vonal_csak_az_ablakban_es_csak_a_tarcsazas_elott(k):
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, {**KITALALT, "ido": "holnap 19:58"})            # 20:03 már az ablakon kívül
+    _lefut(ora, hid, "bukott", hiba=ROSSZ_VONAL)
+    assert H.tar().sor(hid)["allapot"] == "bukott" and len(naplo["ertesit"]) == 1
+    assert ROSSZ_VONAL in naplo["ertesit"][0]
+    assert H.halozati_tiltas({"eredmeny": "bukott", "hiba": "✗ " + ROSSZ_VONAL})        # a gép jele előtte is
+    assert not H.halozati_tiltas({"eredmeny": "nem_vette_fel", "hiba": ROSSZ_VONAL})
+
+
+def test_rossz_vonal_utan_a_nem_vette_fel_ujraprobaja_megmarad(k):
+    """A két újrapróba külön számol: a hálózati tiltás nem tárcsázott, a „nem vette fel” egy újrapróbája megmarad."""
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    _lefut(ora, hid, "bukott", hiba=ROSSZ_VONAL)                                   # 15:00 rossz vonal
+    _lefut(ora, hid, "nem_vette_fel")                                              # 15:05 kicsöngött
+    s = H.tar().sor(hid)
+    assert s["allapot"] == "jovahagyva" and s["kovetkezo"] == HOLNAP_15 + H.HALOZAT_UJRA_S + H.UJRA_S
+    _lefut(ora, hid, "nem_vette_fel")                                              # 15:20 megint
+    assert H.tar().sor(hid)["allapot"] == "nem_vette_fel" and len(naplo["ertesit"]) == 2
+    assert naplo["ertesit"][-1].endswith(": nem vette fel (15:05, 15:20). Magától nem próbálom újra; szólj, ha hívjam "
+                                         "később.")
 
 
 def test_hamis_nyugta_400_es_kulcs_nelkul_401(k):
