@@ -1907,6 +1907,16 @@ async def api_status(request):
     })
 
 
+@mcp.custom_route("/api/onellenorzes", methods=["GET"])
+async def api_onellenorzes(request):
+    """ÖNELLENŐRZÉS KÍVÜLRŐL (12-11, a Kommandant: „hatékonyság, tesztelhetőség, működtethetőség szempontból menjen már
+    a rendszerünk” → ha valami elromlik, a rendszer szóljon előbb, ne ő). Ugyanaz, mint a `self_diagnose` MCP-eszköz:
+    minden komponens próbája élesben. A gépi házmester (~/faber/hazmester.py) óránként hívja, és a tartós hibát a
+    kabinba jelzi; ha a Bridge maga nem válaszol, azt is. Védett (api_kapu): belépés vagy munkáskulcs. A próbák egy része
+    szinkron hálózati hívás, ezért külön szálon fut, az eseményhurok közben szabad."""
+    return JSONResponse(await asyncio.to_thread(selfdiag.diagnose_all))
+
+
 @mcp.custom_route("/api/kozles", methods=["GET"])
 async def api_kozles(request):
     """KÖZLÉS-FIGYELŐ (kozles_figyelo.py): a következő 24 óra terve és a heti késés-összesítő (JSON, a kabinnak)."""
