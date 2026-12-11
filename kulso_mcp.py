@@ -319,13 +319,19 @@ ENGINE_KUTATAS = "engine_research"
 _KUTATAS_SEMA = {"type": "object", "properties": {
     "query": {"type": "string", "description": "miről (keresésnél kötelező); egy cikknél: mit keresel benne"},
     "paper_id": {"type": "string", "description": "egy cikk: arxiv:2612.15247, arXiv-link, DOI vagy OpenAlex W…"},
-    "mode": {"type": "string", "enum": ["similar", "citers", "references"],
-             "description": "paper_id mellett: hasonló, idéző vagy hivatkozott cikkek"},
-    "k": {"type": "integer", "description": "találatszám (alap 10)"},
+    "mode": {"type": "string", "enum": ["similar", "citers", "references", "radar"],
+             "description": "paper_id mellett: hasonló, idéző vagy hivatkozott cikkek; „radar”: a legérdekesebb friss "
+                            "preprintek rangsora (paper_id nélkül)"},
+    "k": {"type": "integer", "description": "találatszám (alap 10; radar: témával összesen 8, téma nélkül "
+                                            "területenként 3)"},
     "categories": {"type": "string", "description": "arXiv-kategóriák vesszővel, pl. cs.AI,cs.LG,q-bio"},
     "from": {"type": "string", "description": "dátumtól: ÉÉÉÉ, ÉÉÉÉ-HH vagy ÉÉÉÉ-HH-NN"},
     "to": {"type": "string", "description": "dátumig"},
-    "authors": {"type": "string", "description": "szerző(k) vesszővel"}}}
+    "authors": {"type": "string", "description": "szerző(k) vesszővel"},
+    # 12-10 (preprint_radar.py): a radar ablaka és fókusza
+    "napok": {"type": "integer", "description": "radar: hány napra vissza (alap 7, legfeljebb 31)"},
+    "fokusz": {"type": "string", "enum": ["altalanos", "startup"],
+               "description": "radar: startup = az üzleti / startup-potenciál a fő szempont"}}}
 
 
 def _helyi_eszkozok(nev: str) -> list:
@@ -333,8 +339,15 @@ def _helyi_eszkozok(nev: str) -> list:
         return []
     from mcp.types import Tool
     return [Tool(name=ENGINE_KUTATAS, inputSchema=_KUTATAS_SEMA, description=(
-        "Tudományos cikkek és preprintek keresése (arXiv + OpenAlex, élő): query; szűrés categories, from/to, authors. "
-        "Egy cikk: paper_id (query-vel a releváns szakaszai). Hasonló / idéző / hivatkozott cikkek: paper_id + mode. "
+        "Tudományos cikkek, preprintek keresése, és a legérdekesebb friss preprintek (mode=radar). "
+        "Keresés (arXiv + OpenAlex, élő): query; szűrés categories, from/to, authors. Egy cikk: paper_id (query-vel a "
+        "releváns szakaszai). Hasonló / idéző / hivatkozott cikkek: paper_id + mode. "
+        # 12-10 (preprint_radar.py): a Kommandant: „preprint paperek közötti kereső, ami a legérdekesebb tudományos és
+        # egyéb ötletek, akár startup ötletek között kutat”
+        "RADAR („mi a legérdekesebb preprint a héten”, „startup-ötletek a friss cikkekből”): mode=\"radar\", query = "
+        "téma angolul (elhagyva a fő területek: AI, biotech/orvos, energia, anyag/kvantum), napok (alap 7), "
+        "fokusz=\"startup\", ha az üzleti ötlet a kérdés. Claude rangsorolja (újdonság, hatás, üzleti potenciál); "
+        "cikkenként magyar cím, miért érdekes, startup-ötlet, link. 1–2 percig tart. "
         "Minden találat azonosítóval és linkkel jön — a linket add tovább."))]
 
 
@@ -343,6 +356,10 @@ async def engine_kutatas(p: dict, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
     p = p if isinstance(p, dict) else {}
     pid, q = str(p.get("paper_id") or "").strip(), str(p.get("query") or "").strip()
     mode = str(p.get("mode") or "").strip().lower()
+    if mode == "radar":         # 12-10: a legérdekesebb friss preprintek (preprint_radar.py; a paper_id itt nem kell)
+        import preprint_radar
+        szoveg = await preprint_radar.szoveges(q, napok=p.get("napok"), k=p.get("k"), fokusz=str(p.get("fokusz") or ""))
+        return szoveg if len(szoveg) <= max_kar else szoveg[:max_kar] + f"\n…(levágva, eredetileg {len(szoveg)} karakter)"
     k = p.get("k") or 10
     if pid and mode:
         action, torzs = "similar", {"intent": q or "closely related work", "mode": mode, "k": k}

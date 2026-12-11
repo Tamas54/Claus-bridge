@@ -2980,6 +2980,10 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         import feladat_ugynok
         if feladat_ugynok.execute_elutasitas(recipe_name):
             return json.dumps({"error": feladat_ugynok.execute_elutasitas(recipe_name)}, ensure_ascii=False)
+        import preprint_radar      # 12-10: a heti preprint-radar a saját útján (nem az ai_task-on)
+        if preprint_radar.recept_e(recipe_name):
+            return json.dumps({"status": "started", "recipe": recipe_name, **preprint_radar.cron_indit(kezi=True)},
+                              ensure_ascii=False)
         try:
             conn = ctx.get_db()
             row = conn.execute(

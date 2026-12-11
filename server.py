@@ -14961,6 +14961,10 @@ hopsz.beallit(get_db=get_db, memoria_ir=memoria_ir, bot_token=lambda: TELEGRAM_B
 # a tár az elso_kozles Postgrese (ELSO_KOZLES_PG_DSN). KOZLES_FIGYELO=0: semmi.
 kozles_figyelo.beallit(get_db=get_db, telegram=proaktiv_kuldo(csatorna_bekotes.ertesit_rendes, felado="kozles-figyelo",
                                                               nyilvanos=True))     # 11-29 (05): a közös értesítőn
+# 12-10 PREPRINT-RADAR (preprint_radar.py): a heti jelentés a közös értesítőn; a preprint nyilvános adat
+import preprint_radar  # noqa: E402
+preprint_radar.beallit(ertesit=proaktiv_kuldo(csatorna_bekotes.ertesit_rendes, felado=preprint_radar.FELADO,
+                                              nyilvanos=True))
 
 
 def _automatizmus_tarol(nev: str, d: dict) -> int:
@@ -15291,6 +15295,12 @@ async def _cron_loop():
                 # API, saját keret), NEM a generikus ai_task→SiliconFlow úton. Háttérfeladat — a cron-szál megy tovább.
                 if feladat_ugynok.ugynok_e(r["name"]):
                     feladat_ugynok.cron_indit(r["id"])
+                    continue
+
+                # ── PREPRINT-RADAR (2026-12-10, preprint_radar.py) ── a heti recept a saját útján: jelöltek, Claude-
+                # pontozás, jelentés a közös értesítőn. Háttérfeladat — a cron-szál megy tovább.
+                if preprint_radar.recept_e(r["name"]):
+                    logger.info("Cron preprint-radar: %s", preprint_radar.cron_indit())
                     continue
 
                 # ── Market brief special-case (PLAN_20260531.md §4) ──
@@ -15734,13 +15744,18 @@ async def echolot_engine(action: str = "scrape", url: str = "", query: str = "",
     figyelni (monitor). Tudományos cikk, preprint (arXiv, OpenAlex): research (keresés),
     paper (egy cikk; query-vel a releváns szakaszai), similar (hasonló cikkek; az
     options_json {"mode": "citers"|"references"} az idézőket / hivatkozottakat adja).
+    PREPRINT-RADAR („mi a legérdekesebb preprint a héten”, „startup-ötletek a friss
+    cikkekből”): radar — a friss preprintek Claude-rangsora (újdonság, hatás, üzleti
+    potenciál), cikkenként „miért érdekes”, startup-ötlet, link; 1–2 perc.
 
     Args:
         action: "scrape" | "search" | "map" | "crawl" | "extract" | "agent" |
-                "interact" | "parse" | "monitor" | "status" | "research" | "paper" | "similar"
+                "interact" | "parse" | "monitor" | "status" | "research" | "paper" | "similar" |
+                "radar"
         url: a cél-URL (scrape/map/crawl/interact); a paper/similar-nál a cikk
              azonosítója vagy linkje (arxiv:2612.15247, arXiv-link, DOI, OpenAlex W…)
-        query: keresőkifejezés (search, research); a paper-nél: mit keresel a cikkben
+        query: keresőkifejezés (search, research); a paper-nél: mit keresel a cikkben; a
+               radar-nál a téma angolul (üresen: AI, biotech/orvos, energia, anyag/kvantum)
         prompt: a feladat szövege (agent), a kinyerés utasítása (extract), a similar-nál
                 mire keresel hasonlót (alap: a query)
         formats: vesszős lista a scrape-hez: markdown, html, links, summary, json,
@@ -15750,7 +15765,7 @@ async def echolot_engine(action: str = "scrape", url: str = "", query: str = "",
         options_json: bármely további Firecrawl-opció JSON-szövegként (pl.
                  {"onlyMainContent": false, "proxy": "stealth", "actions": [...]}); a
                  research-nél {"categories": "cs.AI,cs.LG", "from": "2026-11", "to": …,
-                 "authors": …}
+                 "authors": …}; a radar-nál {"napok": 7, "fokusz": "startup", "k": 8}
         kind: a status-hoz: "crawl" | "batch/scrape" | "extract" | "agent"
         job_id: a status-hoz: a művelet indításakor kapott id
         max_chars: a válasz szövegmezőinek plafonja (alap: 20000)
@@ -15771,6 +15786,13 @@ async def echolot_engine(action: str = "scrape", url: str = "", query: str = "",
         sema = json.loads(schema_json) if schema_json.strip() else None
     except ValueError as e:
         return json.dumps({"error": f"schema_json: {e}"})
+
+    if action == "radar":       # 12-10 PREPRINT-RADAR (preprint_radar.py): a legérdekesebb friss preprintek
+        import preprint_radar
+        szoveg = await preprint_radar.szoveges(
+            query, napok=extra.get("napok") or extra.get("days"), k=extra.get("k") or (limit if limit != 10 else None),
+            fokusz=str(extra.get("fokusz") or extra.get("focus") or ""), teruletek=extra.get("teruletek"))
+        return szoveg if not max_chars or len(szoveg) <= max_chars else szoveg[:max_chars] + "\n…(levágva)"
 
     torzs: dict = dict(extra)
     if action == "scrape":
