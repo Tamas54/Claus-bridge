@@ -1105,7 +1105,7 @@ def _draftok(conn) -> list[dict]:
             # próba hibája (ha volt) is látszik
             szoveg = str(p.get("szoveg") or r["title"])
             d.update(szoveg=szoveg, karakter=twitter_poszt.hossz(szoveg), max=twitter_poszt.MAX_HOSSZ,
-                     hiba=str(p.get("utolso_hiba") or "") or None, reszlet="")
+                     hiba=str(p.get("utolso_hiba") or "") or None, reszlet="", par=bool(p.get("par")))
             # 11-30: a link és — ha a saját Agora-közleményünk — az OG-kártyája: a Kommandant azt is látja, amit az X mutat
             link = str(p.get("link") or "") or None
             d.update(link=link, og_kep=kozles_figyelo.agora_og_kep(link))

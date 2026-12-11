@@ -1967,13 +1967,17 @@ function fokonyvLinkNyit() {
 function tweetKartya(d) {
   const sor = el('div', { class: 'kartya-gombok' });
   const hiba = el('div', { class: 'kartya-hiba', hidden: !d.hiba }, d.hiba ? `Előző próba: ${d.hiba}` : '');
+  // 12-11 (Faber #39): a közlés kétnyelvű pár — egy jóváhagyás a párját is kiposztolja (a US CPI-nél a kettő egy óra
+  // különbséggel ment ki, és ismétlésnek látszott)
+  const PAR_SZOVEG = 'A kétnyelvű párja is vele megy ki (egy jóváhagyás, két poszt).';
   const dont = async (dontes) => {
-    if (dontes === 'approve' && !window.confirm(`Kiposztoljam az X-re?\n\n${d.szoveg}`)) return;
+    if (dontes === 'approve' && !window.confirm(`Kiposztoljam az X-re?\n\n${d.szoveg}${d.par ? `\n\n${PAR_SZOVEG}` : ''}`)) return;
     sor.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try {
       const j = await api('/api/ui/draft/dont', { method: 'POST', body: { id: d.id, dontes } });
       const r = j.eredmeny || {};
-      ertesit(dontes === 'reject' ? 'Elvetve — nem ment ki.' : r.url ? `Kiment: ${r.url}` : 'Kész.');
+      ertesit(dontes === 'reject' ? 'Elvetve — nem ment ki.' : (r.urlek || []).length > 1 ? `Kiment a pár: ${r.urlek.join(' · ')}`
+        : r.url ? `Kiment: ${r.url}` : 'Kész.');
       await frissit({});
     } catch (e) {
       if (e instanceof Hiba401) return;
@@ -1992,7 +1996,7 @@ function tweetKartya(d) {
   const elonezet = d.og_kep ? el('a', { href: d.link, target: '_blank', rel: 'noopener', class: 'og-elonezet', title: d.link },
     el('img', { src: d.og_kep, alt: 'a link előnézete (OG-kártya)', loading: 'lazy' })) : null;
   return el('div', { class: 'draft' }, el('b', {}, '🐦 X/Twitter-poszt'),
-    el('small', {}, `${forras} · ${d.karakter}/${d.max} karakter${tul ? ' — TÚL HOSSZÚ' : ''}`),
+    el('small', {}, `${forras} · ${d.karakter}/${d.max} karakter${tul ? ' — TÚL HOSSZÚ' : ''}${d.par ? ' · kétnyelvű pár: a párjával együtt megy ki' : ''}`),
     el('div', { class: 'tweet-szoveg' }, d.szoveg), elonezet, sor, hiba);
 }
 

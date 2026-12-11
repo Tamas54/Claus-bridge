@@ -83,6 +83,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import eljaras as E
+import kerelem_irany
 
 logger = logging.getLogger("eljaras_bekotes")
 
@@ -383,21 +384,40 @@ def hiv(nev: str, args: dict | None) -> str:
 
 # ══ 3. ELŐTÖLTÉS (LLM nélkül) ═══════════════════════════════════════════════════════════════════════════════════
 
+_LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+
+
+def illesztendo(szoveg: str) -> str:
+    """Amiből az útmutató-illesztés dönt: a Kommandant saját szavai, és a Telegram-válasz idézete (a Bridge saját
+    üzenete) a LINKJEI NÉLKÜL. 12-11 (Faber #39): a Kommandant a kiment US CPI-tweet értesítésére válaszolt („Ezt nem
+    posztoltuk már ki?”); az idézett link (`echolotnews.com/en/agora/…`) két kulcsszót adott („echolot”, „agora”), az
+    Echolot-szerkesztési útmutató betöltődött, és a Feldwebel a kérdés helyett az útmutató kérdéseit tette fel. Egy
+    Bridge-üzenet linkjének útvonala nem a Kommandant kérésének tárgya. A saját szöveg linkje marad (amit ő illeszt be)."""
+    s = str(szoveg or "")
+    idezet = kerelem_irany.idezet(s)
+    if not idezet:
+        return s
+    return f"{kerelem_irany.sajat_szoveg(s)}\n\n{_LINK.sub(' ', idezet)}"
+
+
 def kell_elotoltes(szoveg: str, *, elozo_kerdes: str = "", k: Kor | None = None) -> bool:
     """Töltsük-e elő a körben az `eljaras` eszközt: illő név, kimondott kérés vagy a Kommandant javítása. A talált
-    neveket a körre jegyzi (`k.illok`, `k.javitas`). SOHA nem dob."""
+    neveket a körre jegyzi (`k.illok`, `k.javitas`). Az illesztés a saját szót és az idézet linkek nélküli szövegét
+    nézi (`illesztendo`). SOHA nem dob."""
     k = k or aktiv()
     if k is None:
         return False
     try:
         t = k.tar or tar_()
-        k.illok = t.illok(szoveg, n=ILLO_MAX)
+        k.illok = t.illok(illesztendo(szoveg), n=ILLO_MAX)
         try:
             import nyom
             k.javitas = bool(elozo_kerdes) and nyom.visszajelzes_szovegbol(szoveg, elozo_kerdes) == -1
         except Exception:  # noqa: BLE001
             k.javitas = False
-        kimondott = bool(_KIMONDOTT.search(E._ekezet_nelkul(szoveg)))
+        # a kimondott kérés („a szokott módon”, „útmutató”) csak a Kommandant SAJÁT szava: az idézett Bridge-üzenet
+        # („a szerkesztési útmutatót beolvastam”) nem az ő kérése
+        kimondott = bool(_KIMONDOTT.search(E._ekezet_nelkul(kerelem_irany.sajat_szoveg(szoveg))))
         return bool(k.illok) or kimondott or (k.javitas and k.irhat)
     except Exception as e:  # noqa: BLE001
         logger.warning("eljaras: az előtöltés döntése hibával (%s) — nincs előtöltés", e)
