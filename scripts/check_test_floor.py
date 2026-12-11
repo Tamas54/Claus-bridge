@@ -38,8 +38,9 @@ import xml.etree.ElementTree as ET
 # Last verified full run: see VERIFIED_COUNT. If the suite legitimately
 # shrinks below the floor, lower this number in the same commit that removes
 # the tests, so it is a visible decision and not a silent one.
-TEST_COUNT_FLOOR = 600
-VERIFIED_COUNT = 822  # 2026-08-31, Python 3.13.11, `-m "not network"`.
+TEST_COUNT_FLOOR = 5800
+VERIFIED_COUNT = 6141  # 2026-12-11, a GitHub-ellenőrzés (teszt.yml) első futása, Python 3.12, `-m "not network"`.
+# (Előtte 600 / 822, 2026-08-31 óta nem frissült: a sor 90%-ának csendes kiesése is átment volna.)
 # Raised from 480/501. The old numbers were measured on 2026-08-29 against a
 # clean checkout while four test files (test_echolot_redirect_follow,
 # test_error_surface, test_presence, test_recipe_health) were still
