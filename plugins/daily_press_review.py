@@ -16,6 +16,7 @@ seeded in plugins/recipes.py. Cron schedule interpreted in Europe/Budapest.
 """
 from __future__ import annotations
 
+import asyncio
 import html as _htmlmod
 import json
 import logging
@@ -418,35 +419,75 @@ SERIOUS_SPHERES = {"global_anchor", "global_analysis", "global_press",
                    "global_economy", "global_conflict", "global_politics"}
 
 
-async def _edition_stories(date_iso: str, lang: str, limit: int) -> list:
-    """Egy nap lapszamanak top-sztorijai. Ures lista, ha nincs vagy hibas."""
+#: Egy NEM szallitasi hiba (HTTP 5xx, az Echolot sajat hibakodja, pl. `OperationalError`) utan ennyi szunettel EGYSZER
+#: ujrakerjuk a lapszamot. A szallitasi hibat (idotullepes, kapcsolodas) az `mcp_call` mar maga ujraprobalta, 45 s-os
+#: idotullepessel — azt nem ismeteljuk, kulonben a prefetch-proba 180 s-os kerete elfogyna.
+_LAPSZAM_UJRAKERES_S = 1.0
+
+
+def _rovid_ok(szoveg: str, n: int = 160) -> str:
+    return " ".join(str(szoveg or "").split())[:n]
+
+
+async def _edition_stories(date_iso: str, lang: str, limit: int) -> tuple[list, str]:
+    """Egy nap lapszamanak top-sztorijai ES a hiany OKA: `(sztorik, ok)`.
+
+    MIERT AZ OK IS (Faber #40, 2026-12-11): ez a fuggveny korabban minden bajt
+    (`no_snapshot`, az Echolot hibakodja, HTTP-hiba, idotullepes) ugyanarra az
+    ures listara forditott. A prefetch-proba ezert csak annyit tudott mondani,
+    hogy "hianyzik: vilag-szemle" — az onjavito kor nem lathatta, hogy egy
+    atmeneti idotullepes volt (amit ujramer vagy kihagy), es Faber-kerelmet
+    nyitott, mikozben ugyanaz a kod masodpercekkel elotte a reggeli brief
+    probajaban zold volt. A hiany oka adat: tovabb kell adni, nem elnyelni.
+
+    Az `ok` ures, ha van tartalom; kulonben rovid, gepileg is olvashato szoveg:
+    "nincs lapszam (legutobbi: …)" a meg be nem fagyott napra, minden mas a
+    hiba fajtaja es szovege (az `mcp_call` a kulcsot mar kimaszkolta).
+    """
     try:
         import _echolot_client as echolot_client
-    except ImportError:
-        return []
+    except ImportError as e:
+        return [], _rovid_ok(f"az Echolot-kliens nem importalhato: {e}")
     if not getattr(echolot_client, "ECHOLOT_URL", ""):
-        return []
+        return [], "ECHOLOT_URL nincs beallitva"
     args = {"date": date_iso}
     if lang:
         args["lang"] = lang
-    try:
-        raw = await echolot_client.mcp_call("get_daily_edition", args)
-        env = json.loads(raw) if isinstance(raw, str) else (raw or {})
-        payload = env.get("payload")
-        if isinstance(payload, str):
-            payload = json.loads(payload)
-        stories = (payload or {}).get("top_stories") or []
-    except Exception as e:  # noqa: BLE001
-        logger.warning("lapszam (%s/%s) hiba: %s", date_iso, lang, e)
-        return []
-    return [
-        {"title": (st.get("title") or "").strip(),
-         "lead": (st.get("lead") or "").strip()[:240],
-         "sphere": st.get("sphere") or "",
-         "source_count": st.get("source_count") or 0,
-         "story_id": st.get("story_id") or st.get("id") or ""}
-        for st in stories[:limit] if (st.get("title") or "").strip()
-    ]
+    ok = ""
+    for probalkozas in (1, 2):
+        try:
+            raw = await echolot_client.mcp_call("get_daily_edition", args)
+            env = json.loads(raw) if isinstance(raw, str) else (raw or {})
+            if not isinstance(env, dict):
+                raise ValueError(f"varatlan valasz-alak: {type(env).__name__}")
+            if env.get("error") == "no_snapshot":
+                # A nap meg nem fagyott be (az Echolot 23:55-kor, budapesti ido szerint fagyaszt): nem hiba, nem
+                # ismeteljuk. A `latest_available` megmondja, all-e a fagyasztas (ha napokkal regebbi).
+                legutobbi = env.get("latest_available")
+                return [], "nincs lapszam" + (f" (legutobbi: {legutobbi})" if legutobbi else "")
+            if env.get("error"):
+                ok = _rovid_ok(f"Echolot-hiba: {env['error']}")
+            else:
+                payload = env.get("payload")
+                if isinstance(payload, str):
+                    payload = json.loads(payload)
+                stories = (payload or {}).get("top_stories") or []
+                out = [
+                    {"title": (st.get("title") or "").strip(),
+                     "lead": (st.get("lead") or "").strip()[:240],
+                     "sphere": st.get("sphere") or "",
+                     "source_count": st.get("source_count") or 0,
+                     "story_id": st.get("story_id") or st.get("id") or ""}
+                    for st in stories[:limit] if (st.get("title") or "").strip()
+                ]
+                return out, ("" if out else "a lapszam ures (0 sztori)")
+        except Exception as e:  # noqa: BLE001
+            ok = _rovid_ok(f"{type(e).__name__}: {e}")
+        logger.warning("lapszam (%s/%s) %d. kiserlet: %s", date_iso, lang, probalkozas, ok)
+        if probalkozas == 2 or "transport error" in ok.lower():
+            break           # a szallitasi hibat az `mcp_call` mar ujraprobalta
+        await asyncio.sleep(_LAPSZAM_UJRAKERES_S)
+    return [], ok
 
 
 def stories_markdown(stories: list, *, with_sphere: bool = False) -> str:
@@ -477,20 +518,25 @@ async def structured_press_review(date_iso: str | None = None, limit: int = 10,
     out = {"home_date": None, "home_is_today": False, "home_stories": [],
            "world_date": None, "world_stories": [], "fresh_today": [], "_error": None}
 
+    # A hiany OKA napokra bontva (Faber #40): a `_error` ebbol mondja ki, MIERT ures egy rovat.
+    hazai_okok: list[str] = []
+    vilag_okok: list[str] = []
     for d_ in wanted:
-        st = await _edition_stories(d_.isoformat(), home_lang, limit)
+        st, ok = await _edition_stories(d_.isoformat(), home_lang, limit)
         if st:
             out["home_date"] = d_.isoformat()
             out["home_is_today"] = (d_ == today)
             out["home_stories"] = st
             break
+        hazai_okok.append(f"{home_lang} {d_.isoformat()}: {ok}")
     for d_ in wanted:
-        st = await _edition_stories(d_.isoformat(), "en", limit)
+        st, ok = await _edition_stories(d_.isoformat(), "en", limit)
         if st:
             st.sort(key=lambda x: (x["sphere"] not in SERIOUS_SPHERES, -x["source_count"]))
             out["world_date"] = d_.isoformat()
             out["world_stories"] = st
             break
+        vilag_okok.append(f"en {d_.isoformat()}: {ok}")
 
     # A MAI friss tetelek — a lapszam fagyott (~21:55 UTC), a korpusz nem.
     if not date_iso:
@@ -520,14 +566,15 @@ async def structured_press_review(date_iso: str | None = None, limit: int = 10,
             ]
         except Exception as e:  # noqa: BLE001
             logger.warning("friss lekeres hiba: %s", e)
+            hazai_okok.append(_rovid_ok(f"friss cikkek: {type(e).__name__}: {e}"))
 
     missing = []
     if not out["home_stories"] and not out["fresh_today"]:
-        missing.append("hazai szemle")
+        missing.append("hazai szemle" + (f" ({'; '.join(hazai_okok)})" if hazai_okok else ""))
     if not out["world_stories"]:
-        missing.append("vilag-szemle")
+        missing.append("vilag-szemle" + (f" ({'; '.join(vilag_okok)})" if vilag_okok else ""))
     if missing:
-        out["_error"] = "hianyzik: " + ", ".join(missing)
+        out["_error"] = "hianyzik: " + " · ".join(missing)
     return out
 
 
