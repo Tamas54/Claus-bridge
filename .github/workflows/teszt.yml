@@ -1,0 +1,37 @@
+# A teljes tesztsor a GitHub gépein — minden PR-re és a main minden pusholására (2026-12-11).
+# A Kommandant 12-11: „hatékonyság, tesztelhetőség, működtethetőség szempontból menjen már a rendszerünk”, és: a SIABOT
+# lényege, hogy „nélküled (bár opus alapon) is működjön”. Eddig a teljes sor a Kommandant laptopján futott, a
+# filmsütéssel egy zár alatt (12-11 éjjel ütköztek, és egy memóriaőr-kilövés a munkát is megállította). Mostantól az
+# ítélet a pontos commiton, a GitHubon születik.
+# A felhős Faber `faber/*` PR-jeit a faber-teszt.yml méri (a beolvasztó komponens annak az ítéletét nézi), ezért itt
+# azok kimaradnak. Titkot nem használ; a token csak olvas.
+name: teszt
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: teszt-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  teszt:
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'faber/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: python -m pip install -q -r requirements-dev.txt
+      - run: python scripts/check_test_floor.py
