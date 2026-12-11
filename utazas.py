@@ -2973,24 +2973,35 @@ def civitatis_kartyak(html: str) -> list[dict]:
     return ki
 
 
-def program_helyi(x: dict, hely: str) -> bool:
-    """A program a helyről indul-e (nem egy másik városból induló túra): a cím nem „From <másik hely>:” (12-11 élő
-    próba: Hvarra a „From Split: … Vis & Hvar” túra jött elsőnek), a Civitatis-ajánlat a hely oldalán van (a
-    korčulai oldalon a tučepi ajánlat is ott áll). Tiszta függvény."""
+def _program_cim(x: dict) -> str:
     import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(x.get("nev") or "").lower())
+                   if not unicodedata.combining(c))
+
+
+def program_helyi(x: dict, hely: str) -> bool:
+    """A program a helyen van-e: a hely a címben vagy a GetYourGuide-link helyszínében („/naxos-l145614/…”), a
+    Civitatis-ajánlat a hely oldalán; és a cím nem „From <másik hely>:”. (12-11 élő próba: Hvarra a „From Split: … Vis
+    & Hvar” túra jött elsőnek; Korčulára a GetYourGuide keresője portói és dublini ajánlatot is adott.) Tiszta."""
     k = _komp_kulcs(hely).replace("-", " ")
     if not k:
         return True
-    cim = "".join(c for c in unicodedata.normalize("NFKD", str(x.get("nev") or "").lower())
-                  if not unicodedata.combining(c))
+    cim = _program_cim(x)
     m = re.match(r"\s*from ([^:]+):", cim)
     if m and k not in re.sub(r"[^a-z0-9]+", " ", m.group(1)):
         return False
     u = urlsplit(str(x.get("link") or ""))
+    resz = [p for p in u.path.split("/") if p]
     if u.netloc.endswith("civitatis.com"):
-        resz = [p for p in u.path.split("/") if p]
         return len(resz) >= 2 and resz[1].replace("-", " ") == k
-    return True
+    hol = re.sub(r"-l\d+$", "", resz[0]).replace("-", " ") if resz else ""
+    return k in re.sub(r"[^a-z0-9]+", " ", cim) or k in hol
+
+
+def program_kapcsolodo(x: dict, hely: str) -> bool:
+    """Máshonnan induló, de a helyet érintő túra („From Split: … Hvar …”) — pótlásnak jó. Tiszta függvény."""
+    k = _komp_kulcs(hely).replace("-", " ")
+    return bool(k) and k in re.sub(r"[^a-z0-9]+", " ", _program_cim(x))
 
 
 def program_valaszt(kartyak: list[dict], db: int = PROGRAM_DB, hely: str = "") -> list[dict]:
@@ -3071,7 +3082,7 @@ async def programok(hely: str, tol: str, ig: str = "", felnott: int = 2, db: int
                        {y["nev"].lower() for y in valasztott}][:db - len(valasztott)]
     if len(valasztott) < db:
         valasztott += [{**x, "mashonnan": True} for x in program_valaszt(gyg + civ, db * 3, hely)
-                       if not program_helyi(x, hely)][:db - len(valasztott)]
+                       if not program_helyi(x, hely) and program_kapcsolodo(x, hely)][:db - len(valasztott)]
     arf = await arfolyamok(("EUR",)) if any(x.get("ar_fo_eur") for x in valasztott) else {}
     for x in valasztott:
         if x.get("ar_fo_eur"):
@@ -3148,8 +3159,14 @@ def foldi_szakaszok(helyek: list[dict], erk: str, haza: str, rep: dict | None = 
     for s in sorok:
         if hely_azonos(s["honnan"], s["hova"]):
             continue
-        if s.pop("elso", False) and rep.get("erkezik") and s["nap"] == _erkezes_nap(rep):
-            s["utan"] = str((rep.get("oda_jarat") or rep).get("erkezik"))[:5]
+        if s.pop("elso", False):
+            if rep.get("erkezik") and s["nap"] == _erkezes_nap(rep):
+                s["utan"] = str((rep.get("oda_jarat") or rep).get("erkezik"))[:5]
+            elif not rep.get("erkezik") and rep.get("indul") and s["nap"] == rep.get("oda"):
+                # 12-11 élő próba: a Ryanair saját árkeresője érkezés nélkül adta a járatot, és a 07:25-ös komp jött
+                # a 14:10-kor induló géphez — a komp legalább a gép indulása után induljon, `figyelem`-mel
+                s["utan"] = str(rep["indul"])[:5]
+                s["gep_erkezes_ismeretlen"] = True
         if s.pop("utolso", False) and s["nap"] == rep.get("vissza"):
             ind = (rep.get("vissza_jarat") or {}).get("indul") or rep.get("vissza_indul")
             if ind:
@@ -3201,6 +3218,11 @@ async def korut_foldi(allomasok: list[dict], hova: str, vissza_honnan: str, feln
         if v.get("hiba"):
             if k.get("ajanlott"):
                 ks = komp_szakasz(k)
+                if s.get("gep_erkezes_ismeretlen"):
+                    ks["figyelem"] = (f"a gép érkezése itt nem látszik (indul {s.get('utan')}): ez a komp "
+                                      f"{ks.get('indul')}-kor indul — a gép érkezése után legalább "
+                                      f"{KOMP_REPTER_UTAN_PERC // 60} óra kell a kikötőig; ha nem fér bele, egy "
+                                      f"éjszaka {h} városában")
                 if s.get("gep_ido_ismeretlen"):
                     ks["figyelem"] = (f"a hazaút gépének indulása itt nem látszik: ez a komp {ks.get('erkezik')}-kor ér "
                                       f"be — a gép előtt legalább {KOMP_REPTER_ELOTT_PERC // 60} és fél óra kell; ha "

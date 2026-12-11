@@ -237,6 +237,22 @@ def test_korut_foldi_a_hazaut_napjan_ismeretlen_geppel_a_delutani_komp(monkeypat
     assert "nem látszik" in haza["figyelem"] and "12:00" in haza["figyelem"]
 
 
+def test_foldi_szakasz_ismeretlen_erkezesnel_a_gep_indulasa_utan(monkeypatch, ferry):
+    """12-11 élő próba: a Ryanair saját árkeresője érkezés nélkül adta a járatot (indul 14:10), és a 07:25-ös komp
+    jött hozzá."""
+    ferry({("Athens", "Paros"): {"*": [("07:25", "11:35", 5100), ("17:30", "23:05", 5600)]}})
+
+    async def vonat(h, c, n, fo):
+        return {"hiba": "a Kombo nem ismeri"}
+    monkeypatch.setattr(U, "vonat", vonat)
+    monkeypatch.setattr(U, "repter_varos", lambda iata: {"ATH": "Athens"}.get(iata, ""))
+    rep = {"oda": NAP, "indul": "14:10", "erkezik": ""}
+    assert U.foldi_szakaszok([{"hely": "Paros", "checkin": NAP, "checkout": "2027-05-23"}], "Athens", "", rep)[0] == \
+        {"honnan": "Athens", "hova": "Paros", "nap": NAP, "utan": "14:10", "gep_erkezes_ismeretlen": True}
+    f = asyncio.run(U.korut_foldi([{"hely": "Paros", "checkin": NAP, "checkout": "2027-05-23"}], "ATH", "", 2, rep))
+    assert f[0]["indul"] == "17:30" and "a gép érkezése itt nem látszik" in f[0]["figyelem"]
+
+
 def test_foldi_beepit_a_kompos_szakasz_a_vegosszegben(monkeypatch):
     monkeypatch.setattr(U, "repter_varos", lambda iata: {"ATH": "Athens"}.get(iata, ""))
     ossz = {"osszesen_huf": 500_000, "nincs_benne": ["földi út: ATH repülőtér → Paros", "földi út: Paros → Naxos",
@@ -300,13 +316,20 @@ def test_civitatis_kartyak_tizes_skala_es_a_biztositas_kimarad():
 
 
 def test_program_valaszt_sulyozott_ertekeles_es_a_mashonnan_indulo_tura_hatul():
-    k = [{"nev": "Egy értékelés", "ertekeles": 5.0, "ertekelesek_szama": 1, "link": "https://www.getyourguide.com/a/"},
-         {"nev": "Sok értékelés", "ertekeles": 4.8, "ertekelesek_szama": 900, "link": "https://www.getyourguide.com/b/"},
+    k = [{"nev": "Hvar: egy értékelés", "ertekeles": 5.0, "ertekelesek_szama": 1, "link": "https://www.getyourguide.com/a/"},
+         {"nev": "Hvar: sok értékelés", "ertekeles": 4.8, "ertekelesek_szama": 900,
+          "link": "https://www.getyourguide.com/b/"},
          {"nev": "From Split: Hvar & Vis", "ertekeles": 5.0, "ertekelesek_szama": 3000,
           "link": "https://www.getyourguide.com/split-l268/c/"},
          {"nev": "Nincs értékelés", "ertekeles": None, "ertekelesek_szama": 0, "link": "https://x/"}]
-    assert [x["nev"] for x in U.program_valaszt(k, 3, "Hvar")] == ["Sok értékelés", "Egy értékelés",
+    assert [x["nev"] for x in U.program_valaszt(k, 3, "Hvar")] == ["Hvar: sok értékelés", "Hvar: egy értékelés",
                                                                   "From Split: Hvar & Vis"]
+    # Korčulára a kereső portói ajánlatot is adott: se a cím, se a link helyszíne nem a hely
+    assert not U.program_helyi({"nev": "Porto: Port Lodge Tour", "link": "https://www.getyourguide.com/porto-l153/x/"},
+                               "Korcula")
+    assert U.program_helyi({"nev": "Korčula: Walking Tour", "link": "https://www.getyourguide.com/x-l1/y/"}, "Korcula")
+    assert U.program_helyi({"nev": "Flying Dress Photoshoot", "link": "https://www.getyourguide.com/santorini-l753/y/"},
+                           "Santorini")
     assert U.program_helyi({"nev": "From Hvar: Blue Cave", "link": "https://www.getyourguide.com/split-l268/x/"}, "Hvar")
     # 12-11 élő próba: ugyanaz a program más címmel kétszer — a második kimarad
     ket = [{"nev": "Flying Dress Photoshoot with Pickup and Reels", "ertekeles": 5.0, "ertekelesek_szama": 409},
@@ -341,7 +364,8 @@ def test_programok_gyg_es_civitatis_potlas_datummal_letszammal(monkeypatch, ferr
 
 def test_programok_a_mashonnan_indulo_csak_potlas_es_jelolve(monkeypatch, ferry):
     async def engine(url):
-        return _gyg_regi([_gyg_kartya(1, "From Split: Szigetek hajóval", 4.9, 3000, 120, "split-l268")]), ""
+        return _gyg_regi([_gyg_kartya(1, "From Split: Korčula és Hvar hajóval", 4.9, 3000, 120, "split-l268"),
+                          _gyg_kartya(2, "Porto: Port Lodge Tour", 4.8, 4589, 32, "porto-l153")]), ""
 
     async def civ(hely):
         return ""
