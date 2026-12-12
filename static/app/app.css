@@ -19,6 +19,8 @@
   --done: #62d6a0; --done-soft: #133524; --needs: #e29ad8; --needs-soft: #3b1f41; --needs-ink: #2a0b2c;
   --working: #93b2ff; --working-soft: #1c2b57; --problem: #ff9288; --problem-soft: #421d20; --problem-ink: #ffd3ce;
   --code-bg: #0a101d; --code-inline: rgb(0 0 0 / 32%); --coin-ink: #1a1405;
+  /* 12-12: az Áttekintés ügynök-érméi — ugyanaz a szín, mint az app.js UGYNOK.faber és FELADAT_SZIN (téma-független) */
+  --erme-faber: #e2905c; --erme-feladat: #e39bc4;
   --radius: 14px; --radius-sm: 10px;
   --shadow: 0 0 0 1px rgb(180 195 255 / 7%), 0 10px 26px -14px rgb(0 0 0 / 70%);
   --shadow-lg: 0 0 0 1px rgb(180 195 255 / 9%), 0 18px 44px -18px rgb(0 0 0 / 80%);
@@ -1433,4 +1435,177 @@ a.md-kep-link:hover .md-kep-cim { text-decoration: underline; }
   .ou-kartya { padding: 12px; gap: 12px; }
   .ou-stat-ertek { font-size: 22px; }
   .ou-hsor { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* ── ÁTTEKINTÉS (2026-12-12, static/app/attekintes.js) ─────────────────────────────────────────────────────────────
+ * Egy helyen: mi vár rád (bíbor — a skin „a te döntésed” színe), mi fut most (kék, lüktető pont), mi van ütemezve
+ * (szürke óra). Az egy hangos elem a döntés SZÁMA: a „Rád vár” kártyán bíbor peremű érme („R12”) — erre hivatkozhatsz.
+ * Arany csak az egy elsődleges döntésgomb. Telefonon egy oszlop, ragadós szakaszfejjel, 44 px-es gombokkal; szélesebb
+ * középen (container query) a „Rád vár” tálca felül, alatta a „Most fut” és az „Ütemezve”; nagyon szélesen három oszlop. */
+
+/* fejléc: felirattal ellátott gombok (az Áttekintés mindig; a Munkapad, ahol fiókba kerül) */
+.fej-pill {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px 0 10px;
+  border: 0; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); color: var(--ink);
+  font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.fej-pill:hover { background: var(--hover); }
+.fej-pill:focus-visible, .at-ugro:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fej-pill.aktiv { box-shadow: inset 0 0 0 1.5px var(--accent-line), var(--shadow); }
+.fej-pill-jel { display: grid; place-items: center; color: var(--ink-2); font-size: 15px; line-height: 1; }
+.fej-pill .szamlalo { min-width: 20px; }
+@media (max-width: 1180px) { .fej-pill.csak-szuk { display: inline-flex !important; } }
+@media (max-width: 420px) {
+  .fejlec { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .fej-pill { padding: 0 10px; font-size: 12.5px; }
+  .fej-pill-jel { display: none; }
+  .fejlec-id .avatar { display: none; }
+}
+
+/* a lap: a megszokott 760 px-es hasáb helyett a teljes közép (a tábla három listája elfér egymás mellett) */
+.atirat:has(> .at-lap) { padding: 0 18px 32px; }
+.at-lap { container: at / inline-size; max-width: 1320px; margin: 0 auto; }
+
+/* a lap teteje: a három szám ugrópontként, és a frissítés */
+.at-sav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 0 4px; }
+.at-ugrok { display: flex; flex-wrap: wrap; gap: 8px; }
+.at-ugro {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 12px; border: 0;
+  border-radius: 999px; background: var(--card); box-shadow: var(--shadow); color: var(--ink-2); font-size: 13.5px;
+  font-weight: 600; cursor: pointer;
+}
+.at-ugro:hover { background: var(--hover); }
+.at-ugro:disabled { cursor: default; opacity: 0.7; }
+.at-ugro b { color: var(--ink); font-size: 15px; font-weight: 750; }
+.at-ugro-jel { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.at-ugro.rad_var .at-ugro-jel { background: var(--needs); }
+.at-ugro.fut .at-ugro-jel { background: var(--working); }
+.at-ugro.fut.van .at-ugro-jel { animation: lukteto-k 1.2s ease-in-out infinite; }
+.at-ugro.rad_var.van { background: var(--needs-soft); color: var(--needs); }
+.at-ugro.rad_var.van b { color: var(--needs); }
+.at-frissit { display: flex; align-items: center; gap: 10px; }
+
+.at-forras-hiba {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 10px 14px;
+  border-radius: var(--radius-sm); background: var(--problem-soft); color: var(--problem-ink); font-size: 13px;
+}
+
+/* a rács: telefonon egymás alatt; 720 px-től a tálca felül, alatta két hasáb; 1120 px-től három */
+.at-racs { display: grid; gap: 4px 24px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "rad" "fut" "utem"; }
+.at-szakasz { min-width: 0; padding-bottom: 12px; }
+.at-szakasz.rad_var { grid-area: rad; }
+.at-szakasz.fut { grid-area: fut; }
+.at-szakasz.utemezve { grid-area: utem; }
+@container at (min-width: 720px) {
+  .at-racs { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "rad rad" "fut utem"; }
+  .at-szakasz.rad_var { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-content: start; }
+  .at-szakasz.rad_var > .at-szakasz-fej, .at-szakasz.rad_var > .at-ures, .at-szakasz.rad_var > .at-tobbi { grid-column: 1 / -1; }
+}
+@container at (min-width: 1120px) {
+  .at-racs { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "rad fut utem"; }
+  .at-szakasz.rad_var { display: block; }
+}
+
+.at-szakasz-fej {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0; padding: 16px 2px 10px;
+  background: var(--bg); font-size: 17px; font-weight: 700; letter-spacing: -0.01em;
+}
+.at-db {
+  display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 8px; border-radius: 999px;
+  background: var(--card-2); color: var(--ink-2); font-size: 13px; font-weight: 750;
+}
+.at-szakasz.rad_var.van .at-db { background: var(--needs); color: var(--needs-ink); }
+.at-szakasz.fut.van .at-db { background: var(--working-soft); color: var(--working); }
+
+/* a kártya: ikon-érme, egysoros cím, a gazda csipje, a viszonylagos idő; a döntésre váró bíbor éllel */
+.at-kartya { margin: 0 0 10px; padding: 12px 14px; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); }
+.at-kartya.rad_var { box-shadow: inset 0 3px 0 var(--needs), var(--shadow); }
+.at-fej { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.at-ikon {
+  position: relative; isolation: isolate; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  background: var(--card-2); color: var(--ink); font-size: 16px; line-height: 1;
+}
+.at-ikon.erme { color: var(--coin-ink); font-size: 14px; font-weight: 750; }   /* a fénye a közös .avatar::before-é */
+.at-cim-blokk { min-width: 0; }
+.at-cim { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.at-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 5px; color: var(--ink-3); font-size: 12.5px; }
+.at-gazda { font-weight: 600; }
+.at-allapot { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.at-allapot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.at-allapot.fut { color: var(--working); }
+.at-allapot.fut::before { animation: lukteto-k 1.2s ease-in-out infinite; }
+.at-allapot.var { color: var(--needs); }
+.at-allapot.hiba { color: var(--problem); }
+.at-allapot.utemezett { color: var(--ink-3); }
+.at-allapot.utemezett::before { display: none; }
+.at-allapot .ora { font-size: 14px; line-height: 1; }
+.at-fej > .at-allapot { padding-top: 3px; max-width: 42vw; overflow: hidden; text-overflow: ellipsis; }
+
+/* a döntés száma: bíbor peremű érme — erre hivatkozol („mehet R12”) */
+.at-szam {
+  display: grid; place-items: center; min-width: 42px; height: 42px; padding: 0 8px; border-radius: 21px;
+  background: var(--needs-soft);
+  box-shadow: inset 0 0 0 1.5px var(--needs), inset 0 0 0 4px var(--needs-soft),
+    inset 0 0 0 5px color-mix(in oklab, var(--needs) 35%, transparent);
+  color: var(--needs); font-size: 12.5px; font-weight: 800; letter-spacing: -0.02em;
+}
+
+.at-reszlet {
+  margin: 8px 0 0 46px; color: var(--ink-2); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.at-reszlet.hiba { color: var(--problem); }
+.at-kivonat { margin: 8px 0 0 46px; font-size: 12.5px; color: var(--ink-2); }
+.at-kivonat summary { cursor: pointer; color: var(--link); }
+.at-kivonat code { display: block; margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--code-bg); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.at-gombok { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 46px; }
+.at-gombok:empty { display: none; }
+.at-gomb.at-nyit { background: transparent; color: var(--link); padding-left: 8px; padding-right: 8px; }
+.at-gomb.at-nyit:hover { background: var(--hover); }
+.at-nincs { margin: 8px 0 0 46px; color: var(--ink-3); font-size: 12px; }
+.at-kartya .kartya-hiba { margin-left: 46px; }
+
+/* helyben kérdez: a romboló lépés piros alapon, „Mégse”-vel vissza */
+.at-gombok.at-megerosit, .at-gombok.at-valasz-sor { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); }
+.at-gombok.at-megerosit.vesz { background: var(--problem-soft); }
+.at-kerdes { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.at-megerosit.vesz .at-kerdes { color: var(--problem-ink); }
+.at-gomb-par { display: flex; flex-wrap: wrap; gap: 8px; }
+.gomb.at-igen-vesz { background: var(--problem); color: var(--bg); border-color: transparent; font-weight: 700; }
+.at-valasz { width: 100%; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--ink); resize: vertical; line-height: 1.45; }
+.at-valasz:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* üres lista: mit jelent, és hova tovább */
+.at-ures { padding: 16px; border-radius: var(--radius); background: var(--bg-2); }
+.at-ures p { margin: 0 0 10px; color: var(--ink-2); font-weight: 600; }
+.at-tobbi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.at-lap-link b { margin-left: 6px; color: var(--needs); }
+.jobb.villan { box-shadow: inset 3px 0 0 var(--accent); transition: box-shadow 0.2s; }
+
+/* betöltés: csontváz (a mozgás a rendszer „kevesebb mozgás” beállítására áll) */
+.at-csontvaz .at-ikon, .at-csontvaz .cs-sor {
+  background: linear-gradient(90deg, var(--card-2) 0%, var(--hover) 50%, var(--card-2) 100%); background-size: 200% 100%;
+  animation: at-csillog 1.4s linear infinite;
+}
+.cs-sor { display: block; height: 11px; margin: 5px 0 9px; border-radius: 6px; }
+.cs-sor.hosszu { width: 72%; }
+.cs-sor.rovid { width: 38%; }
+@keyframes at-csillog { to { background-position: -200% 0; } }
+
+/* telefon és érintés: egy hasáb, teljes szélességű gombsor, 44 px-es célpontok */
+@media (max-width: 760px), (pointer: coarse) {
+  .at-gomb, .at-ugro { min-height: 44px; font-size: 14px; }
+  .at-gomb { padding: 0 16px; }
+  .fej-pill { min-height: 40px; }
+}
+@media (max-width: 760px) {
+  .atirat:has(> .at-lap) { padding: 0 12px 28px; }
+  /* a három szám EGY sorban (a frissítés magától megy 20 mp-enként és minden gomb után) */
+  .at-sav { display: block; }
+  .at-ugrok { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .at-ugro { justify-content: center; gap: 6px; padding: 0 8px; font-size: 13px; }
+  .at-frissit { display: none; }
+  .at-reszlet, .at-kivonat, .at-gombok, .at-nincs, .at-kartya .kartya-hiba { margin-left: 0; }
+  .at-gombok .at-gomb { flex: 1 1 auto; }
+  .at-sav { padding-top: 12px; }
 }

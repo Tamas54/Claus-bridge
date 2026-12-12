@@ -153,6 +153,7 @@ FAJLOK = {
     "memoria.js": "text/javascript; charset=utf-8",       # 12-02: a Memória nézet (Hermes h1, memoria_kabin.py)
     "javaslatok.js": "text/javascript; charset=utf-8",    # 12-02: a Javaslatok és az Incidensek kártyája
     "skillek.js": "text/javascript; charset=utf-8",       # 12-02: skill-napló, zár, kitűzés, archívum (skill_kabin.py)
+    "attekintes.js": "text/javascript; charset=utf-8",    # 12-12: az Áttekintés nézet (kabin_attekintes.py)
     "belepes.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
@@ -2600,6 +2601,8 @@ API_UTAK += __import__("memoria_kabin").utak(_vedett, _torzs)
 API_UTAK += __import__("skill_kabin").utak(_vedett, _torzs)
 # 12-02 (kabin_jelzes.py): az olvasás-nyugta — a kész kört a látható kabin nyugtázza (különben 45 mp után ntfy-jelzés)
 API_UTAK += __import__("kabin_jelzes").utak(_vedett, lambda: _KOROK)
+# 12-12 (kabin_attekintes.py): az Áttekintés — mi fut, mi van ütemezve, mi vár rád (a „Rád vár” a fuggo_tetelek-é)
+API_UTAK += __import__("kabin_attekintes").utak(_vedett, _torzs, lambda: _DEPS)
 
 
 def regisztral(app, deps: dict) -> None:
