@@ -2895,7 +2895,7 @@
  },
  {
   "defer_loading": true,
-  "description": "IDŐZÍTETT HÍVÁS a Kommandant Signalján (a hangügynök hív, az ő nevében). terv: TERVEZET, nem hív — a Kommandant „mehet”-je hagyja jóvá; a `pontok`-at te írod (előbb nézz utána; amit nem tudsz: `hianyzik`). Az `uzenet`-et szó szerint mondd el. lista | allapot | torol: az id-vel.",
+  "description": "IDŐZÍTETT HÍVÁS a Kommandant Signalján (a hangügynök hív, az ő nevében). terv: TERVEZET, nem hív — a Kommandant „mehet”-je hagyja jóvá; a `pontok`-at te írod (előbb nézz utána; amit nem tudsz: `hianyzik`). Új időpont egy függő tervezetre: `terv` ugyanazzal az `id`-vel. Az `uzenet`-et szó szerint mondd el. lista | allapot | torol: az id-vel.",
   "input_schema": {
    "properties": {
     "ablakon_kivul": {

@@ -39,7 +39,11 @@ MIT AD
 ------
 * `ESZKOZ_DEF`, `eszkoz_definiciok()`, `eszkoz(args, ctx, kor, modell=…)`, `szandek(szoveg)`, `tartalom(nev, eredmeny)`,
   `REJTETT_KATEGORIA` — a Feldwebel bekötése (rejtett `hivas` kategória, halasztva).
-* `ido_ertelmez(szoveg, most)` — a hívás időpontja (a Coordinator `ido_kifejezes`-ére építve).
+* `ido_ertelmez(szoveg, most)` — a hívás időpontja (a Coordinator `ido_kifejezes`-ére építve); a ma kimondott, „most
+  körüli” óra (5 perccel előtte … 1 perccel utána) = most (Faber #42, 12-11: „16:13kor ma” 16:12:21-kor).
+* Átütemezés: `terv` egy függő tervezet `id`-jével → az új időpont, friss kapu-javaslat, és az `uzenet` kimondja
+  („Átütemeztem: … (eddig …). Még nem ütemeztem be: a „mehet”-ed indítja.”); az eredmény `most` mezője a rendszeróra
+  (Budapest). A jóváhagyás külön szó: az időpont önmagában nem az (a jóváhagyási út védett, `faber_alkotmany`).
 * `UTAK` — `/api/hivas-gep/ki` és `/api/hivas-gep/nyugta` (a `csatorna_bekotes.UTAK` köti be).
 * `tar()` / `beallit_tar()` — `PgHivas` | `MemHivas`; `jelentes_szoveg(sor)` — a Kommandantnak menő jelentés.
 """
@@ -88,6 +92,10 @@ HALOZAT_JEL = "nem hivok:"      # a hibaszöveg eleje, `hajt`-va
 HALOZAT_PROBA = 3
 HALOZAT_UJRA_S = 5 * 60
 HORIZONT_S = 30 * 86400
+#: „most körüli” óra (Faber #42, 12-11: a „16:13kor ma” 16:12:21-kor jött): a ma kimondott óra, ha legfeljebb ennyivel
+#: elmúlt, vagy legfeljebb `MOST_ELORE_S`-mal jön, MOST-ot jelent; a jóváhagyás is ennyi késést tűr el az időponthoz képest
+MOST_TURES_S = 5 * 60
+MOST_ELORE_S = 60
 KESES_S = 30 * 60               # az időpont után ennyivel a fel nem vett hívás lejár
 KIADVA_LEJAR_S = 120.0          # a `fut` nélküli kiadás ennyi után újra kiadható (a gép `fut` nélkül nem tárcsáz)
 FUT_TARTALEK_S = 10 * 60        # a max_perc fölött ennyi után a nyugta nélküli `fut` bizonytalan
@@ -222,9 +230,29 @@ def _datum(s: str, most: float):
     return None
 
 
+def _most_kozeli(s: str, o: int, p: int, most: float) -> float | None:
+    """A MA kimondott óra, ha a mostani perc körül van (legfeljebb `MOST_TURES_S`-mal elmúlt, vagy legfeljebb
+    `MOST_ELORE_S`-mal jön): ez MOST → max(az óra, most); különben None (más nap neve mellett is).
+
+    12-11 (Faber #42): a Kommandant 16:12:21-kor a 16:20-as tervezetre azt írta: „16:13kor ma” — 39 mp-re előre. A
+    Coordinator csak a percnél későbbi jövőt fogadja, a nap nélküli, épp elmúlt órát holnapra teszi; így az átütemezés
+    „nem értem az időpontot” lett volna, a „16:13kor” pedig holnapi hívás."""
+    import coordinator
+    mn = coordinator._NAP_MINTA.search(s)
+    if mn and mn.group(1).lower() != "ma":
+        return None
+    b = datetime.fromtimestamp(most, tz=BP)
+    try:
+        t = datetime(b.year, b.month, b.day, o, p, tzinfo=BP).timestamp()
+    except ValueError:
+        return None
+    return max(t, most) if most - MOST_TURES_S <= t <= most + MOST_ELORE_S else None
+
+
 def ido_ertelmez(szoveg: str, most: float | None = None) -> float | None:
     """A Kommandant szavai („holnap 3-kor”, „csütörtökön fél 4-kor”, „december 10-én 15:00”, „2026-12-07 15:00”) →
-    epoch, ha a jövőben van (30 napon belül); különben None. LLM nélkül, a Coordinator `ido_kifejezes`-ére építve."""
+    epoch, ha a jövőben van (30 napon belül); különben None. A ma kimondott, „most körüli” óra (`_most_kozeli`) = most.
+    LLM nélkül, a Coordinator `ido_kifejezes`-ére építve."""
     import coordinator
     s = _egysor(szoveg)
     if not s:
@@ -239,6 +267,10 @@ def ido_ertelmez(szoveg: str, most: float | None = None) -> float | None:
         o, p = (ora[1], ora[2]) if ora else (9, 0)
         t = datetime(d.year, d.month, d.day, o, p, tzinfo=BP).timestamp()
         return t if most + 60 < t <= most + HORIZONT_S else None
+    if ora is not None:
+        t = _most_kozeli(s, ora[1], ora[2], most)
+        if t is not None:
+            return t
     return coordinator.ido_kifejezes(ora[0] if ora else s, most)
 
 
@@ -684,6 +716,15 @@ TEENDO = ("MÉG NEM hív. Mondd el a Kommandantnak az `uzenet`-et szó szerint; 
           "hogy a hívás be van ütemezve, amíg nem hagyta jóvá.")
 TEENDO_HIANY = ("MÉG NEM hív, és jóváhagyásra sem kész: kérdezd meg a Kommandanttól, ami a `hianyzik`-ban áll, aztán "
                 "`terv` ugyanezzel az `id`-vel, a kiegészített pontokkal.")
+#: Faber #42 (12-11): az új időpont a tervezeten van, de a jóváhagyás a kapu útja (`bizalom.igen_kezel`): a „mehet”
+#: egy szava indítja. Az időpont önmagában nem jóváhagyás — ezt a Kommandant felé egyértelműen ki kell mondani.
+ATUTEMEZVE = "Még nem ütemeztem be: a „mehet”-ed indítja."
+
+
+def most_szoveg(most: float | None = None) -> str:
+    """A mostani idő a rendszerórából, budapesti zónában — a modellnek az eszköz-eredményben (12-11: „most 16:13 van”)."""
+    b = datetime.fromtimestamp(_most() if most is None else most, tz=BP)
+    return f"{b:%Y-%m-%d %H:%M}, Budapest (a rendszeróra)"
 
 
 def _terv(a: dict, kor: dict, get_db) -> str:
@@ -727,14 +768,18 @@ def _terv(a: dict, kor: dict, get_db) -> str:
             "szolgaltato": "signal", "max_perc": max_perc, "ablakon_kivul": ablakon_kivul and not ablakban(t),
             "chat": str(kor.get("chat_id") or "")}
     t_ = tar()
+    eddig = None                                    # átütemezésnél a tervezet régi időpontja
     if a.get("id") not in (None, "", 0):
         try:
             kid = int(a["id"])
         except (TypeError, ValueError):
             return _hiba("az `id` szám (a tervezeté)")
+        regi = t_.sor(kid)
         s = t_.frissit_terv(kid, adat)
         if s is None:
             return _hiba(f"a #{kid} hívás már nem tervezet (jóváhagyva, lezajlott vagy törölve) — új `terv` kell")
+        if regi is not None and regi.get("ido") is not None and abs(float(regi["ido"]) - t) >= 60:
+            eddig = float(regi["ido"])
     else:
         s = t_.sor(t_.uj(adat))
     did = None
@@ -743,9 +788,13 @@ def _terv(a: dict, kor: dict, get_db) -> str:
             did = _javaslat(get_db, s, kor)
         except Exception as e:  # noqa: BLE001 — javaslat nélkül nem hagyható jóvá egy szóval: kimondva
             logger.warning("hivas_utemezo: a kapu-javaslat nem készült (%s)", type(e).__name__)
-    uzenet = tervezet_szoveg(s, most) + _gep_jegyzet()
+    elotag = (f"Átütemeztem: {ido_cimke(t, most)} (eddig {ido_cimke(eddig, most)}). {ATUTEMEZVE} "
+              if eddig is not None and not hianyzik else "")
+    uzenet = elotag + tervezet_szoveg(s, most) + _gep_jegyzet()
     ki = {"status": "tervezet" if not hianyzik else "tervezet_hianyos", "id": int(s["id"]), "uzenet": uzenet,
-          "ido": ido_cimke(t, most), "teendo": TEENDO if not hianyzik else TEENDO_HIANY}
+          "ido": ido_cimke(t, most), "most": most_szoveg(most), "teendo": TEENDO if not hianyzik else TEENDO_HIANY}
+    if eddig is not None:
+        ki["atutemezve"] = {"eddig": ido_cimke(eddig, most), "uj": ido_cimke(t, most)}
     if did:
         ki["draft_id"] = did
     if kihagyva:
@@ -772,7 +821,7 @@ def _jovahagy(a: dict, kor: dict, get_db, eng: str) -> str:
                    "teendo": "MÉG NEM ütemezett. Mondd el a Kommandantnak az `uzenet`-et; egy szava („mehet” / „nem”) "
                              "dönt. Addig ne írd, hogy a hívás be van ütemezve."})
     most = _most()
-    if s["ido"] < most - 5 * 60:
+    if s["ido"] < most - MOST_TURES_S:
         return _hiba(f"a #{s['id']} hívás időpontja ({ido_cimke(s['ido'], most)}) már elmúlt: adj új időpontot "
                      "(`terv` ugyanezzel az id-vel)")
     j = t_.jovahagy(int(s["id"]), {"forras": eng[:300], "ido": most}, max(s["ido"], most))
@@ -855,8 +904,9 @@ ESZKOZ_DEF = {"type": "function", "function": {
     "name": ESZKOZ,
     "description": (
         "IDŐZÍTETT HÍVÁS a Kommandant Signalján (a hangügynök hív, az ő nevében). terv: TERVEZET, nem hív — a "
-        "Kommandant „mehet”-je hagyja jóvá; a `pontok`-at te írod (előbb nézz utána; amit nem tudsz: `hianyzik`). Az "
-        "`uzenet`-et szó szerint mondd el. lista | allapot | torol: az id-vel."),
+        "Kommandant „mehet”-je hagyja jóvá; a `pontok`-at te írod (előbb nézz utána; amit nem tudsz: `hianyzik`). Új "
+        "időpont egy függő tervezetre: `terv` ugyanazzal az `id`-vel. Az `uzenet`-et szó szerint mondd el. "
+        "lista | allapot | torol: az id-vel."),
     "parameters": {"type": "object", "properties": {
         "muvelet": {"type": "string", "enum": list(MUVELETEK)},
         "id": {"type": "integer"},
@@ -883,6 +933,11 @@ UTMUTATO = (
     "Ablakon kívül csak a Kommandant kifejezett órájára (`ablakon_kivul`).\n"
     "- A tervezet `uzenet`-ét szó szerint mondd el; a Kommandant „mehet”-je hagyja jóvá. Amíg nem hagyta jóvá, ne írd, "
     "hogy a hívás be van ütemezve. `jovahagy`: csak ha igent mondott, de a „mehet” nem futtatta le (újra kérdez).\n"
+    "- ÁTÜTEMEZÉS: ha egy függő tervezetre a Kommandant időpontot ír (a Válasz gombbal is: „16:13kor ma”, „Mehet, "
+    "17:40-kor”, „inkább fél 6”), az új időpont, nem a pontos idő közlése: AZONNAL `terv` ugyanazzal az `id`-vel, az "
+    "`ido` a szavai. Ne hasonlítsd a mostani időhöz, ne vitasd: a mostani idő a PILLANATKÉP-ben és az eszköz `most` "
+    "mezőjében van, a pár perccel előtte vagy utána kimondott óra = most. Az időpont még nem jóváhagyás: az `uzenet`-et "
+    "mondd el (kimondja, hogy még nincs beütemezve), a „mehet” indítja.\n"
     "- Csak Signal: Viberre és WhatsAppra az eszköz okát mondd ki, mást ne ígérj.\n"
     "- „Felhívtad X-et?”, „mi lett a hívással?” → `lista` / `allapot`; lemondás → `torol`.")
 REJTETT_KATEGORIA = {"leiras": "időzített hívás (Signal, hangügynök)", "eszkozok": (ESZKOZ,), "utmutato": UTMUTATO}

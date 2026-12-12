@@ -323,6 +323,15 @@ def test_ido_kifejezes():
     assert C.ido_kifejezes("holnap", MOST) == _ts(2026, 12, 1, 9, 0)
     assert C.ido_kifejezes("mi a helyzet a forinttal?", MOST) is None
     assert C.ido_kifejezes("a 2026.11.30. jelentés", MOST) is None
+
+
+def test_ido_kifejezes_perc_utan_kor_kotojel_nelkul():
+    """Faber #42 (12-11): a Kommandant „16:15kor”-t írt. A perc utáni „kor” miatt a percet vette órának: holnap 15:00."""
+    assert C.ido_kifejezes("16:15kor", MOST) == _ts(2026, 11, 30, 16, 15)
+    assert C.ido_kifejezes("ma 16:13kor", MOST) == _ts(2026, 11, 30, 16, 13)
+    assert C.ido_kifejezes("16.45kor", MOST) == _ts(2026, 11, 30, 16, 45)
+    assert C.ido_kifejezes("16:15-kor", MOST) == _ts(2026, 11, 30, 16, 15)          # a kötőjeles alak változatlan
+    assert C.ido_kifejezes("holnap 9:30kor", MOST) == _ts(2026, 12, 1, 9, 30)
     assert C.igeret("Rendben, holnap 14:00 után megnézem, és szólok.", MOST) == _ts(2026, 12, 1, 14, 0)
     assert C.igeret("A forint 14:00-kor 391,2 volt.", MOST) is None                 # nem ígéret
 
