@@ -26,6 +26,7 @@ import { memoriaRajzol } from './memoria.js';   // 12-02: a Memória nézet (USE
 import { kezdemenyezesBlokk } from './javaslatok.js';   // 12-02: a Javaslatok és az Incidensek kártyája
 import { skillMuveletek, skillReszlet } from './skillek.js';   // 12-02: skill-napló, zár, kitűzés, archívum, telepítés
 import { beallit as openuiBeallit, hely as openuiHely } from './openui.js';   // 12-02: az ügynök ```openui felülete
+import { attekintesRajzol, attekintesSzamok } from './attekintes.js';   // 12-12: az Áttekintés (mi vár, mi fut, mi van ütemezve)
 
 const UGYNOK = {
   feldwebel: { betu: 'C', szin: '#e6b84a', rovid: 'Claus' },
@@ -90,6 +91,7 @@ const S = {
   zartKorok: {},                    // nézetkulcs → a munkamenetben lezárt kabin-körök: [{kor_id, ki, tol, ig}] (👍 / 👎)
   jelek: {},                        // kor_id → {jel: 1|-1|null, hiba, folyik}
   olvasatlan: {},                   // nézetkulcs → kész, még nem nyugtázott kabin-körök (12-02, kabin_jelzes.py)
+  at: { adat: null, jel: '', folyik: null, idozito: null },   // 12-12: az Áttekintés utolsó adata (és a számok)
 };
 
 // ── apróságok ─────────────────────────────────────────────────
@@ -109,7 +111,7 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
     : n.tipus === 'eljarasok' ? `ej:${n.id || ''}` : n.tipus === 'adat' ? 'ad' : n.tipus === 'gep' ? 'gp'
       : n.tipus === 'szolgaltatasok' ? 'sz' : n.tipus === 'elokeszites' ? 'ek' : n.tipus === 'lejaratok' ? 'lj'
         : n.tipus === 'emberek' ? 'em' : n.tipus === 'ful' ? `fu:${n.id || ''}` : n.tipus === 'ugyek' ? 'uv'
-          : n.tipus === 'utazas' ? 'ut' : n.tipus === 'memoria' ? 'mm' : 'p');
+          : n.tipus === 'utazas' ? 'ut' : n.tipus === 'memoria' ? 'mm' : n.tipus === 'attekintes' ? 'at' : 'p');
 // BÖNGÉSZŐ + SZÉF (11-29, Opus-prompt 03), ELJÁRÁSOK (04), ADATFORRÁSOK (05): saját lapok, nem beszélgetés — a frissítés
 // nem rajzolja újra őket
 // GÉP (07/B): a Bridge saját homokozójának parancsnaplója; SZOLGÁLTATÁSOK (07/C): a felvett MCP-szerverek;
@@ -119,6 +121,7 @@ const nezetKulcs = (n = S.nezet) => (n.tipus === 'ugynok' ? `u:${n.id}` : n.tipu
 const LAP_NEZET = ['bongeszo', 'eljarasok', 'adat', 'gep', 'szolgaltatasok', 'elokeszites', 'lejaratok', 'emberek', 'ful',
   'ugyek', 'utazas'];
 LAP_NEZET.push('memoria');   // 12-02: a Memória nézet (Hermes h1, static/app/memoria.js) — külön sor: a lista másoké
+LAP_NEZET.push('attekintes');   // 12-12: az Áttekintés (static/app/attekintes.js, kabin_attekintes.py)
 
 function el(tag, attrs, ...gyerekek) {
   const e = document.createElement(tag);
@@ -222,6 +225,8 @@ async function api(ut, { method = 'GET', body } = {}) {
 function belepesNezet() {
   clearInterval(S.idozito);
   S.idozito = null;
+  clearInterval(S.at.idozito);
+  S.at.idozito = null;
   const gyoker = document.getElementById('gyoker');
   const sav = el('p', { class: 'uzenet-sav', 'aria-live': 'polite' });
   const kodInput = el('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '······', 'aria-label': 'Belépőkód' });
@@ -307,11 +312,19 @@ function kabinEpit() {
 
   R.fejId = el('div', { class: 'fejlec-id' });
   R.padSzamlalo = el('span', { class: 'szamlalo sarga', hidden: true });
+  // 12-12: az ÁTTEKINTÉS a fejlécben, felirattal (rád vár: bíbor szám, ami fut: kék szám) — és a munkapad gombja is
+  // felirattal: telefonon eddig egy jel nélküli ikon volt a jobb sarokban, és összekeveredett a bal ☰-mal
+  R.atRad = el('span', { class: 'szamlalo sarga', hidden: true });
+  R.atFut = el('span', { class: 'szamlalo fut', hidden: true });
+  R.atGomb = el('button', { class: 'fej-pill at-pill', type: 'button', title: 'Mi vár rád, mi fut most, mi van ütemezve',
+    onclick: () => nezetValt({ tipus: 'attekintes' }) }, el('span', { class: 'fej-pill-jel', 'aria-hidden': 'true' }, '◎'),
+  el('span', { class: 'fej-pill-szoveg' }, 'Áttekintés'), R.atRad, R.atFut);
   R.fejlec = el('header', { class: 'fejlec' },
     el('button', { class: 'ikon-gomb csak-mobil', 'aria-label': 'Ügynökök', onclick: () => fiokNyit('bal') }, '☰'),
-    R.fejId,
-    el('button', { class: 'ikon-gomb jelveny csak-szuk', 'aria-label': 'Munkapad', title: 'Munkapad', onclick: () => fiokNyit('jobb') },
-      el('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4zm0 6h10v2H4zm0 6h16v2H4z"/></svg>' }), R.padSzamlalo));
+    R.fejId, R.atGomb,
+    el('button', { class: 'fej-pill csak-szuk', type: 'button', title: 'Munkapad: jóváhagyások, feladatok, költés', onclick: () => fiokNyit('jobb') },
+      el('span', { class: 'fej-pill-jel', html: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4zm0 6h10v2H4zm0 6h16v2H4z"/></svg>' }),
+      el('span', { class: 'fej-pill-szoveg' }, 'Munkapad'), R.padSzamlalo));
   R.atirat = el('div', { class: 'atirat', role: 'log', 'aria-live': 'polite' });
   R.szerkeszto = el('div');
   R.kozep = el('main', { class: 'kozep' }, R.fejlec, R.atirat, R.szerkeszto);
@@ -512,7 +525,15 @@ function balRajzol() {
     title: 'Amit a rendszer rólad és a munkádról tartósan megjegyzett: megnézed, átírod, nullázod, letöltöd',
     onclick: () => nezetValt({ tipus: 'memoria' }),
   }, el('span', { class: 'jel' }, '◉'), el('span', {}, 'Memória'));
-  const elemek = [ekSor, uvSor, ljSor, emSor, fuSor, utSor, mtSor, bgSor, ejSor, mmSor, adSor, szolgSor, gpSor, el('button', {
+  // ÁTTEKINTÉS (12-12): mi vár rád, mi fut, mi van ütemezve — egy helyen; a rád váró bíbor számmal
+  const atSz = attekintesSzamok(S.at.adat);
+  const atSor = el('button', {
+    class: `beszelgetes-elem${S.nezet.tipus === 'attekintes' ? ' aktiv' : ''}`,
+    title: 'Egy helyen: mi vár a döntésedre, mi fut most, mi van ütemezve — gombokkal', onclick: () => nezetValt({ tipus: 'attekintes' }),
+  }, el('span', { class: 'jel' }, '◎'), el('span', {}, 'Áttekintés'),
+  atSz.rad_var ? el('span', { class: 'szamlalo sarga', title: `${atSz.rad_var} tétel vár a döntésedre` }, atSz.rad_var)
+    : atSz.fut ? el('span', { class: 'halk', title: `${atSz.fut} fut most` }, String(atSz.fut)) : null);
+  const elemek = [atSor, ekSor, uvSor, ljSor, emSor, fuSor, utSor, mtSor, bgSor, ejSor, mmSor, adSor, szolgSor, gpSor, el('button', {
     class: `beszelgetes-elem${S.nezet.tipus === 'postalada' ? ' aktiv' : ''}`,
     onclick: () => nezetValt({ tipus: 'postalada' }),
   }, el('span', { class: 'jel' }, '✉'), el('span', {}, 'Postaláda — a Claude-októl'), pUj ? el('span', { class: 'szamlalo' }, 'új') : null)];
@@ -785,6 +806,9 @@ function fejlecRajzol() {
   } else if (n.tipus === 'elokeszites') {
     ki = 'postalada'; cim = 'Előkészítés';
     al = 'amit napközben, változásra előre megcsináltam · kifelé semmit nem teszek: ami küldést kívánna, javaslat lesz';
+  } else if (n.tipus === 'attekintes') {
+    ki = 'postalada'; cim = 'Áttekintés';
+    al = 'mi vár a döntésedre, mi fut most, mi van ütemezve';
   } else if (n.tipus === 'mittettem') {
     ki = 'postalada'; cim = 'Mit tettem';
     al = `a kifelé ható lépéseim, és amiért megtettem · bizalmi kapu: ${S.adat?.bizalom?.mod_nev || '…'}`;
@@ -793,6 +817,7 @@ function fejlecRajzol() {
   }
   S.ref.fejId.replaceChildren(
     n.tipus === 'vita' ? el('span', { class: 'avatar semleges' }, '#')
+      : n.tipus === 'attekintes' ? el('span', { class: 'avatar semleges' }, '◎')
       : n.tipus === 'mittettem' ? el('span', { class: 'avatar semleges' }, '✓')
           : n.tipus === 'eljarasok' ? el('span', { class: 'avatar semleges' }, '§')
           : n.tipus === 'adat' ? el('span', { class: 'avatar semleges' }, '⇄')
@@ -807,6 +832,7 @@ function fejlecRajzol() {
           : n.tipus === 'gep' ? el('span', { class: 'avatar semleges' }, '▸')
           : n.tipus === 'bongeszo' ? el('span', { class: 'avatar semleges' }, '▣') : avatar(ki),
     el('div', {}, el('b', {}, cim), el('small', {}, al)));
+  atSzamokRajzol();
 }
 
 // ── ÁTIRAT ────────────────────────────────────────────────────
@@ -1212,6 +1238,12 @@ async function tortenetBetolt({ csendes = false } = {}) {
     utazasRajzol(S.ref.atirat, { el, api, olvas, ir, relativ, ertesit, ut: n.id });
     return;
   }
+  if (n.tipus === 'attekintes') {
+    S.tetelek = []; S.tovabb = false;
+    attekintesMutat();                       // az utolsó adattal (vagy a csontvázzal) azonnal, aztán frissen
+    await attekintesFrissit({ kenyszer: true });
+    return;
+  }
   if (n.tipus === 'memoria') {
     S.tetelek = []; S.tovabb = false;
     memoriaRajzol(S.ref.atirat, { el, api, ertesit, relativ, hibaKezel, ujra: () => tortenetBetolt().catch(hibaKezel) });
@@ -1292,6 +1324,87 @@ function nezetValt(n) {
   tortenetBetolt().catch(hibaKezel);
 }
 
+// ── ÁTTEKINTÉS (12-12, static/app/attekintes.js) ─────────────────
+// Az adat 20 másodpercenként jön (látható lapnál), és minden gomb után azonnal. A fejléc és a bal sáv száma ebből van
+// (rád vár: bíbor, fut: kék). Nyitott nézetnél minden frissítés újrarajzol (a „8 perc múlva” így nem avul el); a helyben
+// nyitott megerősítés és a félig írt válasz megmarad, gépelés közben pedig nem rajzol újra.
+const AT_PERIODUS_MS = 20000;
+
+// a többi lap, ahol szintén vár rád valami (a bal sáv bíbor számlálóiból) — a „Rád vár” alján linkként
+function atLapok() {
+  const a = S.adat || {};
+  const db = (x) => Number(x || 0);
+  return [
+    { nev: 'Előkészítés', db: db(a.elokeszites?.var), nezet: { tipus: 'elokeszites' } },
+    { nev: 'Ügyek', db: db(a.ugyek?.var), nezet: { tipus: 'ugyek' } },
+    { nev: 'Lejáratok', db: db(a.lejaratok?.var), nezet: { tipus: 'lejaratok' } },
+    { nev: 'Emberek', db: db(a.emberek?.var), nezet: { tipus: 'emberek' } },
+    { nev: 'Fül', db: db(a.ful?.var), nezet: { tipus: 'ful' } },
+    { nev: 'Eljárások', db: db(a.eljarasok?.var) + db(a.eljarasok?.elavult), nezet: { tipus: 'eljarasok' } },
+    { nev: 'Böngésző', db: db(a.bongeszo?.var), nezet: { tipus: 'bongeszo' } },
+    { nev: 'Javaslatok', db: (a.kezdemenyezes?.javaslatok?.fuggo || []).length, nezet: { tipus: 'munkapad' } },
+  ];
+}
+
+// a kártya „megnyit” gombja: a kabin meglévő nézete (vissza: a fejléc Áttekintés gombja, vagy a fiók / ablak bezárása)
+function atMegnyit(n) {
+  if (!n) return;
+  if (n.tipus === 'fokonyv') { ir('kabin.fk_nyit', Number(n.id)); fokonyvLinkNyit(); return; }
+  if (n.tipus === 'kozos') { feladatNyit(Number(n.id)); return; }
+  if (n.tipus === 'uj_ugynok') { ujUgynokUrlap(); return; }
+  if (n.tipus === 'munkapad') {
+    // keskeny képernyőn a fiók nyílik; széles képernyőn a munkapad már látszik — a tetejére gördül és egy pillanatra
+    // kiemelődik, hogy a gomb láthatóan vigyen valahova
+    fiokNyit('jobb');
+    S.ref.munkapad.scrollTo?.({ top: 0, behavior: 'smooth' });
+    S.ref.jobb.classList.add('villan');
+    setTimeout(() => S.ref.jobb.classList.remove('villan'), 1400);
+    return;
+  }
+  nezetValt(n);
+}
+
+function atSzamokRajzol() {
+  const R = S.ref;
+  if (!R.atRad) return;
+  const sz = attekintesSzamok(S.at.adat);
+  R.atRad.hidden = !sz.rad_var; R.atRad.textContent = sz.rad_var; R.atRad.title = `${sz.rad_var} vár a döntésedre`;
+  R.atFut.hidden = !sz.fut; R.atFut.textContent = sz.fut; R.atFut.title = `${sz.fut} fut most`;
+  R.atGomb.classList.toggle('aktiv', S.nezet.tipus === 'attekintes');
+  R.atGomb.setAttribute('aria-label', `Áttekintés: ${sz.rad_var} vár rád, ${sz.fut} fut most`);
+}
+
+function attekintesMutat() {
+  if (S.nezet.tipus !== 'attekintes') return;
+  attekintesRajzol(S.ref.atirat, S.at.adat, {
+    el, api, ertesit, megnyit: atMegnyit, lapok: atLapok(), most: () => Date.now() + S.eltolas,
+    frissit: async () => { await attekintesFrissit({ kenyszer: true }); frissit({}).catch(hibaKezel); },
+  });
+}
+
+async function attekintesFrissit({ kenyszer = false } = {}) {
+  if (S.at.folyik) {
+    if (!kenyszer) return S.at.folyik;
+    await S.at.folyik.catch(() => {});       // egy gomb után: a régebbi kérés adata már lehet elavult — újra kérjük
+    if (S.at.folyik) return S.at.folyik;
+  }
+  S.at.folyik = (async () => {
+    try {
+      const j = await api('/api/ui/attekintes');
+      const jel = JSON.stringify([j.szamok, j.nem_elerheto]);
+      const szamValt = jel !== S.at.jel;
+      S.at.adat = j; S.at.jel = jel;
+      atSzamokRajzol();
+      if (szamValt) balRajzol();
+      const gepel = S.ref.atirat?.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA';
+      if (S.nezet.tipus === 'attekintes' && (kenyszer || !gepel)) attekintesMutat();
+    } catch (e) {
+      if (!(e instanceof Hiba401) && S.nezet.tipus === 'attekintes') hibaKezel(e);
+    } finally { S.at.folyik = null; }
+  })();
+  return S.at.folyik;
+}
+
 // ── UTAZÁSI ÜGYNÖK: AZ ÚT-TERV AZ ABLAKBAN (12-07 este) ───────────────────
 // A Kommandant: „ha egy ilyen kérés indulna, akkor automatikusan nyisson egy utazás összevető ügynököt, az pedig a
 // saját chatjében automatikusan nyissa meg a felületet”. Az utazási ügynök (`sablon: utazas`) — vagy bármelyik
@@ -1331,6 +1444,11 @@ function szerkesztoEpit() {
   const n = S.nezet;
   if (n.tipus === 'ugynok' && feladatE(n.id)) { ugynokPanelRajzol(); return; }
   if (n.tipus === 'vita') { vitaSzerkesztoEpit(); return; }
+  if (n.tipus === 'attekintes') {          // 12-12: a lap maga a tábla — telefonon minden sor a kártyáké
+    S.ref.szerkeszto.replaceChildren();
+    S.ref.input = null;
+    return;
+  }
   if (n.tipus === 'postalada') {
     S.ref.szerkeszto.replaceChildren(el('div', { class: 'szerkeszto-zar' }, 'A postaládára nem lehet válaszolni — írj Clausnak, ő továbbadja.'));
     S.ref.input = null;
@@ -2425,6 +2543,7 @@ function nezetParam() {
   }
   if (v === 'memoria') ir('kabin.nezet', { tipus: 'memoria' });   // 12-02: `?nezet=memoria`
   if (v === 'gep') ir('kabin.nezet', { tipus: 'gep' });
+  if (v === 'attekintes') ir('kabin.nezet', { tipus: 'attekintes' });   // 12-12
   // 12-02 (kabin_jelzes.py): a telefonos jelzés linkje (`?nezet=ugynok&ugynok=feldwebel`) — annak az ügynöknek az ablaka
   if (v === 'ugynok') {
     const nyers = new URLSearchParams(location.search).get('ugynok') || '';
@@ -4047,10 +4166,14 @@ async function indit() {
   });
   clearInterval(S.idozito);
   S.idozito = setInterval(() => { if (document.visibilityState === 'visible') frissit({}).catch(hibaKezel); }, 12000);
+  // 12-12: az Áttekintés számai (fejléc, bal sáv) és — ha nyitva van — maga a nézet
+  clearInterval(S.at.idozito);
+  S.at.idozito = setInterval(() => { if (document.visibilityState === 'visible') attekintesFrissit({}); }, AT_PERIODUS_MS);
+  if (S.nezet.tipus !== 'attekintes') attekintesFrissit({});
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.idozito) frissit({}).catch(hibaKezel);
+  if (document.visibilityState === 'visible' && S.idozito) { frissit({}).catch(hibaKezel); attekintesFrissit({}); }
   olvasKuld();                       // 12-02: a háttérben kész kör most lett olvasott
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') fiokZar(); });
