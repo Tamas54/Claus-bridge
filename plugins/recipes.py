@@ -248,13 +248,13 @@ def _gate(deps, verb: str, caller: str, auth: str, *,
         return None
 
     # ── 2. Anonim hivo ──────────────────────────────────────────────────
-    # A `_enforce()` az ures callert ATENGEDI, es ezt SZANDEKOSAN NEM
-    # valtoztatjuk meg globalisan: a 34 hivohelybol 25-nek `caller: str = ""`
-    # az alapertelmezese, es az asztali hej (openmausbot/server/bridge.ts)
-    # MERTEN `caller` NELKUL hivja mind a 47 olvaso toolt. Globalis zaras =
-    # az egesz integracio elesik.
-    # Az IRO igeknel viszont nincs olyan jogos hivo, akinek ne lenne neve:
-    # itt az „ismeretlen" pontosan a tamado allapota.
+    # Az IRO igeknel nincs olyan jogos hivo, akinek ne lenne neve: itt az
+    # „ismeretlen" pontosan a tamado allapota — mindig tiltas.
+    # A FUTTATAS (`execute_recipe`) anonim hivasa 2026-12-12-ig itt nemán
+    # atment: a `_enforce` szamlaloja sem latta, tehat a fail-open bezarasahoz
+    # gyujtott bizonyitekbol is kimaradt. Most a kozos `_enforce("")` aga
+    # dont rola: `ANON_KAPU=log` (alap) → atengedi, de SZAMOLJA es NAPLOZZA;
+    # `ANON_KAPU=zar` → tiltja. Egy kapcsolo, egy mechanizmus, nincs masodik.
     if _is_anonymous(caller):
         if mutating:
             logger.error("Recipe %s DENIED: anonim hivo", verb)
@@ -264,7 +264,7 @@ def _gate(deps, verb: str, caller: str, auth: str, *,
                 "Add meg a `caller`-t (regisztralt instance vagy core), vagy "
                 "hivd a tokenes uton (/mcp/km-{token}), ami magatol beirja.",
                 caller=str(caller or ""))
-        return None
+        return enforce("", verb)
 
     # ── 3. A MEGLEVO profil-reteg ───────────────────────────────────────
     denied = enforce(caller, verb)
@@ -912,11 +912,10 @@ def register_tools(app, deps):
             auth: Filled automatically on the /mcp/{prefix}-{token} path.
 
         PERMISSION: a NAMED caller is checked against its profile (same
-        `_enforce` as the 34 server.py call sites). An unnamed caller
-        (`""` / `"unknown"`) still passes — deliberately. This verb cannot
-        introduce a new instruction; it runs a prompt that is already in the
-        table. Closing it would break the desktop shell, which calls the
-        Bridge without a `caller` by design, and the two existing test files.
+        `_enforce` as the server.py call sites). An unnamed caller
+        (`""` / `"unknown"`) goes through `_enforce("")`, i.e. the
+        `ANON_KAPU` switch: "log" (default) lets it pass but counts and logs
+        it, "zar" denies it. Pass your instance id as `caller`.
         """
         denied = _gate(deps, "execute_recipe", caller, auth, mutating=False)
         if denied:

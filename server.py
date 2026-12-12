@@ -85,6 +85,7 @@ import presence
 # A token az URL path-ban ül, a hívó modell nem látja és nem hamisíthatja.
 from youngereka_access import YRScopeMiddleware, authenticated
 from api_kapu import ApiKapuMiddleware
+import anon_kapu  # a `_enforce` caller nélküli ágának kapcsolója (ANON_KAPU=log|zar), 2026-12-12
 import melleklet
 import hang
 import onjavitas
@@ -641,9 +642,20 @@ def _enforce(caller: str, tool_name: str, **kwargs) -> str | None:
     which. So for now every anonymous call is COUNTED and LOGGED with its tool
     name. After a week the log names the real callers, and the gate can be
     closed on evidence instead of on a guess.
+
+    2026-12-12: the log named them (see `anon_kapu.py`), and the gate now has a
+    switch: `ANON_KAPU=log` (default, the behaviour above) | `zar` (an empty
+    caller is DENIED, except `anon_kapu.NYILVANOS`). Still counted and logged.
     """
     if not caller:
         _ANON_CALL_COUNTS[tool_name] = _ANON_CALL_COUNTS.get(tool_name, 0) + 1
+        if anon_kapu.zarva(tool_name):
+            logger.warning(
+                "ANONIM HÍVÁS ELUTASÍTVA (caller nélkül): tool=%s — ANON_KAPU=zar. "
+                "Eddig %d ilyen hívás erre a toolra.",
+                tool_name, _ANON_CALL_COUNTS[tool_name],
+            )
+            return anon_kapu.elutasitas(tool_name)
         logger.warning(
             "ANONIM HÍVÁS (caller nélkül): tool=%s — a jogosultság-kapu ezt "
             "ÁTENGEDI (fail-open). Eddig %d ilyen hívás erre a toolra.",
@@ -1801,12 +1813,17 @@ async def get_status(caller: str = "") -> str:
         "total_memory_entries": total_memory,
         # S-002: a kihagyott ütemezett futások itt látszanak, nem csak logban.
         "skipped_runs_24h": recipe_health.recent_skips(get_db, hours=24),
-        # A `caller` nélküli (anonim) hívások toolonként, boot óta. A
-        # jogosultság-kapu ezeket ma ÁTENGEDI; ez a mező adja azt a
+        # A `caller` nélküli (anonim) hívások toolonként, boot óta — "log"
+        # módban átengedve, "zar" módban elutasítva. Ez a mező adja azt a
         # bizonyítékot, ami alapján a fail-open bezárható anélkül, hogy egy
         # valódi élő hívót kizárnánk. Üres dict = senki nem hív caller nélkül.
+        # (Processz-lokális: minden deploy nullázza — a hosszabb kép a
+        # Railway-naplóban van, „ANONIM HÍVÁS" szűrővel.)
         "anonymous_calls_since_boot": dict(sorted(
             _ANON_CALL_COUNTS.items(), key=lambda kv: -kv[1])),
+        # Az anonim kapu TÉNYLEGES módja ("log" | "zar"), az `ANON_KAPU` env
+        # értelmezése után — átkapcsolás után itt ellenőrizhető.
+        "anon_kapu": anon_kapu.mod(),
         # Melyik kivonatoló-fok fut ténylegesen. A hiányzó extraktor NÉMA
         # minőségromlás: a regex-fallback mérve 68% boilerplate-et ad, és a
         # cikk leadje 4/10 esetben ki sem fér az ablakba. Ha ez "regex"-et
@@ -12707,13 +12724,17 @@ async def _capture_loop():
             gmail_counter += tick
             calendar_counter += tick
 
+            # A hurok a Feldwebel capture-oldala (Operation Kabare), ugyanazzal
+            # az azonosítóval hív, mint a Feldwebel kézi lekérdezése
+            # (feldwebel/actions.py). 2026-12-12-ig caller nélkül hívott: a
+            # Railway-napló 20 napjának 7630 anonim hívásából 7604 ez volt.
             if gmail_counter >= GMAIL_POLL_INTERVAL:
                 gmail_counter = 0
-                await capture_gmail_poll()
+                await capture_gmail_poll(caller="feldwebel")
 
             if calendar_counter >= CALENDAR_POLL_INTERVAL:
                 calendar_counter = 0
-                await capture_calendar_poll()
+                await capture_calendar_poll(caller="feldwebel")
 
         except Exception as e:
             logger.error("Capture loop error: %s", e)
