@@ -14,6 +14,7 @@ a valódi háttér (`kabin_attekintes.attekintes`, `fuggo_tetelek`) adatával, �
 """
 import asyncio
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -126,8 +127,10 @@ def kattintas(tmp_path_factory):
                          {"nev": "Fül", "db": 0, "nezet": {"tipus": "ful"}}],
                "idok": ["2025-12-12T11:08:00+00:00", "2025-12-12T09:00:00+00:00", "2025-12-13T06:00:00+00:00",
                         "2025-12-12T11:00:20+00:00", "2025-12-12T13:30:00+00:00"]}
+    # a gép időzónája NEM Budapest (a GitHub-futó UTC, itt szándékosan New York): a kabin így is budapesti időt mutat
+    env = {**os.environ, "TZ": "America/New_York"}
     r = subprocess.run([node, str(GYOKER / "tests/js/attekintes_proba.mjs"), str(tmp_path_factory.mktemp("at"))],
-                       input=json.dumps(bemenet), capture_output=True, text=True, timeout=60)
+                       input=json.dumps(bemenet), capture_output=True, text=True, timeout=60, env=env)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout), bemenet
 
@@ -203,6 +206,7 @@ def test_hiba_csontvaz_szamok_idok(kattintas):
     assert ki["hiba"] == {"lathato": True, "szoveg": "már döntöttél", "ujra_nyomhato": True}
     assert ki["csontvaz"]["szakasz"] == 3 and ki["csontvaz"]["nyomhato"] == 0 and ki["csontvaz"]["kartya"] == 6
     assert ki["szamok"] == bemenet["adat"]["szamok"] and ki["szamok"]["rad_var"] >= 8
+    # budapesti idő a gép időzónájától függetlenül (11:00 UTC = 12:00 Budapest; 13:30 UTC = 14:30; 06:00 UTC másnap = 7:00)
     assert ki["idok"] == ["8 perc múlva", "2 órája", "holnap 7:00", "most", "ma 14:30"]
     # a bukott forrás látszik, és van gombja (Újra → frissítés)
     assert bemenet["adat"]["nem_elerheto"] == ["Receptek ütemezése (próba)"]
@@ -217,4 +221,17 @@ def test_fejlec_felirattal_es_bekotve():
     assert re.search(r"class: 'fej-pill at-pill'.*?'Áttekintés'\)", APP_JS, re.S)
     assert ".fej-pill.csak-szuk { display: inline-flex !important; }" in APP_CSS
     assert "from './attekintes.js'" in APP_JS and "attekintes.js" in ui.FAJLOK
+
+
+def test_az_attekintes_szine_csak_tokenbol():
+    """A kabin házi szabálya (a többi blokk őrei szerint): szín csak `var(--…)` tokenből — a CSS-blokkban és a nézet
+    JS-ében is; az új érme-színek a skin token-blokkjában (`:root`) élnek."""
+    blokk = APP_CSS[APP_CSS.index("/* ── ÁTTEKINTÉS (2026-12-12"):]
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", blokk)
+    js = (GYOKER / "static/app/attekintes.js").read_text(encoding="utf-8")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", js)
+    gyoker = APP_CSS[APP_CSS.index(":root {"):APP_CSS.index("@media (prefers-color-scheme: light)")]
+    assert "--erme-faber:" in gyoker and "--erme-feladat:" in gyoker
+    # az időt mindig Budapest szerint formázza (a böngésző időzónájától függetlenül)
+    assert "timeZone: ZONA" in js and "const ZONA = 'Europe/Budapest'" in js
     assert "LAP_NEZET.push('attekintes')" in APP_JS

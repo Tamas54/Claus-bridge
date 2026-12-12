@@ -23,7 +23,8 @@ const IKON = {
   javaslat: '✎', faber: 'F', feladat: '📋', ugy: '🧭', vita: '▲', recept: '↻', ugynok: '◆', nachtschicht: '☾',
   kozos: '⁂',
 };
-const IKON_SZIN = { faber: '#e2905c', ugynok: '#e39bc4' };
+// (szín csak tokenből: a --erme-* az app.css skin-blokkjában, ugyanaz, mint az app.js ügynök-érméi)
+const IKON_SZIN = { faber: 'var(--erme-faber)', ugynok: 'var(--erme-feladat)' };
 // a megerősítés „igen” gombja: igével, nem főnévvel („Igen, leállítom”, nem „Igen, leállítás”)
 const IGEN = { leallit: 'Igen, leállítom', torol: 'Igen, törlöm', kikapcsol: 'Igen, kikapcsolom', elvet: 'Igen, elutasítom',
   jovahagy: 'Igen, mehet' };
@@ -39,7 +40,12 @@ function percSzoveg(p) {
   return o < 24 ? `${o} óra` : `${Math.round(o / 24)} nap`;
 }
 
-// „8 perc múlva”, „2 órája”, „ma 15:00”, „holnap 7:00”, „dec. 14. 9:30”
+// a kabin budapesti időt mutat — a böngésző (és a tesztgép) időzónájától függetlenül
+const ZONA = 'Europe/Budapest';
+const NAP_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });
+const budapestNap = (ms) => { const [y, m, d] = NAP_FMT.format(new Date(ms)).split('-').map(Number); return Date.UTC(y, m - 1, d); };
+
+// „8 perc múlva”, „2 órája”, „ma 15:00”, „holnap 7:00”, „dec. 14. 9:30” (budapesti idő)
 export function idoSzoveg(iso, mostMs) {
   if (!iso) return '';
   const t = Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1'));
@@ -49,13 +55,12 @@ export function idoSzoveg(iso, mostMs) {
   if (kul > 0 && kul < 90) return `${percSzoveg(kul)} múlva`;
   if (kul < 0 && kul > -24 * 60) return `${percSzoveg(-kul)}a`.replace(/perca$/, 'perce').replace(/óraa$/, 'órája');
   const d = new Date(t);
-  const ora = d.toLocaleTimeString('hu-HU', { hour: 'numeric', minute: '2-digit' });
-  const nap = (x) => { const y = new Date(x); y.setHours(0, 0, 0, 0); return y.getTime(); };
-  const napKul = Math.round((nap(t) - nap(mostMs)) / 86400000);
+  const ora = d.toLocaleTimeString('hu-HU', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' });
+  const napKul = Math.round((budapestNap(t) - budapestNap(mostMs)) / 86400000);
   if (napKul === 0) return `ma ${ora}`;
   if (napKul === 1) return `holnap ${ora}`;
   if (napKul === -1) return `tegnap ${ora}`;
-  return `${d.toLocaleDateString('hu-HU', { month: 'short', day: 'numeric' })} ${ora}`;
+  return `${d.toLocaleDateString('hu-HU', { timeZone: ZONA, month: 'short', day: 'numeric' })} ${ora}`;
 }
 
 export function attekintesSzamok(adat) {
@@ -131,7 +136,7 @@ function allapotJel(t, h) {
 
 function kartya(t, lista, mostMs, h) {
   const { el } = h;
-  const ikon = el('span', { class: `at-ikon${IKON_SZIN[t.fajta] ? ' erme' : ''}`, 'aria-hidden': 'true',
+  const ikon = el('span', { class: IKON_SZIN[t.fajta] ? 'avatar at-ikon erme' : 'at-ikon', 'aria-hidden': 'true',
     style: IKON_SZIN[t.fajta] ? `background:${IKON_SZIN[t.fajta]}` : null },
   t.fajta === 'ugynok' ? (t.cim || '?').slice(0, 1).toUpperCase() : (IKON[t.fajta] || '•'));
   const ido = idoSzoveg(t.mikor, mostMs);

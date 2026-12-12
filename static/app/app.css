@@ -19,6 +19,8 @@
   --done: #62d6a0; --done-soft: #133524; --needs: #e29ad8; --needs-soft: #3b1f41; --needs-ink: #2a0b2c;
   --working: #93b2ff; --working-soft: #1c2b57; --problem: #ff9288; --problem-soft: #421d20; --problem-ink: #ffd3ce;
   --code-bg: #0a101d; --code-inline: rgb(0 0 0 / 32%); --coin-ink: #1a1405;
+  /* 12-12: az Áttekintés ügynök-érméi — ugyanaz a szín, mint az app.js UGYNOK.faber és FELADAT_SZIN (téma-független) */
+  --erme-faber: #e2905c; --erme-feladat: #e39bc4;
   --radius: 14px; --radius-sm: 10px;
   --shadow: 0 0 0 1px rgb(180 195 255 / 7%), 0 10px 26px -14px rgb(0 0 0 / 70%);
   --shadow-lg: 0 0 0 1px rgb(180 195 255 / 9%), 0 18px 44px -18px rgb(0 0 0 / 80%);
@@ -1523,12 +1525,7 @@ a.md-kep-link:hover .md-kep-cim { text-decoration: underline; }
   position: relative; isolation: isolate; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
   background: var(--card-2); color: var(--ink); font-size: 16px; line-height: 1;
 }
-.at-ikon.erme { color: var(--coin-ink); font-size: 14px; font-weight: 750; }
-.at-ikon.erme::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%;
-  background: radial-gradient(circle at 32% 24%, rgb(255 255 255 / 55%), transparent 48%);
-  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 40%), inset 0 0 0 3.5px rgb(0 0 0 / 13%);
-}
+.at-ikon.erme { color: var(--coin-ink); font-size: 14px; font-weight: 750; }   /* a fénye a közös .avatar::before-é */
 .at-cim-blokk { min-width: 0; }
 .at-cim { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .at-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 5px; color: var(--ink-3); font-size: 12.5px; }
@@ -1547,8 +1544,9 @@ a.md-kep-link:hover .md-kep-cim { text-decoration: underline; }
 /* a döntés száma: bíbor peremű érme — erre hivatkozol („mehet R12”) */
 .at-szam {
   display: grid; place-items: center; min-width: 42px; height: 42px; padding: 0 8px; border-radius: 21px;
-  background: radial-gradient(circle at 30% 22%, rgb(255 255 255 / 20%), transparent 55%), var(--needs-soft);
-  box-shadow: inset 0 0 0 1.5px var(--needs), inset 0 0 0 4px var(--needs-soft), inset 0 0 0 5px rgb(226 154 216 / 32%);
+  background: var(--needs-soft);
+  box-shadow: inset 0 0 0 1.5px var(--needs), inset 0 0 0 4px var(--needs-soft),
+    inset 0 0 0 5px color-mix(in oklab, var(--needs) 35%, transparent);
   color: var(--needs); font-size: 12.5px; font-weight: 800; letter-spacing: -0.02em;
 }
 
