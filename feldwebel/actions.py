@@ -202,6 +202,9 @@ async def _run_action(action: str, params: dict, ctx) -> str:
                     f"• {m.get('from', '?')} — {m.get('subject', '?')}\n"
                     f"  {m.get('snippet', '')[:200]}"
                 )
+                if m.get("snippet_levagva"):   # 12-12 (Faber #44): a kivonat vágása kimondva, néma csonk nincs
+                    lines[-1] += (f"\n  [csak kivonat: {m['snippet_levagva']}; egészben: gmail_search "
+                                  f"message_id=\"{m.get('id', '')}\"]")
             return "\n".join(lines)
         return "Gmail keresés nem elérhető."
 

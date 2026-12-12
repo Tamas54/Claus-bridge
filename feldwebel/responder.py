@@ -174,8 +174,10 @@ def bukott_lepesek(hivasok) -> str:
 TOOLS = [
     # ── Email ──
     {"type": "function", "function": {
-        "name": "gmail_search", "description": "Keress emaileket a Gmail-ben. Személynév, tárgy, dátum alapján.",
-        "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Gmail query: from:Darvas, subject:EdTech, newer_than:1d"}, "message_id": {"type": "string"}}}}},
+        # 12-12 (Faber #44): a message_id leírása a teljes-levél mód; a tipikus kör plafonja (tests/test_karcsu.py)
+        # miatt tokensemlegesen, az `idezet_nelkul` ezért nem a sémában van: a válasz mondja meg, ha számít
+        "name": "gmail_search", "description": "Gmail-keresés, a levelek szövegével.",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "from:Darvas subject:EdTech newer_than:1d"}, "message_id": {"type": "string", "description": "egy levél egészben"}}}}},
     {"type": "function", "function": {
         "name": "gmail_poll", "description": "Gmail inbox frissítése — új emailek lekérése.",
         "parameters": {"type": "object", "properties": {}}}},
@@ -2358,12 +2360,13 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
             return json.dumps({"error": "Nincs keresési query (vagy message_id)"})
         if not ctx.capture_state.get("_capture_inbox_func"):
             return json.dumps({"error": "Gmail nem elérhető"})
+        idezet = {"idezet_nelkul": True} if args.get("idezet_nelkul") else {}   # 12-12 (Faber #44): kimondva vág
         try:
             if message_id:   # 12-08: egy levél egészben, lapozva (levelolvaso.lap)
                 return await ctx.capture_state["_capture_inbox_func"](
-                    message_id=message_id, tol=args.get("tol") or 0, caller="feldwebel")   # a tol a sémában nincs (plafon)
+                    message_id=message_id, tol=args.get("tol") or 0, caller="feldwebel", **idezet)   # tol: nincs a sémában (plafon)
             result = await ctx.capture_state["_capture_inbox_func"](
-                limit=10, query=query, caller="feldwebel", torzs=_levelolvaso.TORZS_MAX_KAR
+                limit=10, query=query, caller="feldwebel", torzs=_levelolvaso.TORZS_MAX_KAR, **idezet
             )
             return result
         except Exception as e:

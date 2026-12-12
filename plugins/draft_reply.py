@@ -12,6 +12,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from email.mime.text import MIMEText
 from email.utils import parseaddr
@@ -30,16 +31,45 @@ __plugin_meta__ = {
 GMAIL_UNAVAILABLE = {"error": "Gmail service nem elerheto — Google re-auth szukseges"}
 
 
+_CHARSET = re.compile(r"charset\s*=\s*[\"']?([\w.:-]+)", re.IGNORECASE)
+
+
+def _part_charset(part: dict) -> str:
+    """A part Content-Type fejlécének charset-je (pl. iso-8859-2), vagy üres."""
+    for h in part.get("headers", []) or []:
+        if str(h.get("name", "")).lower() == "content-type":
+            m = _CHARSET.search(str(h.get("value", "")))
+            if m:
+                return m.group(1)
+    return ""
+
+
 def _decode_part_body(part: dict) -> str:
-    """Egy MIME part body.data mezojet base64url dekodolja szovegge."""
+    """Egy MIME part body.data mezojet base64url dekodolja szovegge.
+
+    12-12 (Faber #44): a Gmail a part bajtjait az eredeti kodlapon adja. Eddig mindig UTF-8-kent olvastuk, igy egy
+    latin-2 / windows-1250 (Outlook) magyar level ekezetei „�” lettek. Most: elobb UTF-8 (ami eddig is jo volt, az
+    valtozatlan), ha az nem ervenyes, a part sajat charset-je, vegul windows-1250; vegso esetben UTF-8 csere-jellel."""
     body = part.get("body", {})
     data = body.get("data", "")
     if not data:
         return ""
     try:
-        return base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")
+        nyers = base64.urlsafe_b64decode(data)
     except Exception:
         return ""
+    try:
+        return nyers.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    for kodlap in (_part_charset(part), "windows-1250"):
+        if not kodlap:
+            continue
+        try:
+            return nyers.decode(kodlap)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return nyers.decode("utf-8", errors="replace")
 
 
 def _extract_plain_text(payload: dict) -> str:

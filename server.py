@@ -11937,21 +11937,13 @@ def _bridge_capture_event(subject: str, message: str, priority: str = "normal"):
 
 #: Az összefoglaló időkorlátja (s): eddig vár rá az értesítés, utána a levél eleje megy (mondathatáron, jelölve).
 GMAIL_OSSZEGZES_TIMEOUT = float(os.environ.get("GMAIL_OSSZEGZES_TIMEOUT", "25"))
-_HTML_TORZS = _re_module.compile(r"<(?:html|head|body|div|p|br|table|span|a)\b", _re_module.IGNORECASE)
 
 
 def _gmail_torzs_szoveg(payload: dict, snippet: str = "") -> str:
     """A levél törzse az összefoglalónak: a text/plain rész; ha csak HTML van, annak a szövege; végül a kivonat.
-    Ugyanaz a kinyerő, mint a Nachtschichté és az előkészítésé (`nachtschicht._level_szoveg`). Sosem dob."""
-    try:
-        torzs = nachtschicht._level_szoveg(payload) or ""
-        if torzs and _HTML_TORZS.search(torzs):
-            torzs = _regex_strip(torzs)
-    except Exception as e:  # noqa: BLE001 — a kinyerés hibája ne vigye el az értesítést
-        logger.warning("Gmail-értesítés: a törzs kinyerése nem ment (%s) — a kivonat megy", e)
-        torzs = ""
-    import html as _html
-    return torzs.strip() or _html.unescape(snippet or "")
+    A kinyerő egy helyen van (`levelolvaso.kinyer`, 12-12, Faber #44), a forrását is megmondja. Sosem dob."""
+    import levelolvaso
+    return levelolvaso.kinyer(payload, snippet, _regex_strip)["szoveg"]
 
 
 async def _gmail_ertesites_szoveg(payload: dict, subject: str, felado: str, sender_raw: str, snippet: str,
@@ -12454,7 +12446,8 @@ async def capture_send_email(
 
 @mcp.tool()
 async def capture_inbox(limit: int = 10, query: str = "is:unread category:primary",
-                        caller: str = "", torzs: int = 0, message_id: str = "", tol: int = 0) -> str:
+                        caller: str = "", torzs: int = 0, message_id: str = "", tol: int = 0,
+                        idezet_nelkul: bool = False) -> str:
     """Read Gmail inbox messages without triggering capture events. For browsing email.
 
     Args:
@@ -12462,10 +12455,12 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
         query: Gmail search query (default: unread primary)
         caller: Instance ID for permission check
         torzs: >0 → each message carries its FULL text (`body`, at most this many chars) and `erkezett_utc` instead of
-            the ~200-char snippet; 0 = snippet only (default)
+            the ~200-char snippet; 0 = snippet only (default) — a cut snippet says so (`snippet_levagva`, `body_hossz`)
         message_id: ONE message read whole (query and limit ignored): its full text in pages of 30 000 chars —
             `body_hossz`, and `kovetkezo_tol` when there is more
         tol: with message_id, the char offset of the page (the previous page's `kovetkezo_tol`)
+        idezet_nelkul: true → the quoted thread history (below "On … wrote:", Outlook "From: … Sent:") is left out,
+            and the reply says how much (`idezet_levagva`); default false = the whole message
     """
     denied = _enforce(caller, "capture_inbox")
     if denied:
@@ -12473,9 +12468,9 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
     svc = _capture_state.get("gmail_service")
     if not svc:
         return json.dumps({"error": "Gmail not initialized."})
+    import levelolvaso   # 12-12 (Faber #44): a szöveg forrása és minden vágás kimondva, néma kivonat nincs
 
     if message_id:   # 12-08: EGY levél egészben, lapozva (levelolvaso.lap) — „ha érdekes, egészben olvassa”
-        import levelolvaso
         try:
             msg = svc.users().messages().get(userId="me", id=str(message_id).strip(), format="full").execute()
             payload = msg.get("payload", {})
@@ -12489,7 +12484,9 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
             erk = levelolvaso.erkezett_utc(msg.get("internalDate"))
             if erk:
                 egy["erkezett_utc"] = erk
-            egy.update(levelolvaso.lap(_gmail_torzs_szoveg(payload, msg.get("snippet", "")), tol))
+            k = levelolvaso.kinyer(payload, msg.get("snippet", ""), _regex_strip, idezet_nelkul)
+            egy.update(levelolvaso.lap(k["szoveg"], tol))
+            egy.update(levelolvaso.forras_mezok(k, egy=True))
             return json.dumps({"count": 1, "messages": [egy]}, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"error": str(e)})
@@ -12516,11 +12513,13 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
                 "snippet": msg.get("snippet", ""),
                 "attachments": att_info,
             })
+            k = levelolvaso.kinyer(payload, msg.get("snippet", ""), _regex_strip, idezet_nelkul)
             if torzs:   # 12-08 (Faber #35): a teljes levélszöveg a kivonat helyett (levelolvaso.py)
-                import levelolvaso
                 messages[-1].pop("snippet")
-                messages[-1].update(levelolvaso.torzs_mezok(_gmail_torzs_szoveg(payload, msg.get("snippet", "")),
-                                                            torzs, msg.get("internalDate"), stub["id"]))
+                messages[-1].update(levelolvaso.torzs_mezok(k["szoveg"], torzs, msg.get("internalDate"), stub["id"]))
+                messages[-1].update(levelolvaso.forras_mezok(k))
+            else:       # 12-12 (Faber #44): a kivonat marad, de ha a levél hosszabb, kimondva
+                messages[-1].update(levelolvaso.kivonat_mezok(msg.get("snippet", ""), k, stub["id"]))
         return json.dumps({"count": len(messages), "messages": messages}, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"error": str(e)})
