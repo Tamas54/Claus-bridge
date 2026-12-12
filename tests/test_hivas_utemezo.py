@@ -451,6 +451,82 @@ def test_hamis_nyugta_400_es_kulcs_nelkul_401(k):
     assert r.status_code == 400
 
 
+# ══ 5b. ÁTÜTEMEZÉS A KOMMANDANT IDŐPONTJÁRA (Faber #42, 12-11) ════════════════════════════════════════════════════
+# 12-11 16:12:21-kor (budapesti idő) a Kommandant a 16:20-as hívástervezetre (#6) a Válasz gombbal azt írta: „16:13kor
+# ma”. A Feldwebel a mostani időnek vette („most 16:13 van… nem kell újraterveznem”), és a hívás nem indult el. Az
+# eszköz sem segített volna: a „16:13kor ma” 39 mp-re volt előre, a Coordinator csak a percnél későbbit fogadta („nem
+# értem az időpontot”), a „16:13kor”-t és a „16:15kor”-t pedig a percet órának véve holnap 13:00-ra / 15:00-ra tette.
+
+#: péntek 16:12:21, Budapest — a Kommandant üzenetének ideje
+T_PANASZ = datetime(2026, 12, 11, 16, 12, 21, tzinfo=H.BP).timestamp()
+
+
+def _bp(ora, perc, mp=0, nap=11):
+    return datetime(2026, 12, nap, ora, perc, mp, tzinfo=H.BP).timestamp()
+
+
+@pytest.mark.parametrize("szoveg, vart", [
+    ("16:13kor ma", _bp(16, 13)), ("ma 16:13", _bp(16, 13)), ("16:13kor", _bp(16, 13)), ("16:13-kor", _bp(16, 13)),
+    ("16:15kor", _bp(16, 15)), ("Mehet, 17:40-kor", _bp(17, 40)),
+    ("ma 16:10", T_PANASZ), ("16:12-kor", T_PANASZ),                     # pár perce elmúlt: most
+    ("16:05", _bp(16, 5, nap=12)),                                        # 7 perce: a régi szabály (holnap)
+    ("holnap 16:13", _bp(16, 13, nap=12)), ("ma 3-kor", None),
+])
+def test_a_most_koruli_ora_most_a_perc_utani_kor_nem_ora(szoveg, vart):
+    assert H.ido_ertelmez(szoveg, T_PANASZ) == vart
+
+
+def test_a_kommandant_idopontja_a_fuggo_tervezetre_atutemez_es_kimondja_hogy_meg_nincs_beutemezve(k, get_db):
+    """A panasz tesztje: „16:13kor ma” a 16:20-as tervezetre → a tervezet 16:13-ra kerül, egy kérdés él, a „mehet”-re
+    a hívás 16:13-kor megy ki. Az időpont önmagában nem jóváhagyás: addig a gép nem kap semmit, és ezt kimondja."""
+    ctx, _, ora = k
+    ora.t = _bp(16, 10)
+    out = _terv(ctx, {"ido": "ma 16:20"})
+    assert out["status"] == "tervezet" and H.tar().sor(out["id"])["ido"] == _bp(16, 20)
+    ora.t = T_PANASZ
+    uj = _terv(ctx, {"id": out["id"], "ido": "16:13kor ma"})
+    assert uj["status"] == "tervezet" and uj["id"] == out["id"] and uj["draft_id"] != out["draft_id"]
+    assert uj["uzenet"].startswith("Átütemeztem: ma 16:13 (eddig ma 16:20). Még nem ütemeztem be: a „mehet”-ed "
+                                   "indítja. Ma 16:13, Signalon hívom: Mányai Zoltán (Zoli).")
+    assert uj["atutemezve"] == {"eddig": "ma 16:20", "uj": "ma 16:13"}
+    assert uj["most"] == "2026-12-11 16:12, Budapest (a rendszeróra)"
+    assert H.tar().sor(out["id"])["ido"] == _bp(16, 13)
+    f, = bizalom.fuggo_javaslatok(get_db, CHAT)                          # a régi (16:20-as) kérdés elvetve: EGY él
+    assert f["id"] == uj["draft_id"] and f["kerdes"].startswith(f"Hívás #{out['id']}: ma 16:13")
+    ora.t = _bp(16, 13, 5)
+    assert _ki() == []                                                    # jóváhagyás nélkül nem hív
+    ora.t = _bp(16, 12, 40)
+    assert _mehet(ctx).startswith("✅ Megtörtént: időzített hívás jóváhagyása")
+    s = H.tar().sor(out["id"])
+    assert s["allapot"] == "jovahagyva" and s["kovetkezo"] == _bp(16, 13)
+    ora.t = _bp(16, 12, 50)
+    assert _ki() == []                                                    # 16:13 előtt még nem
+    ora.t = _bp(16, 13)
+    h, = _ki()
+    assert h["id"] == out["id"] and h["kontakt"] == "Mányai Zoltán"       # 16:13-kor megy ki
+
+
+def test_azonos_idopontnal_nincs_atutemezes_szoveg(k):
+    ctx, _, ora = k
+    out = _terv(ctx)
+    uj = _terv(ctx, {"id": out["id"], "pontok": PONTOK + ["Kérdezd meg, mikor ér rá jövő héten."]})
+    assert "atutemezve" not in uj and not uj["uzenet"].startswith("Átütemeztem")
+
+
+def test_a_most_koruli_idopont_is_csak_5_percig_hagyhato_jova(k):
+    ctx, _, ora = k
+    ora.t = T_PANASZ
+    out = _terv(ctx, {"ido": "16:13kor ma"})
+    ora.t = _bp(16, 13) + H.MOST_TURES_S + 1
+    assert "már elmúlt" in _mehet(ctx)                                   # kimondva, nem némán holnapra
+    assert H.tar().sor(out["id"])["allapot"] == "tervezet"
+
+
+def test_az_utmutato_az_idopontot_atutemezesnek_mondja():
+    assert "ÁTÜTEMEZÉS" in H.UTMUTATO and "`terv` ugyanazzal az `id`-vel" in H.UTMUTATO
+    assert "ugyanazzal az `id`-vel" in H.ESZKOZ_DEF["function"]["description"]
+
+
 # ══ 6. BEKÖTÉS ════════════════════════════════════════════════════════════════════════════════════════════════════
 
 def test_bekotes_kategoria_szandek_osztaly_es_csak_claude(k):

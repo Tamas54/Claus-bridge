@@ -460,9 +460,13 @@ _NAPOK = {"hétfő": 0, "hetfo": 0, "kedd": 1, "szerd": 2, "csütörtök": 3, "c
           "szombat": 5, "vasárnap": 6, "vasarnap": 6}
 _NAP_MINTA = re.compile(r"\b(holnapután|holnaputan|holnap|ma|hétfő\w*|hetfo\w*|kedd\w*|szerd\w*|csütörtök\w*|"
                         r"csutortok\w*|péntek\w*|pentek\w*|szombat\w*|vasárnap\w*|vasarnap\w*)\b", re.IGNORECASE)
-#: „14:00”, „14.30” (de a „2026.11.30.” dátum nem), „16 órakor”, „9-kor”
-_ORA_MINTA = re.compile(r"(?<![\d.])(?P<o1>[01]?\d|2[0-3])(?::(?P<p1>[0-5]\d)|\.(?P<p2>[0-5]\d)(?!\.))\b(?![.:]\d)|"
-                        r"(?<![\d.])\b(?P<o2>[01]?\d|2[0-3])\s*(?:óra(?:kor)?|h\b|-?kor\b|-?k[oö]r\b|órától|"
+#: „14:00”, „14.30” (de a „2026.11.30.” dátum nem), „16 órakor”, „9-kor”, „16:13kor” (kötőjel nélkül is).
+#: 12-11 (Faber #42): a Kommandant „16:15kor”-t írt; a perc utáni „kor” miatt az első ág nem illett (nincs szóhatár), a
+#: második a PERCET vette órának → holnap 15:00 lett. Ezért a perc után a „kor” is lezár, és a kettőspont utáni szám
+#: nem lehet óra.
+_ORA_MINTA = re.compile(r"(?<![\d.])(?P<o1>[01]?\d|2[0-3])(?::(?P<p1>[0-5]\d)|\.(?P<p2>[0-5]\d)(?!\.))"
+                        r"(?:\b|(?=k[oö]r\b))(?![.:]\d)|"
+                        r"(?<![\d.:])\b(?P<o2>[01]?\d|2[0-3])\s*(?:óra(?:kor)?|h\b|-?kor\b|-?k[oö]r\b|órától|"
                         r"óra\s+után)", re.IGNORECASE)
 #: az ígéret: első személyű jövő idejű cselekvés („megnézem”, „szólok”, „jelentkezem”…)
 _IGERET = re.compile(r"\b(megnézem|megnezem|szólok|szolok|jelentkezem|ellenőrzöm|ellenorzom|elküldöm|elkuldom|"
