@@ -1342,7 +1342,8 @@ async def _call_model(alias: str, model_id: str, messages: list):
     """SiliconFlow streaming. ('delta', szöveg) / ('usage', dict) / ('error', mondat).
 
     KIESÉSNÉL (2026-11-22: 402, 5xx, kapcsolati hiba, nyitott megszakító — mielőtt egy betű is kiment volna) a válasz
-    a KÖZÖS KAPUN át jön (`_kapun_helyett`), kimondva: ('kiszolgalo', modell) és ('megjegyzes', mondat). A stream
+    a KÖZÖS KAPUN át jön (`_kapun_helyett`), kimondva: ('kiszolgalo', modell) és ('megjegyzes', mondat). 12-12: a sima
+    429 (fojtás) is a kapura megy — ott a modell újrapróbálva, utána az Anthropic; a megszakító ettől nem nyit. A stream
     maga marad közvetlen SiliconFlow-hívás: a kapu nem streamel (`tests/test_huzalozas_or.py` engedélylista)."""
     api_key = _CFG.get("api_key") or ""
     if not api_key:
@@ -1385,6 +1386,11 @@ async def _call_model(alias: str, model_id: str, messages: list):
                     if kod in ("payment", "server_error") and _helyettes_lehet():
                         llm_kapu.sf_megszakito.kieses(kod, raw[:200])
                         kieses = f"HTTP {resp.status_code}"
+                    elif kod == "rate_limit" and _helyettes_lehet():
+                        # 12-12: a sima 429 (fojtás, nem elfogyott egyenleg) eddig hibaüzenet volt a családtagnak
+                        # („várj fél percet”). Most a kapun át megy: az `sf_chat` várakozva újrapróbálja a modellt,
+                        # és ha az is fojtva van, az Anthropic válaszol, kimondva. A megszakító NEM nyit (átmeneti).
+                        kieses = f"HTTP {resp.status_code} (rate limit)"
                     else:
                         yield "error", _human_error(resp.status_code, raw)
                         return

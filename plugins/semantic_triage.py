@@ -237,8 +237,11 @@ def register_tools(app, deps):
             )
         status = int(getattr(resp, "status_code", 200) or 200)
         if status != 200:
-            if status == 402:
-                llm_kapu.sf_megszakito.kieses("payment", "embedding: HTTP 402")
+            # 12-12: a fizetesi hiba nem mindig 402 — 400 / 403 / 429 is johet „insufficient balance / quota” szoveggel
+            # (`llm_kapu.fizetesi_hiba`, a kapu es a csaladi chat ugyanigy dont). Eddig csak a 402 nyitotta a
+            # megszakitot: a tobbi fizetesi hiba utan minden level-besorolas ujra nekiment a kiurult fioknak.
+            if llm_kapu.fizetesi_hiba(status, getattr(resp, "text", "") or ""):
+                llm_kapu.sf_megszakito.kieses("payment", f"embedding: HTTP {status}")
             raise EmbeddingNemElerheto(f"az embedding-API HTTP {status}-t adott ({modell}): "
                                        f"{(getattr(resp, 'text', '') or '')[:160]}")
         data = json.loads(resp.text)

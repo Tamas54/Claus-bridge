@@ -488,6 +488,105 @@ def test_csaladi_chat_stream_402_utan_a_kapun_at_kimondva(k, kapu, monkeypatch):
     assert "error" not in elemek and llm_kapu.sf_megszakito.ok() == "payment"
 
 
+FOJTAS = '{"code":50610,"message":"Request was rejected due to rate limiting"}'
+
+
+def test_csaladi_chat_stream_sima_429_utan_is_a_kapun_at_a_megszakito_nem_nyit(k, kapu, monkeypatch):
+    """12-12: a sima 429 (fojtás) eddig „várj fél percet” hibaüzenet volt a családtagnak. Most a kapun át megy: az
+    `sf_chat` újrapróbálja (itt végig fojtva), aztán az Anthropic válaszol, kimondva. A megszakító zárva marad — a
+    fojtás átmeneti, nem elfogyott pénz."""
+    import httpx
+    import youngereka_chat as yc
+    from tests.test_sf_selfheal import FakeResp
+
+    class Valasz429:
+        status_code = 429
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def aread(self):
+            return FOJTAS.encode()
+
+    posztok = []
+
+    class StreamHamis:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def stream(self, method, url, headers=None, json=None):
+            return Valasz429()
+
+        async def post(self, url, headers=None, json=None):          # a kapu (`sf_chat`) próbái: végig fojtva
+            posztok.append(url)
+            return FakeResp(429, FOJTAS)
+    monkeypatch.setattr(httpx, "AsyncClient", StreamHamis)
+    monkeypatch.setitem(yc._CFG, "api_key", "sf-kulcs-1")
+    monkeypatch.setitem(yc._CFG, "base_url", "https://pelda.test/v1")
+    monkeypatch.setitem(yc._CFG, "models", server.SILICONFLOW_MODELS)
+
+    async def gyujt():
+        return [x async for x in yc._call_model("kimi", "moonshotai/Kimi-K3.1-Pro",
+                                                 [{"role": "user", "content": "Szia!"}])]
+    elemek = dict(_run(gyujt()))
+    assert "error" not in elemek, elemek
+    assert elemek["kiszolgalo"].startswith("claude-") and elemek["delta"] == "Claude válasza."
+    assert "helyettesítőként" in elemek["megjegyzes"]
+    assert posztok, "a kapu előbb a kért modellt próbálja újra"
+    assert llm_kapu.sf_megszakito.ok() is None
+
+
+def test_csaladi_chat_stream_401_tovabbra_is_hibauzenet(k, kapu, monkeypatch):
+    """A rossz kulcs (401) nem kiesés és nem fojtás — a családtag a kimondott hibát kapja, ahogy eddig."""
+    import httpx
+    import youngereka_chat as yc
+
+    class Valasz401:
+        status_code = 401
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def aread(self):
+            return b'{"error":"invalid key"}'
+
+    class StreamHamis:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def stream(self, method, url, headers=None, json=None):
+            return Valasz401()
+    monkeypatch.setattr(httpx, "AsyncClient", StreamHamis)
+    monkeypatch.setitem(yc._CFG, "api_key", "sf-kulcs-1")
+    monkeypatch.setitem(yc._CFG, "base_url", "https://pelda.test/v1")
+
+    async def gyujt():
+        return [x async for x in yc._call_model("kimi", "moonshotai/Kimi-K3.1-Pro",
+                                                 [{"role": "user", "content": "Szia!"}])]
+    elemek = dict(_run(gyujt()))
+    assert "elutasított" in elemek["error"] and "kiszolgalo" not in elemek
+    _, claude = k
+    assert not claude.hivasok
+
+
 # ── 8. A DELPHOI marad SiliconFlow-n ─────────────────────────────────────
 
 def test_a_delphoi_motorja_402_nel_sem_megy_anthropicra(k, kapu, monkeypatch):
@@ -551,6 +650,34 @@ def test_embedding_402_kulcsszavas_okkal_es_a_megszakito_nyit(k, fake_app, get_d
     r = json.loads(_run(tools["semantic_triage"](sender="a@b.hu", subject="Számla", body="")))
     assert r["method"] == "keyword_fallback" and "HTTP 402" in r["fallback_reason"]
     assert sf.hivasok[0]["url"].endswith("/embeddings") and llm_kapu.sf_megszakito.ok() == "payment"
+
+
+@pytest.mark.parametrize("status,szoveg", [
+    (429, '{"error":"Insufficient USD or Diem balance to complete request."}'),   # Venice-szöveg 429 alatt
+    (400, '{"message":"Sorry, your account balance is insufficient"}'),
+    (403, '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}'),
+])
+def test_embedding_nem_402_fizetesi_hiba_is_nyitja_a_megszakitot(k, fake_app, get_db, monkeypatch, status, szoveg):
+    """12-12: eddig csak a 402 nyitott; a 400 / 403 / 429 alatti „insufficient balance / quota” után minden
+    levél-besorolás újra a kiürült fióknak ment. A második besorolás már nem hívja az embedding-API-t."""
+    import httpx
+    sf = SFHamis(status=status, szoveg=szoveg)
+    monkeypatch.setattr(httpx, "AsyncClient", sf)
+    tools = _triage_toolok(fake_app, get_db)
+    r = json.loads(_run(tools["semantic_triage"](sender="a@b.hu", subject="Számla", body="")))
+    assert r["method"] == "keyword_fallback" and f"HTTP {status}" in r["fallback_reason"]
+    assert llm_kapu.sf_megszakito.ok() == "payment"
+    hivas = len(sf.hivasok)
+    r2 = json.loads(_run(tools["semantic_triage"](sender="a@b.hu", subject="Számla", body="")))
+    assert r2["method"] == "keyword_fallback" and "megszakito" in r2["fallback_reason"] and len(sf.hivasok) == hivas
+
+
+def test_embedding_sima_429_nem_nyitja_a_megszakitot(k, fake_app, get_db, monkeypatch):
+    import httpx
+    monkeypatch.setattr(httpx, "AsyncClient", SFHamis(status=429, szoveg=FOJTAS))
+    tools = _triage_toolok(fake_app, get_db)
+    r = json.loads(_run(tools["semantic_triage"](sender="a@b.hu", subject="Számla", body="")))
+    assert r["method"] == "keyword_fallback" and llm_kapu.sf_megszakito.ok() is None
 
 
 # ── 10. Az új célok szintje és név szerinti ügynöke ───────────────────────

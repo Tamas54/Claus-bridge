@@ -735,10 +735,13 @@ def _szonda(szolgaltato: str, e: ad.Eredmeny) -> None:
         logger.warning("kassza: a szonda nem menthető: %s", ex)
 
 
-def _merj(http, most: float) -> list[ad.Eredmeny]:
-    """Minden figyelt szolgáltató egy mérése (szinkron; a hívó szálon futtatja). Egy adapter hibája a többit nem viszi."""
+def _merj(http, most: float, csak: tuple[str, ...] | None = None) -> list[ad.Eredmeny]:
+    """Minden figyelt szolgáltató egy mérése (szinkron; a hívó szálon futtatja). Egy adapter hibája a többit nem viszi.
+    `csak`: csak ezek a szolgáltatók (a helyreállás utáni azonnali mérés, `_ujramer`)."""
     ki = []
     for n in figyelt():
+        if csak is not None and n not in csak:
+            continue
         try:
             if n == "SiliconFlow":
                 e = ad.siliconflow(http, _env("SILICONFLOW_API_KEY"), most=most,
@@ -1076,7 +1079,34 @@ def fizetes_rendben(szolgaltato: str, *, most: float | None = None) -> None:
         logger.warning("kassza: a helyreállás nem jegyezhető fel: %s", e)
 
 
-async def _helyreallt(n: str, most: float) -> None:
+def _ujramer(n: str, most: float, http=None) -> None:
+    """12-12: a 402 utáni helyreálláskor (feltöltés) AZONNAL új mérés annál, akinek az egyenlegét API adja (Venice,
+    Hostman). Enélkül a Kassza a feltöltés ELŐTTI utolsó API-számot mutatta a következő napi körig (12-12: a Venice
+    09:00-kor mért 1,92 USD-je, „2 napra elég”), és az önvizsgálat `kassza` szerve a feltöltés után is akár egy napig
+    piros maradt. Csak ott mér, ahol az ablakban már volt API-egyenleg; a kézi út (SiliconFlow: 410) érintetlen. SOHA
+    nem dob: a helyreállás jegyzése nem múlhat a mérésen."""
+    sz = SZOLGALTATOK.get(n) or {}
+    if sz.get("fajta") != "egyenleg" or not _env(sz.get("kulcs", "")):
+        return
+    import httpx
+    sajat = http is None
+    try:
+        sorok = meres_tar().listaz(n, tol=most - ABLAK_NAP * NAP)
+        if not any(s["forras"] == "api" and s["osszeg"] is not None for s in sorok):
+            return                                     # nincs élő egyenleg-API (kézi út): nincs mit mérni
+        http = http or httpx.Client(timeout=ad.IDOKORLAT_S)
+        for e in _merj(http, most, csak=(n,)):
+            _tarol(e, most)
+        _becsul(n, most)
+        _feltoltes_horog(n, most)                      # a mért ugrás a feltöltés-naplóba (Faber #28)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("kassza: a helyreállás utáni mérés elmaradt (%s): %s", n, e)
+    finally:
+        if sajat and http is not None:
+            http.close()
+
+
+async def _helyreallt(n: str, most: float, http=None) -> None:
     def _munka():
         kv = _kv()
         d = kv.olvas(KV_402) or {}
@@ -1088,6 +1118,7 @@ async def _helyreallt(n: str, most: float) -> None:
             naplo.negyszazketto.pop(n, None)
             naplo.kuszob.pop(n, None)
             kv.ir(KV_NAPLO, naplo.szotar())
+        _ujramer(n, most, http)
     try:
         await asyncio.to_thread(_munka)
     except Exception as e:  # noqa: BLE001
