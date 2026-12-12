@@ -420,6 +420,40 @@ def test_helyreallas_utan_uj_sorozat_es_a_kezi_becsles_kimondja(monkeypatch):
     assert a.egyenleg is None and "feltöltés óta" in x["kell"]
 
 
+def test_helyreallas_utan_az_api_egyenleg_azonnal_ujra_merve_es_a_szerv_zold(monkeypatch):
+    """12-12: a Venice 09:00-kor 1,92 USD (napi ~1,16 → „2 nap”, piros), 17:54-kor 402. A feltöltés után a megszakító
+    első sikere (`fizetes_rendben`) eddig csak a 402-t zárta: a Kassza a következő napi körig a régi 1,92-t mutatta,
+    és a `kassza` szerv piros maradt. Most a helyreállás azonnal mér: az új egyenleg látszik, a szerv zöld, és a mért
+    ugrás a feltöltés-naplóba kerül."""
+    monkeypatch.setenv("LLM_SZOLGALTATO", "venice")
+    monkeypatch.setenv("VENICE_API_KEY", VENICE_KULCS)
+    most = 1000 * N
+    for i, osszeg in enumerate([10.04, 8.88, 7.72, 6.56, 5.40, 4.24, 3.08, 1.92]):
+        kb.meres_tar().rogzit("Venice", kassza.Meres(most - (7 - i) * N - 9 * 3600, osszeg, forras="api"), penznem="USD")
+    asyncio.run(kb.riaszt_402("Venice", "HTTP 402 Insufficient USD or Diem balance", most=most))
+    monkeypatch.setattr(kb.time, "time", lambda: most + 600)
+    p = kb.onvizsgalat()
+    assert p.ok is False and "Venice (402)" in p.detail
+    asyncio.run(kb._helyreallt("Venice", most + 3600, http=_szolgaltatok(**{"venice.ai": _venice(25.0, diem=0)})))
+    monkeypatch.setattr(kb.time, "time", lambda: most + 3700)
+    a, x = kb.allapot("Venice", most=most + 3700)
+    assert a.egyenleg == 25.0 and "402" not in x and a.napok_hatra and a.napok_hatra > 7
+    p = kb.onvizsgalat()
+    assert p.ok is True and "KIFOGYÓBAN" not in p.detail, p.detail
+    assert kb.feltoltesek("Venice"), "a mért ugrás feltöltés"
+
+
+def test_helyreallas_utan_kezi_uton_nincs_meres(monkeypatch):
+    """Ahol nem volt API-egyenleg (SiliconFlow: 410, kézi szám), a helyreállás nem hív hálózatot."""
+    monkeypatch.setenv("SILICONFLOW_API_KEY", SF_KULCS)
+    most = 1000 * N
+    kb.set_balance({"szolgaltato": "sf", "osszeg": 10}, most=most - 2 * N)
+
+    def tilos(req):
+        raise AssertionError(f"nem kellett volna mérni: {req.url}")
+    asyncio.run(kb._helyreallt("SiliconFlow", most + 3600, http=_http(tilos)))
+
+
 # ══ SZORZÓ: A KÖZÖS FIÓK KÖLTÉSE ════════════════════════════════════════════════════════════════════════════════
 
 def test_szorzo_a_402_bol_kalibral(monkeypatch):
