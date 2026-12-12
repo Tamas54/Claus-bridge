@@ -32,6 +32,7 @@ import pytest
 
 import permissions
 from permissions import Access, PermissionProfile
+import anon_kapu
 from plugins import recipes as recipes_plugin
 from youngereka_access import AUTH_NONCE, authenticated
 
@@ -72,6 +73,9 @@ def _extract_func(name: str):
         # tesztenként tiszta lappal. Ha a névtér hiányos, a kivágás NameError-t
         # dob: a mérőeszköz hangosan bukik, nem némán mér mást.
         "_ANON_CALL_COUNTS": {},
+        # 2026-12-12: az üres-caller ág kapcsolója (ANON_KAPU=log|zar) — a
+        # valódi modul, nem másolat.
+        "anon_kapu": anon_kapu,
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), "<server.py>", "exec"), ns)
     return ns[name], ns
@@ -137,6 +141,14 @@ def deps_full(get_db):
 def tools(fake_app, deps_full):
     recipes_plugin.register_tools(fake_app, deps_full)
     return fake_app.tools
+
+
+@pytest.fixture(autouse=True)
+def _anon_kapu_log_modban(monkeypatch):
+    """Ezek a tesztek a "log" (alap) módot mérik; a "zar" mód a
+    `tests/test_anon_kapu.py`-ban. Egy gépen beállított `ANON_KAPU` ne
+    fordítsa át őket csendben."""
+    monkeypatch.delenv("ANON_KAPU", raising=False)
 
 
 @pytest.fixture(autouse=True)
