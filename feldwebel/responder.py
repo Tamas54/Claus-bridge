@@ -905,6 +905,14 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
             _store_bridge_reply(ctx, text, _tw, agent_id, eszkozok=["tweet"], szerep=sz)
             return _tw
 
+        # HÍVÁS LEÁLLÍTÁSA (2026-12-12, Faber #43): „nem kell”, „állj” válaszként egy „☎ Hívás #7 …” értesítésre — LLM
+        # nélkül (hivas_utemezo.szobeli_kezel): a hívás és minden függő újrapróbája leáll, egy sor megerősítés
+        _hv = await _hivas.szobeli_kezel(ctx, text, chat_id)
+        if _hv is not None:
+            _nyom_eszkoz(_hivas.ESZKOZ, _hv)
+            _store_bridge_reply(ctx, text, _hv, agent_id, eszkozok=[_hivas.ESZKOZ], szerep=sz)
+            return _hv
+
         # ELŐKÉSZÍTÉS (2026-11-29, 08/A): „#E12 halaszd holnapig”, „#E12 nem kell”, „kevesebb ilyet #E12” — vagy válasz
         # az előkészítés értesítésére. A kód dönt, LLM nélkül (elokeszites.szobeli_kezel); ami nem ilyen, None: tovább.
         import elokeszites as _elokeszites
