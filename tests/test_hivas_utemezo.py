@@ -609,3 +609,169 @@ def test_pg_tar_ugyanazt_tudja(monkeypatch):
     assert s["allapot"] == "kesz" and s["eredmeny"]["perc"] == 3.0 and t.lezar(a, "bukott", {}) is None
     assert t.torol(a) is None and t.allapot()["hivasok"] == {"kesz": 1, "lejart": 1}
     H.beallit_tar(H.MemHivas())
+
+
+# ══ 8. LEÁLLÍTÁS SZÓBAN (Faber #43, 12-11) ═══════════════════════════════════════════════════════════════════════
+# 12-11 18:22: a „☎ Hívás #7 — …: a vonal rossz volt, 18:25-kor újra próbálom.” értesítésre a „Nem kell” a modellhez ment
+# (Haiku, eszköz nélkül), a #7 élve maradt, 18:25-kor újra próbált, és 18:30-ra újabb próba ment. A tagadás most a
+# kódban dől el, LLM nélkül: a hívás és minden függő próbája leáll, egy sor megerősítés, a hívott függő hívásai felajánlva.
+
+def _valasz(sajat: str, idezet: str) -> str:
+    """A Telegram „Válasz” gombjával küldött üzenet, ahogy a Feldwebelhez ér (server._valasz_idezettel)."""
+    return f"{sajat}{bizalom.IDEZET_ELOTAG}{idezet}»)"
+
+
+def _respond_llm_nelkul(monkeypatch, szoveg: str) -> str:
+    async def nincs_llm(*a, **kw):
+        raise AssertionError("a hívás leállításához nem kell LLM")
+    monkeypatch.setattr(responder, "_call_deepseek", nincs_llm)
+    return _run(responder.respond(szoveg, CHAT))
+
+
+@pytest.mark.parametrize("szoveg", ["Nem kell", "Állítsd meg, nem kell", "ne", "Állj!", "ne hívd újra",
+                                    "nem kell újra hívni", "Mondd le", "most már ne", "hagyd, köszi", "👎", "STOP"])
+def test_leallito_szavak(szoveg):
+    assert H.leallito(szoveg), szoveg
+
+
+@pytest.mark.parametrize("szoveg", ["Nem, hívd újra", "ne 18:25-kor, hanem 19-kor", "nem vette fel?", "ok", "mehet",
+                                    "Nem vette fel", "ne most, majd később", "", "igen", "hívd újra"])
+def test_nem_leallito_szavak_a_modellhez_mennek(szoveg):
+    assert not H.leallito(szoveg), szoveg
+
+
+def test_ertesitesre_adott_nem_kell_azonnal_leallit_es_felajanlja_a_fuggot(k, monkeypatch, get_db):
+    """A 12-11-i eset: rossz vonal → „…15:05-kor újra próbálom.” → „Nem kell” (válaszként) → azonnal leállítva, a
+    15:05-ös próba nem megy ki; ugyanannak a hívottnak a függő tervezete felajánlva, a „töröld” törli (a kapu-javaslatát
+    is elveti)."""
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    regi = _terv(ctx, {**KITALALT, "ido": "holnap 16:00"})                       # a #6-os tervezet mintája
+    assert regi["status"] == "tervezet" and regi.get("draft_id")
+    _lefut(ora, hid, "bukott", hiba=ROSSZ_VONAL)
+    ertesites, = naplo["ertesit"]
+    assert ertesites == f"☎ Hívás #{hid} — Teszt Elek: a vonal rossz volt, 15:05-kor újra próbálom."
+
+    valasz = _respond_llm_nelkul(monkeypatch, _valasz("Nem kell", ertesites))
+    elso, masodik = valasz.split("\n")
+    assert elso == f"☎ Hívás #{hid} — Teszt Elek: leállítva, nem hívom újra."
+    assert masodik == (f"Teszt Elek hívása még függ: #{regi['id']} (tervezet, ma 16:00). Ha ezt is töröljem, "
+                       f"válaszolj erre: „töröld”.")
+    s = H.tar().sor(hid)
+    assert s["allapot"] == "torolve" and s["jovahagyas"]["leallitva"]
+    assert "FELDWEBEL" in naplo["push"][-1] and "leállítva, nem hívom újra." in naplo["push"][-1]
+    ora.t = s["kovetkezo"] + 1
+    assert _ki() == []                                                            # a 15:05-ös próba nem megy ki
+    assert len(naplo["ertesit"]) == 1                                             # és nincs újabb „újra próbálom”
+    assert H.tar().sor(regi["id"])["allapot"] == "tervezet"                       # a #6 csak felajánlva, nem törölve
+
+    # a „töröld” a megerősítésre (a Feldwebel fejlécével idézve) a felajánlott tervezetet törli
+    valasz2 = _respond_llm_nelkul(monkeypatch, _valasz("töröld", f"🪖 FELDWEBEL\n\n{valasz}"))
+    assert valasz2 == f"☎ Hívás #{regi['id']} — Teszt Elek: törölve, nem hívom fel."
+    assert H.tar().sor(regi["id"])["allapot"] == "torolve"
+    conn = get_db()
+    try:
+        st = conn.execute("SELECT status FROM action_drafts WHERE id = ?", (regi["draft_id"],)).fetchone()["status"]
+    finally:
+        conn.close()
+    assert st == "rejected"                                                       # a kabinban sem hagyható jóvá
+
+    # a második „nem kell” csak megerősít (idempotens), nincs mit felajánlani
+    valasz3 = _respond_llm_nelkul(monkeypatch, _valasz("Állítsd meg, nem kell", ertesites))
+    assert valasz3 == f"☎ Hívás #{hid} — Teszt Elek: már le van állítva, nem hívom újra."
+
+
+@pytest.mark.parametrize("vege, allapot, jelentes", [("bukott", "torolve", False), ("nem_vette_fel", "torolve", False),
+                                                     ("kesz", "kesz", True)])
+def test_futo_hivas_leallitasa_utan_nincs_ujraproba(k, monkeypatch, vege, allapot, jelentes):
+    """A tagadás a tárcsázás közben (`fut`) érkezik: a hívást innen nem tesszük le, de újrapróba nincs; ha mégis
+    lezajlott, a rendes jelentés megy, különben csendben lezárul (a „leállítva” sor már kiment)."""
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    ora.t = HOLNAP_15
+    assert [h["id"] for h in _ki()] == [hid]
+    assert _nyugta({"id": hid, "eredmeny": "fut"})["mehet"] is True
+    idezet = f"☎ Hívás #{hid} — Teszt Elek: a vonal rossz volt, 15:00-kor újra próbálom."
+    valasz = _respond_llm_nelkul(monkeypatch, _valasz("Állj", idezet))
+    assert valasz == f"☎ Hívás #{hid} — Teszt Elek: leállítva, nem hívom újra. {H.FUT_JEGYZET}"
+    assert H.tar().sor(hid)["allapot"] == "fut"
+    tobb = {"hiba": ROSSZ_VONAL} if vege == "bukott" else {"perc": 1.0, "pontok": []} if vege == "kesz" else {}
+    _nyugta({"id": hid, "eredmeny": vege, "kezdes": ora.t, **tobb})
+    assert H.tar().sor(hid)["allapot"] == allapot
+    ora.t += H.UJRA_S + 1
+    assert _ki() == []
+    assert len(naplo["ertesit"]) == (1 if jelentes else 0)
+    if jelentes:
+        assert naplo["ertesit"][0].startswith(f"☎ Hívás #{hid} — Teszt Elek, Signal: lezajlott.")
+
+
+def test_a_feldwebel_torol_eszkoze_a_futot_is_leallitja(k):
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    ora.t = HOLNAP_15
+    _ki()
+    _nyugta({"id": hid, "eredmeny": "fut"})
+    v = json.loads(_run(H.eszkoz({"muvelet": "torol", "id": hid}, ctx, {"chat_id": CHAT})))
+    assert v["status"] == "leallitva" and H.FUT_JEGYZET in v["uzenet"]
+    _nyugta({"id": hid, "eredmeny": "bukott", "hiba": ROSSZ_VONAL, "kezdes": ora.t})
+    assert H.tar().sor(hid)["allapot"] == "torolve" and naplo["ertesit"] == []
+    ora.t += H.HALOZAT_UJRA_S + 1
+    assert _ki() == []
+
+
+def test_lezart_hivasra_a_nem_kell_csak_megerosit(k, monkeypatch):
+    ctx, naplo, ora = k
+    hid = _jovahagyott(ctx, ora, KITALALT)
+    _lefut(ora, hid, "nem_vette_fel")
+    _lefut(ora, hid, "nem_vette_fel")
+    jel, = naplo["ertesit"]
+    valasz = _respond_llm_nelkul(monkeypatch, _valasz("nem kell", jel))
+    assert valasz == f"☎ Hívás #{hid} — Teszt Elek: már lezárult (nem vette fel), nem hívom újra."
+    assert H.tar().sor(hid)["allapot"] == "nem_vette_fel"
+
+
+def test_ami_nem_hivas_ertesites_vagy_nem_tagadas_az_a_modelle(k):
+    ertesites = "☎ Hívás #7 — Teszt Elek: a vonal rossz volt, 18:25-kor újra próbálom."
+    assert H.szobeli_ertelmez(_valasz("Nem kell", ertesites)) == {"hivas": 7, "muvelet": "leallit"}
+    assert H.szobeli_ertelmez(_valasz("Nem, hívd újra 19-kor", ertesites)) is None          # átütemezés: a modellé
+    assert H.szobeli_ertelmez("Nem kell") is None                                           # idézet nélkül
+    assert H.szobeli_ertelmez(_valasz("Nem kell", "🪖 FELDWEBEL\n\nA levelet elküldtem.")) is None
+    assert H.szobeli_ertelmez(_valasz("töröld", ertesites)) == {"hivas": 7, "muvelet": "leallit"}  # nincs felajánlás
+    assert H.szobeli_ertelmez(_valasz("igen", ertesites)) is None
+    # a tervezet-kérdés („… — Mehet?”) nem hívás-értesítés: a „nem” arra a kapu úton megy (test_nem_szora_nincs_hivas)
+    assert H.szobeli_ertelmez(_valasz("nem", "Holnap 15:00 (12-07, hétfő), Signalon hívom: Teszt Elek. — Mehet?")) is None
+
+
+def test_kikapcsolva_a_szobeli_leallitas_sem_fut(k, monkeypatch):
+    ctx, _, _ = k
+    monkeypatch.setenv("HIVAS_UTEMEZO", "ki")
+    assert _run(H.szobeli_kezel(ctx, _valasz("Nem kell", "☎ Hívás #1 — Teszt Elek: x"), CHAT)) is None
+
+
+@PG
+def test_pg_leallitas(monkeypatch):
+    import os
+    import pgtar
+    monkeypatch.setenv("BRIDGE_PG_DSN", os.environ["CSATORNA_TESZT_DSN"])
+    monkeypatch.setattr(H, "_DEPS", {"most": Ora(T0)})
+    H.beallit_tar(None)
+    t = H.tar()
+    assert isinstance(t, H.PgHivas)
+    t.allapot()
+    with pgtar.kapcsolat() as kk:
+        kk.execute("DELETE FROM hivas_terv")
+    adat = {"kontakt": "Teszt Elek", "megszolitas": "", "tegezo": True, "cel": "téma", "pontok": PONTOK,
+            "hianyzik": "", "ido": HOLNAP_15, "szolgaltato": "signal", "max_perc": 15, "ablakon_kivul": False,
+            "chat": CHAT}
+    a, b = t.uj(adat), t.uj({**adat, "ido": HOLNAP_15 + 600})
+    t.jovahagy(a, {"ido": T0}, HOLNAP_15)
+    t.jovahagy(b, {"ido": T0}, HOLNAP_15 + 600)
+    t.kiad(HOLNAP_15 + 1)
+    t.fut(a)
+    s = t.leallit(a, T0)                                                          # futó: marad, jelet kap
+    assert s["allapot"] == "fut" and s["jovahagyas"]["leallitva"] == T0
+    assert t.ujraprobal(a, HOLNAP_15 + 300, {"eredmeny": "bukott"}) is None       # a jelre nem ütemez
+    assert t.leallit(b, T0)["allapot"] == "torolve"                               # függő: törölve
+    assert t.lezar(a, "torolve", {"eredmeny": "bukott", "leallitva": True})["allapot"] == "torolve"
+    assert t.leallit(a) is None and t.leallit(b) is None                          # lezárt: nincs mit
+    H.beallit_tar(H.MemHivas())

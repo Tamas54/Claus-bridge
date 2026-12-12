@@ -28,7 +28,13 @@ HOGYAN
    Minden kimenetel jelentés a Kommandantnak a közös
    értesítőn (`csatorna_bekotes.ertesit`): mikor, meddig, mit beszéltek meg, mi maradt nyitva — néma siker nincs. Az
    összegzés Claude-dal készül (`llm_kapu.strukturalt`, közép szint); az átirat csak ehhez jön fel: nem tárolódik, naplóba
-   nem kerül.
+   nem kerül. Az újrapróbák a jóváhagyott hívás részei: új „mehet” nem kell hozzájuk.
+5. LEÁLLÍTÁS SZÓBAN (Faber #43, 12-11: a „☎ Hívás #7 … 18:25-kor újra próbálom” értesítésre adott „Nem kell”-t a
+   Feldwebel modellje (Haiku, eszköz nélkül) félreértette, a #7 élve maradt, és 18:30-ra újabb próba ment): a hívás-
+   értesítésre (a Telegram „Válasz” gombjával) adott tagadó válasz („nem kell”, „ne”, „állj”, „állítsd meg”) LLM
+   nélkül leállítja a hívást (`szobeli_kezel`, a Feldwebel elején): a még nem futó hívás `torolve`, a futónál jel
+   (`jovahagyas.leallitva`), hogy újrapróba ne legyen (`ujraprobal` a jelre nem ütemez). Egy sor a megerősítés („#7
+   leállítva, nem hívom újra”), és felajánlja ugyanannak a hívottnak a még függő hívásait; a „töröld” válasz törli őket.
 A HÍVHATÓ EMBEREK listája a GÉPEN van (`HANGHIVAS_ENGEDELYEZETT`, `~/.config/claus-hang/hanghivas.env`). A Bridge nem
 bővítheti; akit nem talál rajta, azt a gép nem hívja, és ezt jelenti (`nem_engedelyezett`).
 
@@ -106,6 +112,9 @@ ELETJEL_MP = 90.0
 ATIRAT_DB, ATIRAT_SOR, ATIRAT_OSSZ = 200, 500, 30_000
 ALLAPOTOK = ("tervezet", "jovahagyva", "kiadva", "fut", "kesz", "nem_vette_fel", "bukott", "torolve", "lejart")
 VEGSO = ("kesz", "nem_vette_fel", "bukott", "torolve", "lejart")
+#: Faber #43: a még függő (le nem zárult) hívás — a futó (`fut`) csak jelet kap, a többi `torolve` lesz
+FUGGO = ("tervezet", "jovahagyva", "kiadva")
+LEALLITHATO = FUGGO + ("fut",)
 GEP_EREDMENYEK = ("fut", "kesz", "nem_vette_fel", "bukott", "nem_engedelyezett")
 NEM_ERTEKEK = ("0", "ki", "nem", "false", "off", "no")
 
@@ -391,6 +400,18 @@ class MemHivas:
     def torol(self, kid: int) -> dict | None:
         return self._valt(kid, ("tervezet", "jovahagyva", "kiadva"), allapot="torolve")
 
+    def leallit(self, kid: int, most: float | None = None) -> dict | None:
+        """A Kommandant „nem kell”-je (Faber #43): a még nem futó hívás `torolve`; a futó (`fut`) marad, de jelet kap,
+        hogy újrapróba ne legyen. → a sor, vagy None (nincs ilyen, vagy már lezárult)."""
+        most = _most() if most is None else most
+        with self._zar:
+            s = self._sorok.get(int(kid))
+            if s is None or s["allapot"] not in LEALLITHATO:
+                return None
+            s.update(allapot="fut" if s["allapot"] == "fut" else "torolve",
+                     jovahagyas={**s["jovahagyas"], "leallitva": most}, frissitve=most)
+            return json.loads(json.dumps(s))
+
     def takarit(self, most: float | None = None) -> list[dict]:
         most = _most() if most is None else most
         ki = []
@@ -438,8 +459,13 @@ class MemHivas:
         return self._valt(kid, ("fut", "kiadva"), allapot=allapot, eredmeny=dict(eredmeny or {}))
 
     def ujraprobal(self, kid: int, kovetkezo: float, eredmeny: dict) -> dict | None:
-        return self._valt(kid, ("fut",), allapot="jovahagyva", kovetkezo=kovetkezo, kiadva=None,
-                          eredmeny=dict(eredmeny or {}))
+        with self._zar:                                 # a leállított hívás nem kap új próbát (Faber #43)
+            s = self._sorok.get(int(kid))
+            if s is None or s["allapot"] != "fut" or (s["jovahagyas"] or {}).get("leallitva"):
+                return None
+            s.update(allapot="jovahagyva", kovetkezo=kovetkezo, kiadva=None, eredmeny=dict(eredmeny or {}),
+                     frissitve=_most())
+            return json.loads(json.dumps(s))
 
     def sor(self, kid: int) -> dict | None:
         with self._zar:
@@ -538,6 +564,12 @@ class PgHivas:
         return self._egy("UPDATE hivas_terv SET allapot = 'torolve', frissitve = now() WHERE id = %s AND allapot IN "
                          "('tervezet', 'jovahagyva', 'kiadva') RETURNING *", [int(kid)])
 
+    def leallit(self, kid: int, most: float | None = None) -> dict | None:
+        m = _most() if most is None else most
+        return self._egy("UPDATE hivas_terv SET allapot = CASE WHEN allapot = 'fut' THEN 'fut' ELSE 'torolve' END, "
+                         "jovahagyas = jovahagyas || %s, frissitve = now() WHERE id = %s AND allapot IN ('tervezet', "
+                         "'jovahagyva', 'kiadva', 'fut') RETURNING *", [pgtar.jsonb({"leallitva": m}), int(kid)])
+
     def takarit(self, most: float | None = None) -> list[dict]:
         m = _ts(_most() if most is None else most)
         with self._k() as k:
@@ -581,7 +613,8 @@ class PgHivas:
 
     def ujraprobal(self, kid: int, kovetkezo: float, eredmeny: dict) -> dict | None:
         return self._egy("UPDATE hivas_terv SET allapot = 'jovahagyva', kovetkezo = %s, kiadva = NULL, eredmeny = %s, "
-                         "frissitve = now() WHERE id = %s AND allapot = 'fut' RETURNING *",
+                         "frissitve = now() WHERE id = %s AND allapot = 'fut' AND jovahagyas->>'leallitva' IS NULL "
+                         "RETURNING *",
                          [_ts(kovetkezo), pgtar.jsonb(dict(eredmeny or {})), int(kid)])
 
     def sor(self, kid: int) -> dict | None:
@@ -880,20 +913,33 @@ def _allapot(a: dict) -> str:
     return _j(d)
 
 
-def _torol(a: dict, get_db) -> str:
-    s = _sor_argbol(a)
-    if s is None:
-        return _hiba("melyik hívást? (`id`, pl. 3)")
-    t = tar().torol(int(s["id"]))
-    if t is None:
-        return _hiba(f"a #{s['id']} hívás már nem törölhető ({ALLAPOT_NEV.get(s['allapot'], s['allapot'])})")
-    did = (t.get("jovahagyas") or {}).get("javaslat")
+def _javaslat_elvet(get_db, s: dict) -> None:
+    """A törölt hívás még függő kapu-javaslata elvetve (a kabinban se lehessen utólag jóváhagyni). Sosem dob."""
+    did = (s.get("jovahagyas") or {}).get("javaslat")
     if did and get_db is not None:
         try:
             import bizalom
             bizalom.elvet(get_db, int(did))
         except Exception as e:  # noqa: BLE001
             logger.warning("hivas_utemezo: a javaslat nem vethető el (%s)", type(e).__name__)
+
+
+#: a futó hívás leállításának kimondott határa: a gép már hív, a Bridge nem teszi le, de újra nem próbál
+FUT_JEGYZET = ("A gép épp most hívja (vagy indítja): a folyamatban lévő hívást innen nem tudom letenni, de újra nem "
+               "próbálom.")
+
+
+def _torol(a: dict, get_db) -> str:
+    s = _sor_argbol(a)
+    if s is None:
+        return _hiba("melyik hívást? (`id`, pl. 3)")
+    t = tar().leallit(int(s["id"]))             # Faber #43: a futónál is (újrapróba nélkül)
+    if t is None:
+        return _hiba(f"a #{s['id']} hívás már nem törölhető ({ALLAPOT_NEV.get(s['allapot'], s['allapot'])})")
+    _javaslat_elvet(get_db, t)
+    if t["allapot"] == "fut":
+        return _j({"ok": True, "status": "leallitva", "uzenet": f"Leállítottam: #{t['id']} ({nev_sor(t)}). "
+                                                                f"{FUT_JEGYZET}"})
     return _j({"ok": True, "status": "torolve", "uzenet": f"Töröltem: #{t['id']} ({nev_sor(t)}, "
                                                           f"{ido_cimke(t['ido'])}). Nem hívom fel."})
 
@@ -929,7 +975,8 @@ UTMUTATO = (
     "konkrét pont (`tegezo`: ismerősnél igen, ez az alap). A pontok előtt nézz utána (tudásbázis, memória, levelek); ami "
     "nincs meg (pl. „a honlap kérdései”), azt `hianyzik`-ba, és kérdezd meg — kérdést ne találj ki. Bemutatkozás-pontot "
     "ne írj (a nyitómondat intézi). A kiegészítés: `terv` ugyanazzal az `id`-vel.\n"
-    "- Ablak 08–20 (Budapest), legfeljebb 15 perc; ha nem veszi fel, 15 perc múlva még egyszer, aztán jelentés. "
+    "- Ablak 08–20 (Budapest), legfeljebb 15 perc; ha nem veszi fel, 15 perc múlva még egyszer; rossz vonalnál 5 "
+    "percenként, legfeljebb 3-szor; aztán jelentés. Az újrapróba a jóváhagyott hívás része, nem kér új „mehet”-et. "
     "Ablakon kívül csak a Kommandant kifejezett órájára (`ablakon_kivul`).\n"
     "- A tervezet `uzenet`-ét szó szerint mondd el; a Kommandant „mehet”-je hagyja jóvá. Amíg nem hagyta jóvá, ne írd, "
     "hogy a hívás be van ütemezve. `jovahagy`: csak ha igent mondott, de a „mehet” nem futtatta le (újra kérdez).\n"
@@ -939,7 +986,8 @@ UTMUTATO = (
     "mezőjében van, a pár perccel előtte vagy utána kimondott óra = most. Az időpont még nem jóváhagyás: az `uzenet`-et "
     "mondd el (kimondja, hogy még nincs beütemezve), a „mehet” indítja.\n"
     "- Csak Signal: Viberre és WhatsAppra az eszköz okát mondd ki, mást ne ígérj.\n"
-    "- „Felhívtad X-et?”, „mi lett a hívással?” → `lista` / `allapot`; lemondás → `torol`.")
+    "- „Felhívtad X-et?”, „mi lett a hívással?” → `lista` / `allapot`; lemondás, „nem kell”, „állj” egy hívásra → "
+    "`torol` az id-vel (a jóváhagyottra és a futóra is: újra nem próbál).")
 REJTETT_KATEGORIA = {"leiras": "időzített hívás (Signal, hangügynök)", "eszkozok": (ESZKOZ,), "utmutato": UTMUTATO}
 
 #: „hívd fel”, „telefonálj”, „csörögj rá”; a „hívás” szó csak időponttal vagy a hívás szavaival (az „API-hívás” nem)
@@ -1170,6 +1218,26 @@ async def _ertesit(szoveg: str) -> None:
         logger.warning("hivas_utemezo: a jelentés nem ment ki (%s)", type(e).__name__)
 
 
+def _leallitva(s: dict) -> bool:
+    return bool((s.get("jovahagyas") or {}).get("leallitva"))
+
+
+async def _leallitott_lezar(t, kid: int, sor: dict, d: dict, e: dict) -> dict | None:
+    """A Kommandant futás közben leállította (Faber #43): újrapróba nincs. Ha a hívás mégis lezajlott, a rendes
+    jelentés megy (a beszélgetés tartalma számít); különben csendben `torolve` — a „leállítva” sor már kiment."""
+    if str(d.get("eredmeny") or "") == "kesz":
+        atirat = _atirat(d.get("atirat"))
+        if atirat:
+            e["osszegzes"], e["nyitva"] = await osszegez(sor, atirat, e["pontok"])
+        s = await asyncio.to_thread(t.lezar, kid, "kesz", e)
+        if s is not None:
+            await _ertesit(jelentes_szoveg(s))
+        return s
+    s = await asyncio.to_thread(t.lezar, kid, "torolve", {**e, "leallitva": True})
+    logger.info("hivas_utemezo: #%s a Kommandant leállította — %s, újrapróba nincs", kid, e.get("eredmeny"))
+    return s
+
+
 async def nyugta_feldolgoz(kid: int, d: dict) -> dict | None:
     """A gép eredménye (nem `fut`) → a sor lezárása vagy az újrapróba, és a jelentés. → a frissített sor, vagy None
     (nincs nyitott sor: késői vagy dupla nyugta). Az átirat csak az összegzésig él."""
@@ -1181,6 +1249,8 @@ async def nyugta_feldolgoz(kid: int, d: dict) -> dict | None:
     halozat = halozati_tiltas(d)
     e = _alap_eredmeny(sor, d, eredmeny, halozat=halozat)
     most = _most()
+    if _leallitva(sor):
+        return await _leallitott_lezar(t, kid, sor, d, e)
     if halozat and sor["allapot"] == "fut" and e["halozat_tiltas"] < HALOZAT_PROBA:
         kov = most + HALOZAT_UJRA_S
         if ablakban(kov) or sor.get("ablakon_kivul"):
@@ -1201,6 +1271,10 @@ async def nyugta_feldolgoz(kid: int, d: dict) -> dict | None:
                 _jelez()
                 logger.info("hivas_utemezo: #%s nem vette fel — újrapróba 15 perc múlva", kid)
                 return s
+    # a leállítás az olvasás és az újrapróba között érkezett (az `ujraprobal` a jelre nem ütemez): nincs második jelentés
+    friss = await asyncio.to_thread(t.sor, kid)
+    if _leallitva(friss or {}):
+        return await _leallitott_lezar(t, kid, friss, d, e)
     atirat = _atirat(d.get("atirat"))
     if atirat:
         e["osszegzes"], e["nyitva"] = await osszegez(sor, atirat, e["pontok"])
@@ -1218,6 +1292,189 @@ async def _takarit_es_jelent() -> None:
             await _ertesit(jelentes_szoveg(s))
     except Exception as e:  # noqa: BLE001
         logger.warning("hivas_utemezo: a takarítás hibás (%s)", type(e).__name__)
+
+
+# ══ 5/B. A LEÁLLÍTÁS SZÓBAN (Faber #43, 12-12) ═══════════════════════════════════════════════════════════════════
+# 12-11 18:22: a „☎ Hívás #7 — …: a vonal rossz volt, 18:25-kor újra próbálom.” értesítésre a Kommandant „Nem kell”-lel
+# válaszolt. A Feldwebel köre (Haiku, eszközhívás nélkül) a #7-et új tervnek nézte („a hívás csak a te mehet-edre
+# indul”), a #7 jóváhagyva maradt, 18:25-kor a gép újra próbálta, és 18:30-ra újabb próba ment. Csak a második,
+# ingerült „Állítsd meg, nem kell” után törölte. A tagadás most LLM nélkül, a kódban dől el.
+
+#: a hívás-értesítés feje az idézetben (egy esetleges fejléc-sor, pl. „🪖 FELDWEBEL” után): „☎ Hívás #7 — …”
+_ERTESITES_FEJ = re.compile(r"^\s*(?:[^\n]{0,60}\n+)?\W{0,4}hivas\s*#\s*(\d{1,9})\b")
+#: a felajánlott törlés sora a megerősítésben („Simon Péter hívása még függ: #6 (tervezet, ma 16:20).”)
+_AJANLAT = re.compile(r"meg fugg\w*:([^\n]*)")
+_AJANLAT_ID = re.compile(r"#(\d{1,9})\s*\(")
+_SZO_H = re.compile(r"[a-z]+")
+_TAGMONDAT = re.compile(r"[,.;:!—–]+|\s-\s")
+#: a leállítás erős szavai (ékezet nélkül, `hajt`) — legalább egy kell
+ALLJ_EROS = frozenset({
+    "nem", "ne", "nee", "megse", "megsem", "hagyd", "hagyjad", "hagyjuk", "torold", "toroljed", "toroljuk",
+    "torolheted", "felejtsd", "dobd", "no", "nope", "nein", "allj", "alljon", "alljunk", "allitsd", "allitsad",
+    "allitsuk", "leallitani", "leallithatod", "stop", "eleg", "lemondom", "lemondjuk", "felesleges", "folosleges",
+    "nincs", "szakitsd", "szuntesd"})
+#: a hívás igéi: csak tagadás után állhatnak („ne hívd újra” igen; „nem, hívd újra” nem leállítás)
+HIVO_IGEK = frozenset({"hivd", "hivjad", "hivj", "hivni", "hivjuk", "probald", "probalj", "probalkozz", "probalni",
+                       "probalkozni", "csorogj", "csorgess"})
+ALLJ_TOLTELEK = frozenset({
+    "kell", "kene", "kellene", "meg", "le", "el", "fel", "is", "mar", "most", "akkor", "inkabb", "csak", "azt", "ezt",
+    "at", "a", "az", "hivast", "hivas", "hivasat", "ot", "ra", "szukseg", "kerem", "kerlek", "legyszi", "koszi", "kosz",
+    "koszonom", "szia", "please", "thanks", "mondd", "tobbet", "tobbszor", "ujra", "ujabb", "ma", "mara", "egeszet",
+    "egesz", "neki", "vele", "sem", "se", "bocs"}) | HIVO_IGEK
+ALLJ_JEL = ("👎", "❌", "🚫", "🛑", "✋")
+#: a felajánlott törlés igenje — csak a felajánlást tartalmazó idézetre
+TOROL_EROS = frozenset({"torold", "toroljed", "toroljuk", "torolheted", "igen", "mindet", "mindkettot"})
+TOROL_TOLTELEK = frozenset({"azt", "ezt", "azokat", "ezeket", "oket", "is", "akkor", "kerlek", "legyszi", "persze",
+                            "nyugodtan", "koszi", "kosz", "most", "mar", "csak", "a", "az", "mind"})
+SZO_MAX, KAR_MAX = 12, 100
+
+
+def _szavak_jok(sajat: str, eros: frozenset, toltelek: frozenset, *, igek: frozenset = frozenset()) -> bool:
+    """Az egész üzenet a szótárból (`eros` legalább egyszer); szám, kérdőjel, hosszú szöveg: a modellé (pl. átütemezés).
+    A hívás igéje (`igek`) csak a saját tagmondatában tagadás után állhat."""
+    s = _egysor(sajat)
+    if not s or len(s) > KAR_MAX or "?" in s or re.search(r"\d", s):
+        return False
+    h = hajt(s)
+    if not _SZO_H.search(h):
+        return False
+    van_eros, db = False, 0
+    for tag in _TAGMONDAT.split(h):
+        szavak = _SZO_H.findall(tag)
+        db += len(szavak)
+        if any(w not in eros and w not in toltelek for w in szavak):
+            return False
+        for i, w in enumerate(szavak):
+            if w in igek and not any(x in ("ne", "nem") for x in szavak[:i]):
+                return False
+        van_eros = van_eros or any(w in eros for w in szavak) or bool(re.search(r"\bmondd?\s+le\b", tag))
+    return van_eros and db <= SZO_MAX
+
+
+def leallito(sajat: str) -> bool:
+    """„nem kell”, „ne”, „állj”, „Állítsd meg, nem kell”, „ne hívd újra”, „mondd le”, 👎 — a Kommandant SAJÁT szavai."""
+    s = _egysor(sajat)
+    if s and not re.search(r"\w", s):
+        return any(j in s for j in ALLJ_JEL)
+    return _szavak_jok(s, ALLJ_EROS, ALLJ_TOLTELEK, igek=HIVO_IGEK)
+
+
+def szobeli_ertelmez(szoveg: str) -> dict | None:
+    """Válasz (a Telegram „Válasz” gombjával, idézettel) egy hívás-értesítésre („☎ Hívás #7 — …”):
+    {"hivas": 7, "muvelet": "leallit"} a tagadásra; {"hivas": 7, "muvelet": "torol", "ajanlott": [6]} a „töröld”-re,
+    ha az idézet felajánlotta a még függő hívásokat. Különben None (a rendes kör). LLM nélkül, sosem dob."""
+    try:
+        import bizalom
+        s = str(szoveg or "")
+        idezet = hajt(bizalom._idezett(s))
+        m = _ERTESITES_FEJ.search(idezet)
+        if not m:
+            return None
+        kid = int(m.group(1))
+        sajat = bizalom.sajat_szavak(s)
+        aj = _AJANLAT.search(idezet)
+        ajanlott = [int(x) for x in _AJANLAT_ID.findall(aj.group(1))] if aj else []
+        if ajanlott and _szavak_jok(sajat, TOROL_EROS, TOROL_TOLTELEK):
+            return {"hivas": kid, "muvelet": "torol", "ajanlott": ajanlott}
+        if leallito(sajat):
+            return {"hivas": kid, "muvelet": "leallit"}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("hivas_utemezo: a válasz nem értelmezhető (%s) — a rendes kör megy", type(e).__name__)
+    return None
+
+
+ALLAPOT_ROVID = {"tervezet": "tervezet", "jovahagyva": "jóváhagyva", "kiadva": "a gép épp felvette"}
+
+
+def _ugyanannak_fugg(s0: dict, kiveve: int) -> list[dict]:
+    """Ugyanannak a hívottnak a még függő hívásai (tervezet, jóváhagyott, kiadott), a `kiveve` nélkül."""
+    nev = hajt(_egysor(s0.get("kontakt")))
+    return sorted((x for x in tar().lista(100) if int(x["id"]) != int(kiveve) and x["allapot"] in FUGGO
+                   and hajt(_egysor(x.get("kontakt"))) == nev), key=lambda x: x["id"])
+
+
+def ajanlat_szoveg(s0: dict, fugg: list[dict], most: float | None = None) -> str:
+    """„Simon Péter hívása még függ: #6 (tervezet, ma 16:20). Ha ezt is töröljem, válaszolj erre: „töröld”.”"""
+    tobb = len(fugg) > 1
+    tetelek = ", ".join(f"#{x['id']} ({ALLAPOT_ROVID.get(x['allapot'], x['allapot'])}, {ido_cimke(x['ido'], most)})"
+                        for x in fugg)
+    return (f"{_egysor(s0.get('kontakt'))} {'hívásai még függnek' if tobb else 'hívása még függ'}: {tetelek}. "
+            f"Ha {'ezeket' if tobb else 'ezt'} is töröljem, válaszolj erre: „töröld”.")
+
+
+def leallitas(kid: int, get_db=None) -> str:
+    """A tagadó válasz végrehajtása: a hívás leállítva (függő próba nincs), egy sor megerősítés, és a hívott még függő
+    hívásai felajánlva törlésre. Szinkron (szálból hívd)."""
+    t = tar()
+    most = _most()
+    s0 = t.sor(int(kid))
+    if s0 is None:
+        return f"☎ Hívás #{kid}: nincs ilyen hívás a sorban, nincs mit leállítani."
+    fej = f"☎ Hívás #{kid} — {nev_sor(s0)}"
+    s = t.leallit(int(kid), most)
+    if s is not None:
+        _javaslat_elvet(get_db, s)
+        sor = f"{fej}: leállítva, nem hívom újra." + (f" {FUT_JEGYZET}" if s["allapot"] == "fut" else "")
+        logger.info("hivas_utemezo: #%s a Kommandant szavára leállítva (%s → %s)", kid, s0["allapot"], s["allapot"])
+    elif s0["allapot"] == "torolve" or (s0["allapot"] == "fut" and _leallitva(s0)):
+        sor = f"{fej}: már le van állítva, nem hívom újra."
+    else:
+        sor = f"{fej}: már lezárult ({ALLAPOT_NEV.get(s0['allapot'], s0['allapot'])}), nem hívom újra."
+    fugg = _ugyanannak_fugg(s0, int(kid))
+    return sor + ("\n" + ajanlat_szoveg(s0, fugg, most) if fugg else "")
+
+
+def ajanlott_torles(kid: int, ajanlott: list[int], get_db=None) -> str:
+    """A felajánlott hívások törlése a „töröld”-re — csak ugyanannak a hívottnak a még függő hívása. Szinkron."""
+    t = tar()
+    most = _most()
+    s0 = t.sor(int(kid))
+    nev = hajt(_egysor((s0 or {}).get("kontakt")))
+    sorok = []
+    for x in dict.fromkeys(int(i) for i in ajanlott):
+        s = t.sor(x)
+        if s is None or not nev or hajt(_egysor(s.get("kontakt"))) != nev:
+            sorok.append(f"☎ Hívás #{x}: nem ugyanaz a hívott (vagy nincs ilyen), nem nyúltam hozzá.")
+            continue
+        r = t.leallit(x, most)
+        if r is None:
+            sorok.append(f"☎ Hívás #{x} — {nev_sor(s)}: már nem függ ({ALLAPOT_NEV.get(s['allapot'], s['allapot'])}).")
+            continue
+        _javaslat_elvet(get_db, r)
+        sorok.append(f"☎ Hívás #{x} — {nev_sor(r)}: törölve, nem hívom fel."
+                     + (f" {FUT_JEGYZET}" if r["allapot"] == "fut" else ""))
+    return "\n".join(sorok) or f"☎ Hívás #{kid}: nincs mit törölni."
+
+
+async def szobeli_kezel(ctx, szoveg: str, chat_id) -> str | None:
+    """A Feldwebel elején, LLM nélkül (az `elokeszites.szobeli_kezel` mintájára): a hívás-értesítésre adott tagadás
+    leállítja a hívást, a „töröld” a felajánlottakat törli; a válasz egy-két sor, az előzménybe is. Különben None."""
+    if not bekapcsolva():
+        return None
+    e = szobeli_ertelmez(szoveg)
+    if e is None:
+        return None
+    from cimzett import fejlec
+    from feldwebel.history import add_message
+    get_db = getattr(ctx, "get_db", None) or _get_db()
+    add_message(chat_id, "user", szoveg)
+    uzenet = ""
+    for proba in range(2):                      # egy átmeneti tár-hiba ne hagyja élve a hívást: még egyszer
+        try:
+            if e["muvelet"] == "torol":
+                uzenet = await asyncio.to_thread(ajanlott_torles, e["hivas"], e["ajanlott"], get_db)
+            else:
+                uzenet = await asyncio.to_thread(leallitas, e["hivas"], get_db)
+            break
+        except Exception as ex:  # noqa: BLE001
+            logger.warning("hivas_utemezo: a leállítás hibára futott (%s, %s. próba)", type(ex).__name__, proba + 1)
+            uzenet = (f"☎ Hívás #{e['hivas']}: a leállítás NEM sikerült — a hívás-tár nem érhető el "
+                      f"({type(ex).__name__}). A hívás még élhet.")
+            if proba == 0:
+                await asyncio.sleep(1.0)
+    await ctx.telegram_push(f"{fejlec('feldwebel')}\n\n{escape(uzenet)}")
+    add_message(chat_id, "assistant", uzenet, "feldwebel")
+    return uzenet
 
 
 # ══ 6. A GÉP ÚTJAI (a gép munkáskulcsával, mint a signal-gep) ════════════════════════════════════════════════════
