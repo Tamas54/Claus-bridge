@@ -1145,28 +1145,135 @@ def _iso_vagy_ures(s) -> str:
     return d.isoformat() if d else ""
 
 
+#: a hivatkozás köré tett írásjel, amit a modell a listából együtt másol (`[L:m1]`, „L:m1”, `L:m1`)
+_AZON_KERET = " \t\r\n[](){}<>`'\"„”“»«*.,;"
+_UGY_AZON = re.compile(r"#?E(\d{1,9})", re.I)
+_ELOTAGOK = ("L:", "N:", "D:", "F:")
+
+
+def _tetel_azon(nyers, koteg: dict[str, dict], tar=None) -> str | None:
+    """A modell hivatkozása (`elsodleges`, egy `bizonyitek`) a mostani köteg egy tételének azonosítójára — CSAK
+    egyértelmű egyezésre, különben None (a modell nem talál ki forrást).
+
+    MIÉRT: a `ugy_ment` hívásainak 40%-a hibás volt (8/20, 7 nap, Faber #45); a hibaszöveg csak egy esetet ismert: a
+    lista pontos azonosítóját. A modell viszont a listából együtt másolja a szögletes zárójelet (`[L:m1]`), mögé írja a
+    forrást („L:m1 (levél)”), a `gmail_level` után előtag nélkül adja a levél azonosítóját („m1”), vagy a nyitott ügy
+    számát adja (`#E12`) — mind ugyanarra a tételre mutat.
+    HOGYAN: pontos azonosító → a keret (zárójel, idézőjel, írásjel) és a mögé írt szöveg nélkül → kis-nagybetűs előtag →
+    az ügy kulcsa (`level:<szál>`) → előtag nélküli azonosító, ha egyetlen tétel illik rá → `#E<szám>`, ha az ügy kulcsa
+    a kötegben van. A kötegen kívüli hivatkozás minden úton None marad."""
+    s = str(nyers or "").strip()
+    if not s:
+        return None
+    if s in koteg:
+        return s
+    s = s.strip(_AZON_KERET)
+    s = (s.split() or [""])[0].strip(_AZON_KERET)
+    if s[:2].upper() in _ELOTAGOK:
+        s = s[:2].upper() + s[2:].strip()
+    if s in koteg:
+        return s
+    if not s:
+        return None
+    for t in koteg.values():
+        if t.get("kulcs") == s:
+            return t["id"]
+    illik = [i for i in koteg if i.partition(":")[2] == s]
+    if len(illik) == 1:
+        return illik[0]
+    m = _UGY_AZON.fullmatch(s)
+    if m and tar is not None:
+        try:
+            u = tar.azonositoval(int(m.group(1)))
+        except Exception:  # noqa: BLE001 — a tár hibája: nincs egyezés (a hívó hibát ad, a kör megy tovább)
+            u = None
+        if u is not None:
+            return next((t["id"] for t in koteg.values() if t.get("kulcs") == u.kulcs), None)
+    return None
+
+
+def _lista_arg(v) -> list:
+    """A `bizonyitek` listaként: a modell néha egy szövegben adja („L:m1, L:m2”) — karakterenként nem bontjuk szét."""
+    if isinstance(v, (list, tuple)):
+        return list(v)
+    if isinstance(v, str):
+        return [x for x in re.split(r"[\s,;]+", v) if x]
+    return []
+
+
+def _igaz(v) -> bool:
+    """JSON-logikai érték: a szövegként jött „false” / „nem” hamis (a `bool("false")` igaz volna)."""
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "igen", "1", "yes")
+    return v is True or (isinstance(v, (int, float)) and v == 1)
+
+
+def _megallapitas_a_tervezetbol(terv: str) -> str:
+    """A tervezet első érdemi sora (a cím-sor és a Markdown-jel nélkül) — a prompt szerint ez mondja ki, mi ez."""
+    for sor in terv.splitlines():
+        s = sor.strip().lstrip("#>*-• ").strip()
+        if s and not sor.lstrip().startswith("#"):
+            return s
+    return ""
+
+
+def _koteg_azonositok(koteg: dict[str, dict]) -> str:
+    ids = list(koteg)[:12]
+    return ", ".join(ids) + (" …" if len(koteg) > len(ids) else "")
+
+
 def ugy_ment(args: dict | None, *, koteg: dict[str, dict], tar, kor_id: str = "", most: float | None = None,
              mentett: list | None = None) -> dict:
     """A megfigyelő `ugy_ment`-je, a gép ellenőrzésével: az elsődleges tétel és a bizonyíték a mostani kötegből (a
     modell nem talál ki forrást); ugyanaz a kulcs ugyanaz az ügy; az elvetett vagy lezárt ügyet csak új bizonyíték nyitja
-    újra; a halasztott halasztva marad."""
-    a = args if isinstance(args, dict) else {}
+    újra; a halasztott halasztva marad.
+
+    Faber #45 (12-14): az egyértelmű hivatkozást a gép igazítja (`_tetel_azon`); hiányzó `elsodleges`-nél a bizonyíték
+    dönt, ha egyetlen ügyre mutat; hiányzó `cim` a tétel tárgya, hiányzó `megallapitas` a tervezet első sora. Minden
+    igazítás a válasz `javitas` mezőjében és az ügy eseménynaplójában — néma javítás nincs. A hibaüzenet a mostani lista
+    azonosítóit is megadja, hogy a modell egy lépésben javíthasson."""
+    if not isinstance(args, dict) or not args:
+        return {"error": "az `ugy_ment` üres (vagy olvashatatlan JSON-) argumentummal jött — a válasz valószínűleg a "
+                         "hosszkorláton csonkolódott. Egy hívásban egy ügyet ments, rövidebb tervezettel."}
+    a = args
     most = most or time.time()
-    elso = str(a.get("elsodleges") or "").strip()
-    if elso in koteg:
-        kulcs = koteg[elso]["kulcs"]
-    else:
-        talalt = [t for t in koteg.values() if t["kulcs"] == elso]
-        if not talalt:
-            return {"error": "az `elsodleges` a lista egy tételének azonosítója legyen (L:…, N:…, D:…, F:…)"}
-        kulcs, elso = elso, talalt[0]["id"]
-    biz = [str(x) for x in (a.get("bizonyitek") or []) if str(x) in koteg]
+    javitas: list[str] = []
+    nyers_elso = str(a.get("elsodleges") or "").strip()
+    nyers_biz = _lista_arg(a.get("bizonyitek"))
+    biz = []
+    for x in nyers_biz:
+        i = _tetel_azon(x, koteg, tar)
+        if i is not None and i not in biz:
+            biz.append(i)
+    elso = _tetel_azon(nyers_elso, koteg, tar)
+    if elso is None and not nyers_elso:
+        kulcsok = {koteg[i]["kulcs"] for i in biz}
+        if len(kulcsok) == 1:
+            elso = biz[0]
+            javitas.append(f"az `elsodleges` hiányzott: a bizonyíték egyetlen tétele ({elso})")
+    if elso is None:
+        miert = (f"a(z) „{nyers_elso[:60]}” nincs a mostani listában" if nyers_elso else "az `elsodleges` hiányzik")
+        return {"error": f"{miert}: az `elsodleges` a lista egy tételének azonosítója legyen (L:…, N:…, D:…, F:…). "
+                         f"A mostani lista: {_koteg_azonositok(koteg)}"}
+    if nyers_elso and elso != nyers_elso:
+        javitas.append(f"az `elsodleges` „{nyers_elso[:60]}” → {elso}")
+    kulcs = koteg[elso]["kulcs"]
     if elso not in biz:
         biz.insert(0, elso)
     cim = " ".join(str(a.get("cim") or "").split())[:160]
     megall = " ".join(str(a.get("megallapitas") or "").split())[:600]
     terv = str(a.get("tervezet") or "").strip()[:TERVEZET_MAX]
-    if not cim or not megall or not terv:
+    if not terv:
+        return {"error": "a `tervezet` hiányzik — a tervezet a kész munka (Markdown), nélküle nincs ügy"}
+    if not cim:
+        cim = " ".join(str(koteg[elso].get("cim") or "").split())[:160]
+        if cim:
+            javitas.append("a `cim` hiányzott: a tétel tárgya")
+    if not megall:
+        megall = " ".join(_megallapitas_a_tervezetbol(terv).split())[:600]
+        if megall:
+            javitas.append("a `megallapitas` hiányzott: a tervezet első sora")
+    if not cim or not megall:
         return {"error": "a `cim`, a `megallapitas` és a `tervezet` kell (a tervezet a kész munka)"}
     fajta = a.get("fajta") if a.get("fajta") in FAJTAK else "egyeb"
     teendo = None
@@ -1193,20 +1300,49 @@ def ugy_ment(args: dict | None, *, koteg: dict[str, dict], tar, kor_id: str = ""
         u.bizonyitek = list(regi_ids.values())[-20:]
         u.cim, u.megallapitas, u.tervezet, u.fajta = cim, megall, terv, fajta
         u.hatarido = _iso_vagy_ures(a.get("hatarido"))
-        u.surgos = bool(a.get("surgos"))
-        u.ertesit_kert = bool(a.get("ertesit"))
+        u.surgos = _igaz(a.get("surgos"))
+        u.ertesit_kert = _igaz(a.get("ertesit"))
         if teendo is not None and (not u.teendo or {k: u.teendo.get(k) for k in ("muvelet", "args")}
                                    != {k: teendo[k] for k in ("muvelet", "args")}):
             u.teendo = teendo                       # új vagy megváltozott teendő: újra a kapu elé
         u.frissitve = most
         u.esemeny("előkészítve" if regi is None else "frissítve (új bizonyíték)", most)
+        if javitas:
+            u.esemeny("a gép igazította: " + "; ".join(javitas), most)
         return u
     u = tar.modosit(kulcs, fv)
     if u is None:
         return {"ok": False, "uzenet": elutasitva.get("ok") or "nem mentettem"}
     if mentett is not None and kulcs not in mentett:
         mentett.append(kulcs)
-    return {"ok": True, "ugy": f"#E{u.id}", "kulcs": kulcs, "allapot": u.allapot}
+    ki = {"ok": True, "ugy": f"#E{u.id}", "kulcs": kulcs, "allapot": u.allapot}
+    if javitas:
+        ki["javitas"] = javitas
+    return ki
+
+
+#: a kör nyomának jelei: a `ugy_ment` hibáinak és gépi igazításainak szövege (a nyom eddig csak az eszköz nevét őrizte,
+#: így a #45-ös 8/20 hiba oka a nyomból nem volt kiolvasható) — a saját szövegünk, idegen tartalom nincs benne
+JEL_UGY_HIBAK, JEL_UGY_JAVITAS = "elokeszites_ugy_hibak", "elokeszites_ugy_javitas"
+JEL_MAX = 10
+
+
+def _ugy_nyomba(eredmeny) -> None:
+    """A `ugy_ment` eredményéből a hiba vagy az igazítás a kör nyomába (legfeljebb `JEL_MAX` tétel). Sosem dob."""
+    try:
+        gy = nyom.aktiv()
+        if gy is None:
+            return
+        d = json.loads(eredmeny) if isinstance(eredmeny, str) else eredmeny
+        if not isinstance(d, dict):
+            return
+        j = gy.nyom.jelek
+        if d.get("error"):
+            j[JEL_UGY_HIBAK] = (list(j.get(JEL_UGY_HIBAK) or []) + [str(d["error"])[:240]])[-JEL_MAX:]
+        if d.get("javitas"):
+            j[JEL_UGY_JAVITAS] = (list(j.get(JEL_UGY_JAVITAS) or []) + [str(x)[:160] for x in d["javitas"]])[-JEL_MAX:]
+    except Exception as e:  # noqa: BLE001 — a horog sosem dob
+        logger.info("elokeszites: a ugy_ment nyom-jele nem íródott: %s", e)
 
 
 def megfigyelo_vegrehajto(forras, *, koteg: dict, tar, mentett: list, most: float) -> Callable:
@@ -1229,6 +1365,8 @@ def megfigyelo_vegrehajto(forras, *, koteg: dict, tar, mentett: list, most: floa
             return _jelent(nev, args, _hiba(f"a(z) `{nev}` hívási kerete ({MAX_HIVAS_ESZKOZONKENT}) elfogyott — "
                                             f"dolgozz a meglévő eredményekből"), elutasitas=True)
         e = await bizalom.kapu(nev, args, lambda: bizalom.hatter_kor("elokeszites"), lambda: _fut(nev, args, modell))
+        if nev == "ugy_ment":
+            _ugy_nyomba(e)
         return _jelent(nev, args, e)
 
     async def _fut(nev: str, args: dict, modell: str) -> str:

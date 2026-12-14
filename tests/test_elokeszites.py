@@ -536,6 +536,101 @@ def test_ugy_ment_csak_a_kotegbol_hivatkozhat(k):
     assert "error" in E.ugy_ment(ugy_args(tervezet=""), koteg=koteg, tar=k.tar)
 
 
+# ── Faber #45 (12-14): a `ugy_ment` hívásainak 40%-a hibás volt (8/20, 7 nap) — a listából másolt hivatkozás ─────────
+
+def _ket_tetel():
+    return {"L:m1": E.level_tetel(LEVEL),
+            "N:e5": E.naptar_tetel({"id": "e5", "summary": "Tárgyalás a Törvényszéken", "start": "2026-12-05T10:00"})}
+
+
+@pytest.mark.parametrize("hivatkozas", ["[L:m1]", "L:m1 (levél)", "`L:m1`", "„L:m1”", "l:m1", "m1", "level:s1",
+                                        " L:m1. "])
+def test_ugy_ment_a_listabol_masolt_hivatkozast_igazitja(k, hivatkozas):
+    r = E.ugy_ment(ugy_args(elsodleges=hivatkozas, bizonyitek=[hivatkozas]), koteg=_ket_tetel(), tar=k.tar)
+    assert r["ok"] and r["kulcs"] == "level:s1", r
+    assert any("L:m1" in j for j in r["javitas"])                  # kimondva, nem némán
+    u = k.tar.olvas("level:s1")
+    assert [b["id"] for b in u.bizonyitek] == ["L:m1"] and "a gép igazította" in u.tortenet[-1]["mi"]
+
+
+def test_ugy_ment_a_pontos_hivatkozast_nem_jeloli_javitasnak(k):
+    r = E.ugy_ment(ugy_args(), koteg=_ket_tetel(), tar=k.tar)
+    assert r["ok"] and "javitas" not in r
+
+
+def test_ugy_ment_a_szovegben_adott_bizonyitekot_listanak_veszi(k):
+    r = E.ugy_ment(ugy_args(bizonyitek="[L:m1], N:e5"), koteg=_ket_tetel(), tar=k.tar)
+    assert r["ok"] and [b["id"] for b in k.tar.olvas("level:s1").bizonyitek] == ["L:m1", "N:e5"]
+
+
+def test_ugy_ment_a_nyitott_ugy_szamaval_is_frissit_ha_a_tetele_a_kotegben_van(k):
+    koteg = _ket_tetel()
+    assert E.ugy_ment(ugy_args(), koteg=koteg, tar=k.tar)["ugy"] == "#E1"
+    r = E.ugy_ment(ugy_args(elsodleges="#E1", bizonyitek=["#E1", "N:e5"]), koteg=koteg, tar=k.tar)
+    assert r["ok"] and r["ugy"] == "#E1" and len(k.tar.lista()) == 1
+    # a #E1 tétele (level:s1) nincs ebben a kötegben → hiba, a mostani lista azonosítóival
+    r = E.ugy_ment(ugy_args(elsodleges="#E1"), koteg={"N:e5": _ket_tetel()["N:e5"]}, tar=k.tar)
+    assert "error" in r and "N:e5" in r["error"]
+
+
+def test_ugy_ment_kotegen_kivuli_forras_tovabbra_is_hiba(k):
+    koteg = _ket_tetel()
+    for rossz in ("L:m2", "m2", "#E99", "level:s2", "19b1c2d3e4f5"):
+        r = E.ugy_ment(ugy_args(elsodleges=rossz, bizonyitek=[rossz]), koteg=koteg, tar=k.tar)
+        assert "error" in r and "L:m1, N:e5" in r["error"], rossz
+    assert k.tar.lista() == []
+
+
+def test_ugy_ment_hianyzo_elsodleges_a_bizonyitekbol_ha_egyertelmu(k):
+    koteg = _ket_tetel()
+    r = E.ugy_ment(ugy_args(elsodleges="", bizonyitek=["L:m1"]), koteg=koteg, tar=k.tar)
+    assert r["ok"] and r["kulcs"] == "level:s1" and "bizonyíték" in r["javitas"][0]
+    r = E.ugy_ment(ugy_args(elsodleges="", bizonyitek=["L:m1", "N:e5"]), koteg=koteg, tar=k.tar)
+    assert "error" in r and "hiányzik" in r["error"]                 # két ügyre mutat: a gép nem választ
+
+
+def test_ugy_ment_hianyzo_cim_es_megallapitas_a_forrasbol(k):
+    a = ugy_args(tervezet="# Hiánypótlás\n\nA Törvényszék december 5-ig hiánypótlást kér; a válasz kész.\n\nTöbbi…")
+    del a["cim"], a["megallapitas"]
+    r = E.ugy_ment(a, koteg=_ket_tetel(), tar=k.tar)
+    assert r["ok"] and len(r["javitas"]) == 2
+    u = k.tar.olvas("level:s1")
+    assert u.cim == LEVEL["subject"]
+    assert u.megallapitas == "A Törvényszék december 5-ig hiánypótlást kér; a válasz kész."
+
+
+def test_ugy_ment_ures_argumentum_a_csonkolast_mondja(k):
+    for args in ({}, None, "nem json"):
+        r = E.ugy_ment(args, koteg=_ket_tetel(), tar=k.tar)
+        assert "error" in r and "csonkol" in r["error"]
+
+
+def test_ugy_ment_a_szovegkent_jott_false_hamis(k):
+    E.ugy_ment(ugy_args(ertesit="false", surgos="nem"), koteg=_ket_tetel(), tar=k.tar)
+    u = k.tar.olvas("level:s1")
+    assert u.ertesit_kert is False and u.surgos is False
+    E.ugy_ment(ugy_args(ertesit="true"), koteg=_ket_tetel(), tar=k.tar)
+    assert k.tar.olvas("level:s1").ertesit_kert is True
+
+
+def test_ugy_ment_hibaja_es_igazitasa_a_nyomba_kerul(k):
+    """A #45-ös 8/20 hiba oka a nyomból nem volt kiolvasható (csak az eszköz neve) — most a szövege is ott van."""
+    v = E.megfigyelo_vegrehajto(Hamis(), koteg=_ket_tetel(), tar=k.tar, mentett=[], most=T0.timestamp())
+
+    async def futas():
+        with nyom.kor(E.MEGFIGYELO_CEL, "próba", kor_id="k45") as gy:
+            jo = json.loads(await v("ugy_ment", ugy_args(elsodleges="[L:m1]")))
+            rossz = json.loads(await v("ugy_ment", ugy_args(elsodleges="L:kitalalt")))
+            gy.valasz = "kész"
+        return jo, rossz
+
+    jo, rossz = _run(futas())
+    assert jo["ok"] and "error" in rossz
+    n = next(x for x in k.nyomtar.listaz() if x.kor_id == "k45")
+    assert n.eszkozok == ["ugy_ment", "ugy_ment"] and n.eszkoz_hibak == ["ugy_ment"]
+    assert "L:kitalalt" in n.jelek[E.JEL_UGY_HIBAK][0] and "L:m1" in n.jelek[E.JEL_UGY_JAVITAS][0]
+
+
 def test_az_elvetett_ugyet_csak_uj_bizonyitek_nyitja_ujra(k):
     koteg = {"L:m1": E.level_tetel(LEVEL)}
     E.ugy_ment(ugy_args(), koteg=koteg, tar=k.tar)
