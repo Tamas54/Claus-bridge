@@ -43,6 +43,8 @@ SZERVEREK: dict[str, dict[str, Any]] = {
         "leiras": ("Lexonomics — magyar jogszabályok bármely napon és a változásaik, uniós jog és 16 ország joga, "
                    "bírósági és hatósági döntések (Kúria, AB, NAIH, MNB, GVH, NAV), HU–EU híd, a gazdasági adatok "
                    "(data). Jogi kérdésnél EZT használd: jogszabályhellyel idézz, előtte verify_citation."),
+        # 12-14 (Faber #47): tiszta adatkereső — ugyanaz a kérés ugyanazon a napon ugyanazt adja (GYORSÍTÓTÁR lent)
+        "gyorsitotar_s": 3600,
     },
     "medical": {
         "url_env": "MEDICAL_MCP_URL", "url": "https://medicaldatabasemcp-production.up.railway.app/mcp",
@@ -280,10 +282,86 @@ def _szovegge(eredmeny, max_kar: int = MAX_EREDMENY_KAR) -> str:
             reszek.append(f"[{tipus}: {getattr(blokk, 'mimeType', '')}]")
     if not reszek and getattr(eredmeny, "structured_content", None):
         reszek.append(json.dumps(eredmeny.structured_content, ensure_ascii=False))
-    szoveg = "\n".join(reszek).strip()
+    return _vag("\n".join(reszek).strip(), max_kar)
+
+
+def _vag(szoveg: str, max_kar: int) -> str:
     if len(szoveg) > max_kar:
         szoveg = szoveg[:max_kar] + f"\n…(levágva, eredetileg {len(szoveg)} karakter)"
     return szoveg
+
+
+# ══ GYORSÍTÓTÁR (2026-12-14, Faber #47) ════════════════════════════════════
+# MIÉRT: a használat-jelentés a `lexonomics` köreit lassúnak mérte (átlag 1213 mp, 3 hívás, 7 nap). Egy jogi kérdésben
+# ugyanaz a § és ugyanaz a keresés többször is kimegy: a Feldwebel a következő üzenetnél újra lekéri, a Nachtschicht
+# három párhuzamos tétele ugyanazt a törvényt nézi, a hurok-őr csak a futáson belüli 3. ismétlést fogja meg. Minden ilyen
+# hívás új MCP-munkamenet (TLS, initialize, call) a Lexonomics-gépig, és a Kommandant Lexonomics-kreditjéből fizet.
+# HOGYAN: a szerver sora kéri (`gyorsitotar_s`, ma csak a Lexonomics). A kulcs: szerver + eszköz + a normalizált
+# paraméterek + a budapesti NAP — a „hatályos ma” lekérdezés így éjfélen nem lép át, a jogszabály napja nem keveredik.
+# Csak a sikeres, nem üres válasz kerül be; hiba, kivétel, `sugo` és író nevű eszköz (`_IRO_ESZKOZ`) soha. A tár a
+# folyamat memóriája (LRU, `GYORSITOTAR_MAX` tétel): új tárolás nincs, DB-írás nincs a kérés útján.
+# MIT AD: az ismételt kérés a hálózat nélkül, ezredmásodperc alatt jön vissza, szó szerint ugyanazzal a szöveggel
+# (a vágás hívónként a saját `max_kar`-jára). Kapcsoló: `KULSO_MCP_GYORSITOTAR=0` kikapcsolja (alap: be).
+GYORSITOTAR_MAX = 256
+GYORSITOTAR_MAX_KAR = 200_000        # ennél hosszabb válasz nem kerül be (a Lexonomics-találat 2–7 ezer karakter)
+_IRO_ESZKOZ = re.compile(r"(?:^|_)(?:create|add|set|update|delete|remove|subscribe|unsubscribe|watch|alert|save|send|"
+                         r"publish|upload|post|feedback|register|write)(?:_|$)", re.I)
+_GYT: dict[str, tuple[float, str]] = {}      # kulcs → (mikor került be, a teljes szöveg); a beszúrási sorrend az LRU
+
+
+def gyorsitotar_bekapcsolva() -> bool:
+    return os.environ.get("KULSO_MCP_GYORSITOTAR", "1").strip().lower() not in ("0", "ki", "off", "false", "nem")
+
+
+def _gyt_ttl(nev: str, eszkoz: str) -> float:
+    """Hány másodpercig érvényes a válasz (0 = nem gyorsítótárazható)."""
+    if not gyorsitotar_bekapcsolva() or eszkoz == SUGO or _IRO_ESZKOZ.search(eszkoz or ""):
+        return 0.0
+    return float((SZERVEREK.get(nev) or {}).get("gyorsitotar_s") or 0)
+
+
+def _gyt_kulcs(nev: str, eszkoz: str, parameterek: dict) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    nap = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y-%m-%d")
+    try:
+        p = json.dumps(parameterek or {}, sort_keys=True, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        p = repr(parameterek)
+    return hashlib.sha256(f"{nev}|{eszkoz}|{nap}|{p}".encode()).hexdigest()
+
+
+def _gyt_olvas(kulcs: str, ttl: float) -> str | None:
+    e = _GYT.get(kulcs)
+    if e is None:
+        return None
+    if time.time() - e[0] >= ttl:
+        _GYT.pop(kulcs, None)
+        return None
+    _GYT[kulcs] = _GYT.pop(kulcs)            # a legutóbb használt a sor végére
+    return e[1]
+
+
+def _gyt_ir(kulcs: str, szoveg: str) -> None:
+    if not szoveg or len(szoveg) > GYORSITOTAR_MAX_KAR:
+        return
+    _GYT.pop(kulcs, None)
+    _GYT[kulcs] = (time.time(), szoveg)
+    while len(_GYT) > GYORSITOTAR_MAX:
+        _GYT.pop(next(iter(_GYT)))
+
+
+def gyorsitotar_urit() -> None:
+    _GYT.clear()
+
+
+def _ido_nyomba(nev: str, mp: float, *, gyorsitotarbol: bool = False) -> None:
+    """Az eszköz SAJÁT ideje a kör nyomába (`nyom.eszkoz_ido`). A horog sosem dob."""
+    try:
+        import nyom
+        nyom.eszkoz_ido(nev, mp, gyorsitotarbol=gyorsitotarbol)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("kulso_mcp: az eszközidő nyoma nem ment: %s", str(e)[:200])
 
 
 async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
@@ -462,19 +540,33 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
         return await engine_kutatas(parameterek, max_kar=max_kar)
 
     t0 = time.monotonic()
+    ttl = _gyt_ttl(nev, cel.name) if utomunka is None else 0.0
+    gyt_kulcs = _gyt_kulcs(nev, cel.name, parameterek) if ttl else ""
+    if ttl:
+        tarolt = _gyt_olvas(gyt_kulcs, ttl)
+        if tarolt is not None:
+            logger.info("kulso_mcp[%s.%s] gyorsítótárból, %d karakter", nev, cel.name, len(tarolt))
+            _ido_nyomba(nev, time.monotonic() - t0, gyorsitotarbol=True)
+            return _vag(tarolt, max_kar)
     try:
         async with _kliens(nev) as c:
             eredmeny = await c.call_tool(cel.name, parameterek, raise_on_error=False, timeout=HIVAS_TIMEOUT_S)
     except Exception as e:  # noqa: BLE001
         logger.warning("kulso_mcp[%s.%s] hívás hiba: %s", nev, cel.name, str(e)[:300])
+        _ido_nyomba(nev, time.monotonic() - t0)
         return json.dumps({"hiba": f"{type(e).__name__}: {str(e)[:500]}"}, ensure_ascii=False)
     sc = getattr(eredmeny, "structured_content", None)
     if nev == "trivago" and not eredmeny.is_error and isinstance(sc, dict) and sc.get("accommodations"):
         szoveg = trivago_tomor(sc, max(max_kar, TRIVAGO_MAX_KAR))
+    elif ttl and not eredmeny.is_error:
+        teljes = _szovegge(eredmeny, 10**12)            # a teljes szöveg megy a tárba; a hívó a saját sapkáját kapja
+        _gyt_ir(gyt_kulcs, teljes)
+        szoveg = _vag(teljes, max_kar)
     else:
         szoveg = _szovegge(eredmeny, max_kar)
     logger.info("kulso_mcp[%s.%s] %s, %.1f s, %d karakter", nev, cel.name,
                 "HIBA" if eredmeny.is_error else "ok", time.monotonic() - t0, len(szoveg))
+    _ido_nyomba(nev, time.monotonic() - t0)
     if eredmeny.is_error:
         # a séma visszamegy, hogy a modell a következő körben javított paraméterrel próbálhassa
         return json.dumps({"hiba": szoveg[:3000] or "az eszköz hibát adott", "sema": cel.inputSchema},

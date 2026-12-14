@@ -13,7 +13,9 @@ HOGYAN
 NEM új mérés és NEM új tár: minden szám a meglévő kör-nyomból jön (`nyom.py`, Postgres `nyom` tábla; DSN nélkül a
 memória-tár — a jelentés kimondja, melyik). A nyomban körönként: cél, osztály, modell, eszközök sorrendben (ismétléssel)
 és a hibásak, modellhívások, USD, idő, be/ki token, jelek (eljárás-olvasás/-mentés, gyanús tartalom, padló, kivonat). Az
-eszközönkénti időt a nyom nem méri: a „lassú eszköz” a kör ideje, amelyben az eszköz futott — kimondva.
+eszközönkénti időt a nyom eddig nem mérte: a „lassú eszköz” a kör ideje, amelyben az eszköz futott — kimondva. 12-14
+(Faber #47): ahol a nyom méri (`jelek.eszkoz_ido`, ma a külső MCP-k), ott a saját átlag is látszik
+(`sajat_atlag_ido_s`, `gyorsitotar_talalat`); a „lassú” döntés mércéje változatlanul a kör ideje.
 Modellhívás nincs: determinisztikus számolás (a házi elv: előbb adat → determinisztikus → AI).
 
 MIT AD
@@ -111,7 +113,7 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
     modell: dict[str, dict] = defaultdict(lambda: {"korok": 0, "be_token": 0, "ki_token": 0, "usd": 0.0})
     osztaly: dict[str, dict] = defaultdict(lambda: {"korok": 0, "usd": 0.0, "ido": []})
     eszk: dict[str, dict] = defaultdict(lambda: {"hivas": 0, "hiba": 0, "korok": 0, "kor_ido": [], "kor_usd": [],
-                                                 "utolso": 0.0})
+                                                 "utolso": 0.0, "sajat_db": 0, "sajat_ido": 0.0, "gyorsitotar": 0})
     skill: dict[str, dict] = defaultdict(lambda: {"olvasas": 0, "mentes": 0, "utolso": 0.0})
     for n in nyomok:
         tok = int(n.be_token or 0) + int(n.ki_token or 0)
@@ -146,6 +148,13 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
             if nev in SKILL_ESZKOZOK:
                 skill[f"({nev})"]["olvasas"] += db
                 skill[f"({nev})"]["utolso"] = max(skill[f"({nev})"]["utolso"], float(n.kezdet or 0))
+        # 12-14 (Faber #47): az eszköz SAJÁT ideje, ahol a nyom méri (`nyom.eszkoz_ido`; ma a külső MCP-k)
+        ei = (n.jelek or {}).get("eszkoz_ido")
+        for nev, v in (ei.items() if isinstance(ei, dict) else ()):
+            if nev in eszk and isinstance(v, (list, tuple)) and len(v) >= 3:
+                eszk[nev]["sajat_db"] += int(v[0] or 0)
+                eszk[nev]["sajat_ido"] += float(v[1] or 0)
+                eszk[nev]["gyorsitotar"] += int(v[2] or 0)
         ej = (n.jelek or {}).get("eljaras")
         if isinstance(ej, dict):
             for nev in ej.get("olvas") or []:
@@ -158,6 +167,8 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
                         "hiba_arany": round(e["hiba"] / e["hivas"], 3) if e["hivas"] else 0.0, "korok": e["korok"],
                         "szazalek": round(100 * e["hivas"] / eszkozhivas, 1) if eszkozhivas else 0.0,
                         "kor_atlag_ido_s": _atlag(e["kor_ido"]), "kor_atlag_usd": _atlag(e["kor_usd"], 5),
+                        "sajat_atlag_ido_s": round(e["sajat_ido"] / e["sajat_db"], 2) if e["sajat_db"] else None,
+                        "gyorsitotar_talalat": e["gyorsitotar"],
                         "utolso": e["utolso"]} for nev, e in eszk.items()),
                       key=lambda x: (x["hivas"], x["korok"]), reverse=True)
     lista = sorted(({"nev": k, **v, "osszes": v["olvasas"] + v["mentes"]} for k, v in skill.items()),
@@ -248,7 +259,8 @@ def faber_hasznalat(napok: float = 7, *, tar=None, most: float | None = None, is
     j = jelentes(napok, tar=tar, most=most, ismert=ismert)
     eszk = j["eszkozok"]
     eleg = [e for e in eszk if e["hivas"] >= m["min_hivas"]]
-    lassu = sorted([{"mi": "eszkoz", "nev": e["eszkoz"], "kor_atlag_ido_s": e["kor_atlag_ido_s"], "hivas": e["hivas"]}
+    lassu = sorted([{"mi": "eszkoz", "nev": e["eszkoz"], "kor_atlag_ido_s": e["kor_atlag_ido_s"], "hivas": e["hivas"],
+                     **({"sajat_atlag_ido_s": e["sajat_atlag_ido_s"]} if e.get("sajat_atlag_ido_s") is not None else {})}
                     for e in eleg if e["kor_atlag_ido_s"] >= m["lassu_kor_s"]]
                    + [{"mi": "osztaly", "nev": o["osztaly"], "kor_atlag_ido_s": o["atlag_ido_s"], "p90_ido_s": o["p90_ido_s"],
                        "korok": o["korok"]} for o in j["osztalyok"]
@@ -266,7 +278,8 @@ def faber_hasznalat(napok: float = 7, *, tar=None, most: float | None = None, is
                     "korok": j["attekintes"].get("korok", 0), "forras": f"nyom ({j['tar']})"},
         "lassu": lassu, "draga": draga, "hibas": hibas, "sosem_hasznalt": j["sosem_hasznalt"],
         "eljarasok": j["eljarasok"]["lista"],
-        "merce": {**m, "megjegyzes": "a lassú eszköz a kör ideje, amelyben futott (eszközönkénti időt a nyom nem mér); "
+        "merce": {**m, "megjegyzes": "a lassú eszköz a kör ideje, amelyben futott (eszközönkénti időt a nyom nem mér, "
+                                     "kivéve a külső MCP-ket: sajat_atlag_ido_s); "
                                      "a javítás hatása ugyanezen a mércén, a következő időszakban látszik"},
     }
 

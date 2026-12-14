@@ -455,6 +455,24 @@ def eszkoz_eredmeny(nev: str, eredmeny, *, args: dict | None = None, elutasitas:
         return None
 
 
+def eszkoz_ido(nev: str, mp: float, *, gyorsitotarbol: bool = False) -> None:
+    """Egy eszközhívás SAJÁT ideje a kör nyomába: `jelek.eszkoz_ido[nev] = [hívás, összes mp, gyorsítótárból]`.
+
+    MIÉRT (12-14, Faber #47): a „lassú eszköz” eddig a KÖR idejét látta (`hasznalat`): a Nachtschicht batch-körében
+    (180 s-os lekérdezés, ~7 modellkör) a `lexonomics` 1213 mp-et kapott, a hívás saját idejét senki nem mérte. A jel a
+    `jelek` JSON-jában utazik, séma nem változik. Kör nélkül semmit nem tesz; sosem dob."""
+    gy = _AKTIV.get()
+    if gy is None:
+        return
+    try:
+        e = gy.nyom.jelek.setdefault("eszkoz_ido", {}).setdefault(str(nev or "?"), [0, 0.0, 0])
+        e[0] += 1
+        e[1] = round(e[1] + max(0.0, float(mp)), 3)
+        e[2] += 1 if gyorsitotarbol else 0
+    except Exception as ex:  # noqa: BLE001
+        logger.warning("nyom.eszkoz_ido: %s", ex)
+
+
 def jel(nev: str, ertek=True) -> None:
     """Egyedi jel a nyomra (pl. `felfedezes`): a tanuló és a jelentés olvassa."""
     gy = _AKTIV.get()
