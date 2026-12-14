@@ -307,6 +307,12 @@ async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int =
         parameterek, megj = helyvedo.elokeszit(eszkoz, parameterek)
         return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar,
                                utomunka=lambda sc, szoveg: helyvedo.kiegeszit(eszkoz, sc, szoveg, megj))
+    if nev == "studio":
+        # 12-14 (Faber #46, studio_parancs.py): a parancslista (`commands`) a Studio alakjában megy ki; bukáskor a
+        # hiba mellé a helyes alak és egy példa (a 7 napos nyomban a `studio` hívások 8/10-e a parancsalakon bukott)
+        import studio_parancs
+        parameterek, jav = studio_parancs.elokeszit(eszkoz, parameterek)
+        return studio_parancs.kiegeszit(eszkoz, await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar), jav)
     return await nyers_hiv(nev, eszkoz, parameterek, max_kar=max_kar)
 
 
