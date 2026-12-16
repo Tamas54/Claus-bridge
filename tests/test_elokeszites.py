@@ -399,7 +399,9 @@ def test_arnyekban_nincs_ertesites_de_az_ugyon_ott_mit_kuldott_volna(k, monkeypa
     assert E.mod() == "arnyek" and kuldott == []
     u = k.tar.lista()[0]
     assert u.ertesites["arnyek_ids"] == ["L:m1"] and "ELŐKÉSZÍTÉS" in u.ertesites["arnyek_szoveg"]
-    assert E.meres(tar=k.tar, nyomtar=k.nyomtar)["arnyek_ertesites"] == 1
+    # 12-16 (Faber #48): rögzített idő mindkét oldalon — az ügy T0+5 perckor készült, a mérés 14 napos ablaka a valódi
+    # „most”-tól 12-14 10:05 óta kihagyta (assert 0 == 1, a GitHub `teszt` bukása); az elvárás változatlan
+    assert E.meres(tar=k.tar, nyomtar=k.nyomtar, most=(T0 + timedelta(minutes=10)).timestamp())["arnyek_ertesites"] == 1
 
 
 def test_csendes_orak_nelkul_az_eles_mod_sem_kuld(k, monkeypatch):
