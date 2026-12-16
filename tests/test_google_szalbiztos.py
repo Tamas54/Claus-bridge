@@ -26,8 +26,11 @@ def test_szalakbol_egyszerre_kulon_http():
     def _egy():
         r = svc.events().list(calendarId="primary", maxResults=1)
         with zar:
-            httpk.append(id(r.http.http))
+            # 12-16 (Faber #48): az objektum marad a listában, nem csak az id()-je — a szál végén felszabadult Http
+            # címét a következő szál újra megkaphatta (a teljes sor alatt 7 == 8), így a közös Http-t sem lehetett
+            # megkülönböztetni az újrahasznosított címtől
+            httpk.append(r.http.http)
     szalak = [threading.Thread(target=_egy) for _ in range(8)]
     [t.start() for t in szalak]
     [t.join() for t in szalak]
-    assert len(set(httpk)) == 8
+    assert len({id(h) for h in httpk}) == 8
