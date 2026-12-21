@@ -62,6 +62,7 @@ import logging
 import os
 import re
 import time
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
@@ -908,13 +909,114 @@ def evszam_vedve(markdown: str) -> str:
     return _EVSZAM_SOR.sub(lambda m: f"{m.group(1)}{m.group(2)}\\.", str(markdown or ""))
 
 
+# ══ STUDIO-DOKUMENTUM: GYORSÍTÓTÁR ÉS SAJÁT IDŐ (2026-12-21, Faber #50) ════
+# MIÉRT: a használat-jelentés a `studio_dokumentum` köreit lassúnak mérte (átlag 1041 mp, 5 alkalom, 7 nap). Ez a KÖR
+# ideje (kutatás + a teljes Markdown megírása + a dokumentum), az eszköz saját idejét senki nem mérte. A saját útja
+# három hálózati lépés (két Studio-munkamenet és egy PUT), és ugyanaz a dokumentum egy feladaton belül többször is
+# elkészülhetett: a termék-őr visszatolása, a feladat-ügynök hiány-utóköre vagy egy újrapróba ugyanazzal a címmel és
+# szöveggel újra feltöltött és újra konvertált — a Studióban két egyforma fájl lett, a kör pedig újra várt.
+# HOGYAN: az azonos (cím, a végleges Markdown, modell) hívás `DOK_GYT_S` másodpercen belül a már elkészült fájlt adja
+# vissza, hálózat nélkül (`gyorsitotarbol: true`). A tár hatóköre a hívó környezete (a BridgeForras `ctx`-e, más
+# forrásnál maga a forrás, gyenge hivatkozással): két külön környezet nem lát egymásba. Csak a sikeres, `file_id`-s
+# eredmény kerül be; hiba soha. Új tárolás nincs (a folyamat memóriája), DB-írás nincs. Minden hívás SAJÁT ideje a kör
+# nyomába megy (`nyom.eszkoz_ido`), így a heti jelentés `sajat_atlag_ido_s`-e a dokumentum-lépést külön mutatja.
+# Kapcsoló: `STUDIO_DOKUMENTUM_GYORSITOTAR=0` kikapcsolja (alap: be).
+# MIT AD: az ismételt hívás ezredmásodperc alatt jön, ugyanazzal a fájllal (a minőség szó szerint ugyanaz), és a
+# Studióban nem keletkezik másodpéldány.
+DOK_GYT_S = 1800                # fél óra: egy feladat újrapróbái ennyin belül jönnek; a Studio letöltő-linkje egy napig él
+DOK_GYT_MAX = 32                # hatókörönként ennyi dokumentum (LRU)
+#: hatókör → {kulcs: (mikor, eredmény)}; a beszúrási sorrend az LRU. A hatókör megszűntével a tára is megszűnik.
+_DOK_GYT: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def dok_gyorsitotar_urit() -> None:
+    _DOK_GYT.clear()
+
+
+def dok_gyorsitotar_bekapcsolva() -> bool:
+    return os.environ.get("STUDIO_DOKUMENTUM_GYORSITOTAR", "1").strip().lower() not in ("0", "ki", "off", "false",
+                                                                                          "nem")
+
+
+def _dok_hatokor(forras):
+    """A tár hatóköre: a Bridge-forrás környezete (a Feldwebel minden hívásra új BridgeForras-t épít, a `ctx` ugyanaz),
+    különben maga a forrás. None: nincs gyengén hivatkozható hatókör → nincs gyorsítótár."""
+    h = getattr(forras, "ctx", None) if isinstance(forras, BridgeForras) else forras
+    if h is None:
+        return None
+    try:
+        weakref.ref(h)
+        return h
+    except TypeError:
+        return None
+
+
+def _dok_kulcs(cim: str, markdown: str, modell: str) -> str:
+    return hashlib.sha256(f"{cim}\x00{modell}\x00{markdown}".encode("utf-8")).hexdigest()
+
+
+def _dok_olvas(hatokor, kulcs: str) -> dict | None:
+    if hatokor is None or not dok_gyorsitotar_bekapcsolva():
+        return None
+    try:
+        tar = _DOK_GYT.get(hatokor)
+        e = (tar or {}).get(kulcs)
+        if e is None:
+            return None
+        if time.time() - e[0] >= DOK_GYT_S:
+            tar.pop(kulcs, None)
+            return None
+        tar[kulcs] = tar.pop(kulcs)                    # a legutóbb használt a sor végére
+        return {**e[1], "gyorsitotarbol": True}
+    except Exception as ex:  # noqa: BLE001 — a tár hibája ne vigye el a dokumentumot: akkor elkészül újra
+        logger.warning("nachtschicht: a dokumentum-gyorsítótár nem olvasható: %s", ex)
+        return None
+
+
+def _dok_ir(hatokor, kulcs: str, eredmeny: dict) -> None:
+    if hatokor is None or not dok_gyorsitotar_bekapcsolva() or not eredmeny.get("file_id"):
+        return
+    try:
+        tar = _DOK_GYT.setdefault(hatokor, {})
+        tar.pop(kulcs, None)
+        tar[kulcs] = (time.time(), dict(eredmeny))
+        while len(tar) > DOK_GYT_MAX:
+            tar.pop(next(iter(tar)))
+    except Exception as ex:  # noqa: BLE001
+        logger.warning("nachtschicht: a dokumentum-gyorsítótár nem írható: %s", ex)
+
+
+def _dok_ido(mp: float, *, gyorsitotarbol: bool = False) -> None:
+    try:
+        nyom.eszkoz_ido("studio_dokumentum", mp, gyorsitotarbol=gyorsitotarbol)
+    except Exception as ex:  # noqa: BLE001 — a horog sosem dob
+        logger.warning("nachtschicht: a dokumentum saját ideje nem került a nyomba: %s", ex)
+
+
 async def studio_dokumentum(forras, cim: str, markdown: str, modell: str = "") -> dict:
     """Markdown → Word a Studióban, determinisztikusan: `files(upload_link)` → feltöltés → `convert(docx)`.
-    A feltöltő link egyszer használatos titok: sem a naplóba, sem az eredménybe nem kerül."""
+    A feltöltő link egyszer használatos titok: sem a naplóba, sem az eredménybe nem kerül. Az azonos hívás fél órán
+    belül a kész fájlt adja vissza hálózat nélkül (Faber #50); a saját idő a kör nyomába megy."""
     cim = re.sub(r"[\\/:*?\"<>|\n\r]+", " ", str(cim or "Nachtschicht")).strip()[:90] or "Nachtschicht"
     if not str(markdown or "").strip():
         return {"error": "üres a dokumentum"}
     markdown = evszam_vedve(markdown)
+    t0 = time.monotonic()
+    hatokor, kulcs = _dok_hatokor(forras), _dok_kulcs(cim, markdown, str(modell or ""))
+    tarolt = _dok_olvas(hatokor, kulcs)
+    if tarolt is not None:
+        logger.info("nachtschicht: studio_dokumentum gyorsítótárból (%s)", tarolt.get("file_id"))
+        _dok_ido(time.monotonic() - t0, gyorsitotarbol=True)
+        return tarolt
+    r = await _studio_dokumentum_keszit(forras, cim, markdown, modell)
+    _dok_ido(time.monotonic() - t0)
+    if "error" not in r:
+        _dok_ir(hatokor, kulcs, r)
+    return r
+
+
+async def _studio_dokumentum_keszit(forras, cim: str, markdown: str, modell: str) -> dict:
+    """A három hálózati lépés (a `studio_dokumentum` magja, gyorsítótár nélkül)."""
 
     async def _studio(eszkoz, parameterek):
         ok = studio_engedett(eszkoz, parameterek)
@@ -1026,7 +1128,8 @@ def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
                 return json.dumps({k: v for k, v in r.items() if k != "body"}, ensure_ascii=False)
             if nev == "studio_dokumentum":
                 r = await studio_dokumentum(forras, args.get("cim"), args.get("markdown"), modell)
-                if "error" not in r:
+                # Faber #50: a gyorsítótárból jött ugyanaz a fájl egyszer szerepel a tétel termésében
+                if "error" not in r and all(d.get("file_id") != r.get("file_id") for d in termes.dokumentumok):
                     termes.dokumentumok.append(r)
                 return json.dumps({k: v for k, v in r.items() if k != "url"}, ensure_ascii=False)
             if nev == "studio_diasor":
