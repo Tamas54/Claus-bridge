@@ -16,6 +16,10 @@ memória-tár — a jelentés kimondja, melyik). A nyomban körönként: cél, o
 eszközönkénti időt a nyom eddig nem mérte: a „lassú eszköz” a kör ideje, amelyben az eszköz futott — kimondva. 12-14
 (Faber #47): ahol a nyom méri (`jelek.eszkoz_ido`, ma a külső MCP-k), ott a saját átlag is látszik
 (`sajat_atlag_ido_s`, `gyorsitotar_talalat`); a „lassú” döntés mércéje változatlanul a kör ideje.
+12-21 (Faber #51): a kör idejéből a batch-sor várakozása (`jelek.batch_varakozas_s`, a Nachtschicht fél áras Message
+Batches útja, 180 s-os lekérdezéssel) nem munka: a „lassú” döntés a MUNKAIDŐT nézi (falióra − batch-várakozás,
+`atlag_aktiv_ido_s`); a falióra-idő (`atlag_ido_s`) és a várakozás külön látszik. `HASZNALAT_BATCH_LEVONAS=ki` = a régi
+mérés. E nélkül a `nachtschicht|level` 925 mp-es (szándékos) batch-köre minden héten „lassú” FEJLESZT-ötlet lett.
 Modellhívás nincs: determinisztikus számolás (a házi elv: előbb adat → determinisztikus → AI).
 
 MIT AD
@@ -30,6 +34,7 @@ MIT AD
 """
 from __future__ import annotations
 
+import os
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -41,6 +46,21 @@ IDOZONA = ZoneInfo("Europe/Budapest")
 SKILL_ESZKOZOK = frozenset({"skill_view", "skill_manage", "skills_list", "eljaras"})
 #: a Faber-bemenet mércéje (a jelentésben is kimondva)
 MERCE = {"min_hivas": 3, "lassu_kor_s": 60.0, "draga_kor_usd": 0.05, "hiba_arany": 0.3, "top": 5}
+
+
+def batch_levonas() -> bool:
+    """`HASZNALAT_BATCH_LEVONAS` — alapból BE (Faber #51): a „lassú” döntés a kör munkaidejét nézi (a batch-sor
+    várakozása nélkül); `ki` = a régi mérés (falióra)."""
+    return (os.environ.get("HASZNALAT_BATCH_LEVONAS") or "be").strip().lower() not in ("0", "ki", "off", "false", "nem")
+
+
+def _batch_var(n) -> float:
+    """A kör batch-sor várakozása másodpercben (`nyom.batch_varakozas`), 0 és a kör ideje közé szorítva."""
+    try:
+        v = float((n.jelek or {}).get("batch_varakozas_s") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+    return min(max(0.0, v), max(0.0, float(n.ido_s or 0)))
 
 
 def _nap(ts: float) -> str:
@@ -85,6 +105,7 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
                 "eljarasok": {"osszesen": {"olvasas": 0, "mentes": 0, "kulonbozo": 0}, "lista": []},
                 "osztalyok": [], "sosem_hasznalt": list(ismert or []), "jelek": {}}
     ido = [float(n.ido_s or 0) for n in nyomok]
+    varas = [_batch_var(n) for n in nyomok]
     eszkozhivas = sum(len(n.eszkozok or []) for n in nyomok)
     eszkozhiba = sum(len(n.eszkoz_hibak or []) for n in nyomok)
     jelek = Counter()
@@ -105,18 +126,21 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
         "usd": round(sum(float(n.usd or 0) for n in nyomok), 4), "eszkozhivas": eszkozhivas,
         "eszkozhiba": eszkozhiba, "ido_s": round(sum(ido), 1), "atlag_ido_s": _atlag(ido), "p90_ido_s": _p90(ido),
         "atlag_usd": round(sum(float(n.usd or 0) for n in nyomok) / len(nyomok), 5),
-        "tol": min(kezdetek) if kezdetek else None, "ig": max(kezdetek) if kezdetek else None}
+        "tol": min(kezdetek) if kezdetek else None, "ig": max(kezdetek) if kezdetek else None,
+        "batch_varakozas_s": round(sum(varas), 1), "batch_korok": sum(1 for v in varas if v > 0)}
     attekintes["osszes_token"] = attekintes["be_token"] + attekintes["ki_token"]
 
     napi: dict[str, dict] = defaultdict(lambda: {"korok": 0, "token": 0, "usd": 0.0, "eszkozhivas": 0})
     szereplo: dict[str, dict] = defaultdict(lambda: {"korok": 0, "token": 0, "usd": 0.0, "ido": []})
     modell: dict[str, dict] = defaultdict(lambda: {"korok": 0, "be_token": 0, "ki_token": 0, "usd": 0.0})
-    osztaly: dict[str, dict] = defaultdict(lambda: {"korok": 0, "usd": 0.0, "ido": []})
-    eszk: dict[str, dict] = defaultdict(lambda: {"hivas": 0, "hiba": 0, "korok": 0, "kor_ido": [], "kor_usd": [],
+    osztaly: dict[str, dict] = defaultdict(lambda: {"korok": 0, "usd": 0.0, "ido": [], "aktiv": [], "varas": 0.0})
+    eszk: dict[str, dict] = defaultdict(lambda: {"hivas": 0, "hiba": 0, "korok": 0, "kor_ido": [], "kor_aktiv": [],
+                                                 "kor_usd": [],
                                                  "utolso": 0.0, "sajat_db": 0, "sajat_ido": 0.0, "gyorsitotar": 0})
     skill: dict[str, dict] = defaultdict(lambda: {"olvasas": 0, "mentes": 0, "utolso": 0.0})
-    for n in nyomok:
+    for n, var in zip(nyomok, varas):
         tok = int(n.be_token or 0) + int(n.ki_token or 0)
+        aktiv = float(n.ido_s or 0) - var
         d = napi[_nap(n.kezdet)]
         d["korok"] += 1
         d["token"] += tok
@@ -136,6 +160,8 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
         o["korok"] += 1
         o["usd"] += float(n.usd or 0)
         o["ido"].append(float(n.ido_s or 0))
+        o["aktiv"].append(aktiv)
+        o["varas"] += var
         hibak = Counter(n.eszkoz_hibak or [])
         for nev, db in Counter(n.eszkozok or []).items():
             e = eszk[nev]
@@ -143,6 +169,7 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
             e["hiba"] += min(db, hibak.get(nev, 0))
             e["korok"] += 1
             e["kor_ido"].append(float(n.ido_s or 0))
+            e["kor_aktiv"].append(aktiv)
             e["kor_usd"].append(float(n.usd or 0))
             e["utolso"] = max(e["utolso"], float(n.kezdet or 0))
             if nev in SKILL_ESZKOZOK:
@@ -166,7 +193,8 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
     eszkozok = sorted(({"eszkoz": nev, "hivas": e["hivas"], "hiba": e["hiba"],
                         "hiba_arany": round(e["hiba"] / e["hivas"], 3) if e["hivas"] else 0.0, "korok": e["korok"],
                         "szazalek": round(100 * e["hivas"] / eszkozhivas, 1) if eszkozhivas else 0.0,
-                        "kor_atlag_ido_s": _atlag(e["kor_ido"]), "kor_atlag_usd": _atlag(e["kor_usd"], 5),
+                        "kor_atlag_ido_s": _atlag(e["kor_ido"]), "kor_atlag_aktiv_ido_s": _atlag(e["kor_aktiv"]),
+                        "kor_atlag_usd": _atlag(e["kor_usd"], 5),
                         "sajat_atlag_ido_s": round(e["sajat_ido"] / e["sajat_db"], 2) if e["sajat_db"] else None,
                         "gyorsitotar_talalat": e["gyorsitotar"],
                         "utolso": e["utolso"]} for nev, e in eszk.items()),
@@ -183,7 +211,10 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
                             for k, v in modell.items()), key=lambda x: x["be_token"] + x["ki_token"], reverse=True),
         "osztalyok": sorted(({"osztaly": k, "korok": v["korok"], "usd": round(v["usd"], 4),
                               "atlag_usd": round(v["usd"] / v["korok"], 5), "atlag_ido_s": _atlag(v["ido"]),
-                              "p90_ido_s": _p90(v["ido"])} for k, v in osztaly.items()),
+                              "p90_ido_s": _p90(v["ido"]), "atlag_aktiv_ido_s": _atlag(v["aktiv"]),
+                              "p90_aktiv_ido_s": _p90(v["aktiv"]),
+                              "atlag_batch_varakozas_s": round(v["varas"] / v["korok"], 2)}
+                             for k, v in osztaly.items()),
                             key=lambda x: x["usd"], reverse=True),
         "eszkozok": eszkozok,
         "eljarasok": {"osszesen": {"olvasas": sum(x["olvasas"] for x in lista), "mentes": sum(x["mentes"] for x in lista),
@@ -233,6 +264,9 @@ def szoveg(j: dict) -> str:
              f"(be {_szam(a['be_token'])}, ki {_szam(a['ki_token'])}), {a['usd']:.4f} USD; átlag {a['atlag_ido_s']} "
              f"mp/kör, a leglassabb tized {a['p90_ido_s']} mp fölött.",
              f"- Eszközhívás: {a['eszkozhivas']}, ebből hibás {a['eszkozhiba']}."]
+    if a.get("batch_varakozas_s"):
+        sorok.append(f"- A körök idejéből {a['batch_varakozas_s']:.0f} mp a batch-sor várakozása ({a['batch_korok']} "
+                     f"körben; fél áras éjszakai út, szándékos), nem munka.")
     if j["szereplok"]:
         sorok.append("- Szereplők (USD): " + ", ".join(f"{s['szereplo']} {s['usd']:.4f} ({s['korok']} kör)"
                                                        for s in j["szereplok"][:5]))
@@ -259,12 +293,18 @@ def faber_hasznalat(napok: float = 7, *, tar=None, most: float | None = None, is
     j = jelentes(napok, tar=tar, most=most, ismert=ismert)
     eszk = j["eszkozok"]
     eleg = [e for e in eszk if e["hivas"] >= m["min_hivas"]]
-    lassu = sorted([{"mi": "eszkoz", "nev": e["eszkoz"], "kor_atlag_ido_s": e["kor_atlag_ido_s"], "hivas": e["hivas"],
+    # Faber #51: a „lassú” a munkaidő (a batch-sor várakozása nélkül); ahol a kettő eltér, a falióra is látszik
+    levon = batch_levonas()
+    ek, ok, op = (("kor_atlag_aktiv_ido_s", "atlag_aktiv_ido_s", "p90_aktiv_ido_s") if levon
+                  else ("kor_atlag_ido_s", "atlag_ido_s", "p90_ido_s"))
+    lassu = sorted([{"mi": "eszkoz", "nev": e["eszkoz"], "kor_atlag_ido_s": e[ek], "hivas": e["hivas"],
+                     **({"fal_atlag_ido_s": e["kor_atlag_ido_s"]} if e[ek] != e["kor_atlag_ido_s"] else {}),
                      **({"sajat_atlag_ido_s": e["sajat_atlag_ido_s"]} if e.get("sajat_atlag_ido_s") is not None else {})}
-                    for e in eleg if e["kor_atlag_ido_s"] >= m["lassu_kor_s"]]
-                   + [{"mi": "osztaly", "nev": o["osztaly"], "kor_atlag_ido_s": o["atlag_ido_s"], "p90_ido_s": o["p90_ido_s"],
-                       "korok": o["korok"]} for o in j["osztalyok"]
-                      if o["korok"] >= m["min_hivas"] and o["atlag_ido_s"] >= m["lassu_kor_s"]],
+                    for e in eleg if e[ek] >= m["lassu_kor_s"]]
+                   + [{"mi": "osztaly", "nev": o["osztaly"], "kor_atlag_ido_s": o[ok], "p90_ido_s": o[op],
+                       "korok": o["korok"],
+                       **({"fal_atlag_ido_s": o["atlag_ido_s"]} if o[ok] != o["atlag_ido_s"] else {})}
+                      for o in j["osztalyok"] if o["korok"] >= m["min_hivas"] and o[ok] >= m["lassu_kor_s"]],
                    key=lambda x: x["kor_atlag_ido_s"], reverse=True)[: m["top"]]
     draga = sorted([{"mi": "osztaly", "nev": o["osztaly"], "usd": o["usd"], "atlag_usd": o["atlag_usd"],
                      "korok": o["korok"]} for o in j["osztalyok"] if o["atlag_usd"] >= m["draga_kor_usd"]]
@@ -278,9 +318,12 @@ def faber_hasznalat(napok: float = 7, *, tar=None, most: float | None = None, is
                     "korok": j["attekintes"].get("korok", 0), "forras": f"nyom ({j['tar']})"},
         "lassu": lassu, "draga": draga, "hibas": hibas, "sosem_hasznalt": j["sosem_hasznalt"],
         "eljarasok": j["eljarasok"]["lista"],
-        "merce": {**m, "megjegyzes": "a lassú eszköz a kör ideje, amelyben futott (eszközönkénti időt a nyom nem mér, "
-                                     "kivéve a külső MCP-ket: sajat_atlag_ido_s); "
-                                     "a javítás hatása ugyanezen a mércén, a következő időszakban látszik"},
+        "merce": {**m, "batch_varakozas_levonva": levon,
+                  "megjegyzes": "a lassú eszköz a kör ideje, amelyben futott (eszközönkénti időt a nyom nem mér, "
+                                "kivéve a külső MCP-ket: sajat_atlag_ido_s); "
+                                + ("a kör idejéből a batch-sor várakozása levonva (fél áras éjszakai út, nem munka; "
+                                   "a falióra: fal_atlag_ido_s); " if levon else "")
+                                + "a javítás hatása ugyanezen a mércén, a következő időszakban látszik"},
     }
 
 

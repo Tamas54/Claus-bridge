@@ -851,6 +851,33 @@ def test_teljes_ejszaka_batchben_a_hatarido_utani_sima_ut_a_jelentesben(get_db, 
     assert naplo_sor["batch"]["sima_hivasok"] == 1
 
 
+def test_a_batch_varakozas_a_kor_nyomaban(get_db, kulcs, monkeypatch, hamis_batch_sdk, hamis_ora):
+    """Faber #51 (12-21): a batch-lekérdezés alvása a kör nyomára kerül (`jelek.batch_varakozas_s`), körönként külön:
+    a terv két lekérdezést vár (360 s), a munka egyetlen köre egyet (180 s). Az alvás maga változatlan (180 s, nem
+    pörög); a `hasznalat` ebből vonja le a fél áras várakozást a „lassú” döntésnél."""
+    import nyom
+    t = nyom.MemNyomtar()
+    monkeypatch.setattr(nyom, "nyomtar", lambda: t)
+    terv = _bmsg([{"type": "text", "text": json.dumps(TERV)}], model="claude-opus-5-5")
+    kesz = _bmsg([{"type": "text", "text": json.dumps({"allapot": "kesz", "osszegzes": "Elkészült."})}])
+    hamis_batch_sdk.sorsok = [("kesz", terv, 2), ("kesz", kesz, 1)]
+    sima = []
+
+    async def _kuld(kw):
+        sima.append(kw)
+        return kesz
+    monkeypatch.setattr(llm_kapu, "_kuld", _kuld)
+    ora = hamis_ora(MOST_EJ)
+    menet = llm_kapu.BatchMenet(HATARIDO_EJ, lekerdezes_s=180.0, ora=ora, alvas=ora.alvas)
+    _run(N.ejszaka(forras=Forras(levelek=[HIVATALOS]), get_db=get_db, memoria_ir=memoria_ir, most=MOST_EJ,
+                   menet=menet, proba=True))
+    assert getattr(menet._alvas, "batch_mero", False) and not sima
+    assert ora.alvasok == [180.0, 180.0, 180.0]                     # a lekérdezés ritkasága változatlan
+    sorok = {n.beszelgetes: n for n in t.listaz()}
+    assert sorok["nachtschicht:terv"].jelek["batch_varakozas_s"] == pytest.approx(360.0)
+    assert sorok["nachtschicht:L:L1"].jelek["batch_varakozas_s"] == pytest.approx(180.0)
+
+
 def test_batch_modban_a_tetelek_parhuzamosan_futnak(monkeypatch):
     """A tételek körei batch-ben percekig várnak: egymás után háromszoros lenne a várakozás."""
     async def _m():

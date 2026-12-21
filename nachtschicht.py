@@ -148,6 +148,17 @@ def batch_lekerdezes_s() -> float:
     return min(max(v, BATCH_LEKERDEZES_HATAR[0]), BATCH_LEKERDEZES_HATAR[1])
 
 
+def batch_alvas_mero(alvas):
+    """A batch-lekérdezés alvása a kör nyomára (`nyom.batch_varakozas`, Faber #51, 12-21): a használat-mérés így a
+    munka idejét látja, nem a fél áras sor-várakozást. Az alvás maga változatlan: a lekérdezés ritkasága (180 s) a
+    Kommandant kérése („ne pörgessen”), ehhez nem nyúlunk. Az alvás után ír (a megszakított alvás nem számít)."""
+    async def _alvas(mp):
+        await alvas(mp)
+        nyom.batch_varakozas(mp)
+    _alvas.batch_mero = True
+    return _alvas
+
+
 def indulas() -> tuple:
     """Az indulás (Budapest, óra, perc): batch-módban korábban, hogy a batch-eknek legyen idejük."""
     return _ora_perc("NACHTSCHICHT_BATCH_INDULAS", BATCH_INDULAS) if batch_bekapcsolva() else INDULAS
@@ -1435,6 +1446,8 @@ async def ejszaka(*, forras, get_db, memoria_ir, telegram: Callable | None = Non
                                                         {"datum": datum, "ids": ids, "ido": time.time()})
             if menet._eletjel is None:
                 menet._eletjel = _eletjel
+        if not getattr(menet._alvas, "batch_mero", False):
+            menet._alvas = batch_alvas_mero(menet._alvas)
 
         async def chat(payload, *, purpose=""):
             _eletjel()

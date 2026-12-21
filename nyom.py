@@ -473,6 +473,24 @@ def eszkoz_ido(nev: str, mp: float, *, gyorsitotarbol: bool = False) -> None:
         logger.warning("nyom.eszkoz_ido: %s", ex)
 
 
+def batch_varakozas(mp: float) -> None:
+    """A kör idejéből `mp` másodperc a batch-sor várakozása: `jelek.batch_varakozas_s` (összeadódik).
+
+    MIÉRT (12-21, Faber #51): a Nachtschicht minden modellköre a Message Batches API-n megy (fél áron, a Kommandant
+    11-23-i döntése), a lekérdezések között 180 s alvással („ne pörgessen”). A `nachtschicht|level` kör így átlag 925
+    mp-et kapott, és a `hasznalat` lassúnak ítélte — pedig ez a szándékos, fél áras várakozás, nem munka. A jel a
+    `jelek` JSON-jában utazik, séma nem változik; a falióra-idő (`ido_s`) változatlan. Kör nélkül semmit nem tesz;
+    sosem dob."""
+    gy = _AKTIV.get()
+    if gy is None:
+        return
+    try:
+        j = gy.nyom.jelek
+        j["batch_varakozas_s"] = round(float(j.get("batch_varakozas_s") or 0) + max(0.0, float(mp)), 3)
+    except Exception as ex:  # noqa: BLE001
+        logger.warning("nyom.batch_varakozas: %s", ex)
+
+
 def jel(nev: str, ertek=True) -> None:
     """Egyedi jel a nyomra (pl. `felfedezes`): a tanuló és a jelentés olvassa."""
     gy = _AKTIV.get()

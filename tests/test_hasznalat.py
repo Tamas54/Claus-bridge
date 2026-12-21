@@ -109,6 +109,62 @@ def test_a_faber_es_a_kurator_bemenete(tar):
                                                                                 ismert=ISMERT)["lassu"])
 
 
+def _batch_tar() -> nyom.MemNyomtar:
+    """Faber #51: öt `nachtschicht|level` kör, átlag 925 mp falióra, ebből 900 mp batch-sor várakozás (a 12-21-i
+    hiány alakja), és egy `nachtschicht|elemzes` osztály, ahol a várakozás levonása után is 100 mp a munka."""
+    t = nyom.MemNyomtar()
+    for i in range(5):
+        t.rogzit(nyom.Nyom(f"n{i}", cel="nachtschicht/munka", osztaly="nachtschicht|level", modell="claude-sonnet-5-5",
+                           eszkozok=["gmail_level", "studio_dokumentum"], hivasok=5, usd=0.02, ido_s=925.0,
+                           kezdet=_ts(2, 2, i), csak_claude=True, jelek={"batch_varakozas_s": 900.0}))
+    for i in range(3):
+        t.rogzit(nyom.Nyom(f"e{i}", cel="nachtschicht/munka", osztaly="nachtschicht|elemzes", modell="claude-sonnet-5-5",
+                           eszkozok=["web_fetch"], hivasok=2, usd=0.01, ido_s=280.0, kezdet=_ts(2, 3, i),
+                           csak_claude=True, jelek={"batch_varakozas_s": 180.0}))
+    return t
+
+
+def test_a_batch_varakozas_nem_lassusag(monkeypatch):
+    """Faber #51 (12-21): a fél áras batch-sor várakozása nem munka — a `nachtschicht|level` (925 mp falióra, 25 mp
+    munka) nem lassú; ahol a levonás után is 60 mp fölött a munka, ott a mérés továbbra is jelez."""
+    monkeypatch.delenv("HASZNALAT_BATCH_LEVONAS", raising=False)
+    t = _batch_tar()
+    j = hasznalat.jelentes(7, tar=t, most=MOST, ismert=[])
+    o = {x["osztaly"]: x for x in j["osztalyok"]}
+    lv = o["nachtschicht|level"]
+    assert lv["atlag_ido_s"] == pytest.approx(925.0) and lv["atlag_aktiv_ido_s"] == pytest.approx(25.0)
+    assert lv["atlag_batch_varakozas_s"] == pytest.approx(900.0) and lv["p90_aktiv_ido_s"] == pytest.approx(25.0)
+    assert j["attekintes"]["batch_varakozas_s"] == pytest.approx(5 * 900 + 3 * 180) and j["attekintes"]["batch_korok"] == 8
+    assert "batch-sor várakozása (8 körben" in hasznalat.szoveg(j)
+    f = hasznalat.faber_hasznalat(7, tar=t, most=MOST, ismert=[])
+    nevek = {(x["mi"], x["nev"]) for x in f["lassu"]}
+    assert ("osztaly", "nachtschicht|level") not in nevek and ("eszkoz", "gmail_level") not in nevek
+    el = next(x for x in f["lassu"] if x["nev"] == "nachtschicht|elemzes")
+    assert el["kor_atlag_ido_s"] == pytest.approx(100.0) and el["fal_atlag_ido_s"] == pytest.approx(280.0)
+    assert f["merce"]["batch_varakozas_levonva"] is True and "batch-sor várakozása levonva" in f["merce"]["megjegyzes"]
+    # a régi mérés (kapcsolóval): a falióra dönt — a 12-21-i hiány pontosan így jött ki
+    monkeypatch.setenv("HASZNALAT_BATCH_LEVONAS", "ki")
+    regi = hasznalat.faber_hasznalat(7, tar=t, most=MOST, ismert=[])
+    lv2 = next(x for x in regi["lassu"] if x["nev"] == "nachtschicht|level")
+    assert lv2["kor_atlag_ido_s"] == pytest.approx(925.0) and "fal_atlag_ido_s" not in lv2
+    assert regi["merce"]["batch_varakozas_levonva"] is False
+
+
+def test_a_batch_varakozas_jele_a_korben_osszeadodik():
+    """`nyom.batch_varakozas`: körön belül összeadódik, kör nélkül semmit nem tesz; a hibás jel nem visz el semmit."""
+    t = nyom.MemNyomtar()
+    nyom.batch_varakozas(180.0)                                      # kör nélkül: nem dob
+    with nyom.kor("nachtschicht/munka", "levelterv: válasz", beszelgetes="b1", tar=t):
+        nyom.batch_varakozas(180.0)
+        nyom.batch_varakozas(45.5)
+        nyom.batch_varakozas(-3)                                     # negatív: 0-nak számít
+    (n,) = t.listaz()
+    assert n.osztaly == "nachtschicht|level" and n.jelek["batch_varakozas_s"] == pytest.approx(225.5)
+    rossz = nyom.Nyom("r", cel="x", ido_s=10.0, kezdet=MOST, jelek={"batch_varakozas_s": "nem szám"})
+    tul = nyom.Nyom("t", cel="x", ido_s=10.0, kezdet=MOST, jelek={"batch_varakozas_s": 99.0})
+    assert hasznalat._batch_var(rossz) == 0.0 and hasznalat._batch_var(tul) == 10.0   # a kör idejénél több nem lehet
+
+
 def test_ures_idoszak_kimondva():
     t = nyom.MemNyomtar()
     j = hasznalat.jelentes(1, tar=t, most=MOST, ismert=["web_fetch"])
