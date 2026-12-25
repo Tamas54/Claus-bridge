@@ -86,17 +86,20 @@ def diff(regi: str, uj: str) -> str:
 # ══ A FORRÁSOK ═════════════════════════════════════════════════════════════════════════════════════════════════
 
 _FORRASOK: dict[str, Callable] = {}
+_SZABALYOK: dict[str, str] = {}
 
 
-def forras(nev: str):
+def forras(nev: str, *, szabaly: str = ""):
     """Dekorátor: `@forras("mnb_kozlemenyek")` — a függvény (sync vagy async, egy `beallitas` dict paraméterrel) a
-    kimenetét szövegként adja. Ez a figyelő „szkriptje”: kódban, tesztelve; parancssor nincs."""
+    kimenetét szövegként adja. Ez a figyelő „szkriptje”: kódban, tesztelve; parancssor nincs.
+    `szabaly`: a Kommandant e forráshoz kötött szabálya; a blokk végére kerül, az adat-részen kívül (utasítás)."""
     nev = str(nev or "").strip()
     if not nev:
         raise ValueError("a figyelő-forrásnak név kell")
 
     def _reg(fv):
         _FORRASOK[nev] = fv
+        _SZABALYOK[nev] = str(szabaly or "").strip()
         return fv
     return _reg
 
@@ -281,6 +284,9 @@ async def ellenoriz(feladat: str, beallitas: dict, *, most: datetime | None = No
                  f"### Diff (előző → mostani)\n\n```diff\n{tisztit(diff(str(allapot.get('kimenet') or ''), kimenet))}"
                  "\n```\n\n"
                  + jelen)
+    szabaly = _SZABALYOK.get(str(beallitas.get("figyelo_szkript") or "").strip())
+    if szabaly:
+        blokk += "\n\n### A Kommandant szabálya ehhez a forráshoz\n\n" + szabaly
     try:
         tar().ir(feladat, uj, kimenet[:MAX_URL_BAJT], most or datetime.now(timezone.utc))
     except Exception as e:  # noqa: BLE001 — az állapot nem íródott: a futás mehet, de kimondjuk
