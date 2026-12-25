@@ -32,7 +32,9 @@ import html
 import json
 import logging
 import os
+import re
 from datetime import datetime
+from itertools import islice
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -97,8 +99,46 @@ LEVEL_JELOLT_Q = (
 _LEVEL_FEJ: dict[str, str] = {}             # Gmail-azonosító → kész sor (a fejléc nem változik: egyszer kérjük le)
 _LEVEL_FEJ_MAX = 500
 
+#: EGYETLEN NÉMÍTÁS (12-25, Faber #54 és #55, a Kommandant: „Godaddy: csak ez a trendinghubra vonatkozó nem érdekel, a
+#: többi level később is jöhet.”). Csak az a levél marad ki, amelynek a feladója a GoDaddy, a látható szövege a
+#: trendinghubot nevezi meg, és MÁS domaint nem. Minden kétes eset (nincs benne domainnév, más domain is van benne, a
+#: szöveg nem olvasható ki) átmegy: inkább szóljon, mint hogy egy másik GoDaddy-ügy elvesszen.
+NEMITOTT_DOMAIN = "trendinghub.co"
+_NEMITOTT_NEV = re.compile(r"(?<![\w.-])(?:www\.)?trendinghub(?![\w-])", re.I)
+_DOMAIN = re.compile(r"(?<![\w.-])(?:[\w-]+\.)+[^\W\d_]{2,}(?![\w-])")
+_LINK_VAGY_CIM = re.compile(r"https?://\S+|\S+@\S+", re.I)      # követőlink, a címzett e-mail-címe: nem a levél tárgya
+#: ugyanez a figyelő ügynökének: a napi teljes köre maga is keres a Gmailben, és a nyitott tételekre emlékeztet
+NEMITAS_SZABALY = (
+    f"Azt a GoDaddy-levelet, amelyik CSAK a {NEMITOTT_DOMAIN} domainre vonatkozik, ne jelezd, és nyitott tételként se "
+    "emlékeztess rá. Ez egyetlen kivétel: minden más GoDaddy-levelet a szokott mérce szerint jelezz, azt is, amelyik "
+    "nem nevez meg domaint, vagy mást is megnevez.")
+
+
+def _godaddy(cim: str) -> bool:
+    d = str(cim or "").rpartition("@")[2].strip().lower()
+    return d == "godaddy.com" or d.endswith(".godaddy.com")
+
+
+def nemitott_szoveg(szoveg: str) -> bool:
+    """Egy GoDaddy-levél szövege csak a trendinghubról szól-e: megnevezi, és más domaint nem nevez meg."""
+    sz = _LINK_VAGY_CIM.sub(" ", str(szoveg or ""))
+    mas = [d for d in (x.lower() for x in _DOMAIN.findall(sz))
+           if not any(d == s or d.endswith("." + s) for s in (NEMITOTT_DOMAIN, "godaddy.com"))]
+    return bool(_NEMITOTT_NEV.search(sz)) and not mas
+
+
+def _nemitott_level(svc, mid: str, targy: str) -> bool:
+    """A GoDaddy-levél teljes szövege dönt (a kivonat ~200 jele nem mutatná a második domaint). Csak GoDaddy-levélnél
+    fut, levelenként egyszer."""
+    import levelolvaso
+    from plugins._recipe_prefetch import _vegrehajt
+    m = _vegrehajt(svc.users().messages().get(userId="me", id=mid, format="full"), svc)
+    k = levelolvaso.kinyer(m.get("payload") or {}, m.get("snippet") or "")
+    return k["forras"] != levelolvaso.FORRAS_KIVONAT and nemitott_szoveg(f"{targy}\n{k['szoveg']}")
+
 
 def _gmail_sor(svc, mid: str) -> str:
+    """A levél sora a forrásban; üres, ha némított (`_nemitott_level`)."""
     if mid in _LEVEL_FEJ:
         return _LEVEL_FEJ[mid]
     from email.utils import parseaddr
@@ -111,6 +151,9 @@ def _gmail_sor(svc, mid: str) -> str:
     felado = f"{nev} <{cim}>" if nev and cim else (cim or nev)
     sor = f"{mid}\t📧 {tiszta(felado, 120)}\t{tiszta(h.get('subject'), 160) or '(tárgy nélkül)'}\t" \
           f"{tiszta(m.get('snippet'), 200)}"
+    if _godaddy(cim) and _nemitott_level(svc, mid, h.get("subject") or ""):
+        logger.info("levélfigyelő: a(z) %s levél némítva (GoDaddy, csak %s)", mid, NEMITOTT_DOMAIN)
+        sor = ""
     if len(_LEVEL_FEJ) >= _LEVEL_FEJ_MAX:
         _LEVEL_FEJ.clear()
     _LEVEL_FEJ[mid] = sor
@@ -121,8 +164,10 @@ def jelolt_levelek(svc) -> str:
     """A Gmail-szűrőn átjutott legutóbbi `UJ_LEVELEK_DB` levél (azonosító, feladó, tárgy, kivonat), a legújabb elől.
     Hibánál dob (a figyelő hibaként kezeli: nincs kör, a tárolt állapot érintetlen)."""
     from plugins._recipe_prefetch import _vegrehajt
-    r = _vegrehajt(svc.users().messages().list(userId="me", q=LEVEL_JELOLT_Q, maxResults=UJ_LEVELEK_DB), svc)
-    return "\n".join(_gmail_sor(svc, str(x["id"])) for x in (r.get("messages") or []) if x.get("id"))
+    # ráhagyással kérjük: a némított levél ne szorítson ki egy régi sort (az változás lenne, és kört indítana)
+    r = _vegrehajt(svc.users().messages().list(userId="me", q=LEVEL_JELOLT_Q, maxResults=2 * UJ_LEVELEK_DB), svc)
+    sorok = (_gmail_sor(svc, str(x["id"])) for x in (r.get("messages") or []) if x.get("id"))
+    return "\n".join(islice((s for s in sorok if s), UJ_LEVELEK_DB))
 
 
 def uj_levelek(beallitas: dict | None = None) -> str:
@@ -148,7 +193,7 @@ def uj_levelek(beallitas: dict | None = None) -> str:
 
 def _forrasok_regisztral() -> None:
     import figyelo
-    figyelo.forras("uj_levelek")(uj_levelek)
+    figyelo.forras("uj_levelek", szabaly=NEMITAS_SZABALY)(uj_levelek)
 
 
 _forrasok_regisztral()
