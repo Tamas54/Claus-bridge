@@ -2968,7 +2968,7 @@
  },
  {
   "defer_loading": true,
-  "description": "Gmail-TERVEZET a Kommandant Piszkozatok mappájába — NEM küldi el, a Kommandant nézi át és küldi. Válasznál add meg a `message_id`-t (a címzett, a tárgy és a szál onnan jön); új levélnél a `to` és a `subject` kell. Sima szöveg, a Kommandant hangján. XLSX KITÖLTÉSE (`xlsx`): a levél xlsx-mellékletébe írja a cellákat (a sárgák: read_gmail_attachment `sarga_cellak`), a formázás marad; a kitöltött fájlt a szál meglévő piszkozatához csatolja (vagy a `draft_id`-éhez; ha nincs, a `body`-val új válasz-piszkozat készül). A meglévő piszkozat szövege nem változik. „Csatoltam” csak `ellenorizve: true` mellett; a `sarga_ures` a kitöltetlen sárga cellák.",
+  "description": "Gmail-TERVEZET a Kommandant Piszkozatok mappájába — NEM küldi el, a Kommandant nézi át és küldi. Válasznál add meg a `message_id`-t (a címzett, a tárgy és a szál onnan jön); új levélnél a `to` és a `subject` kell. Sima szöveg, a Kommandant hangján. XLSX KITÖLTÉSE (`xlsx`): a levél xlsx-mellékletébe írja a cellákat (a sárgák: read_gmail_attachment `sarga_cellak`), a formázás marad; a kitöltött fájlt a szál meglévő piszkozatához csatolja (vagy a `draft_id`-éhez; ha nincs, a `body`-val új válasz-piszkozat készül). A meglévő piszkozat szövege nem változik. „Csatoltam” csak `ellenorizve: true` mellett; a `sarga_ures` a kitöltetlen sárga cellák. WORD, PDF, PPTX KITÖLTÉSE (`kitoltes`): először `mezok` nélkül (a mezőlistát adja), aztán `mezok`-kel; a piszkozat ugyanígy. Amit nem tudsz, hagyd ki, és mondd ki (`uresen`).",
   "input_schema": {
    "properties": {
     "body": {
@@ -2978,6 +2978,30 @@
     "draft_id": {
      "description": "xlsx-nél: a piszkozat, amihez csatol (üresen: a szál piszkozata)",
      "type": "string"
+    },
+    "kitoltes": {
+     "description": "Word/PDF/pptx-melléklet kitöltése",
+     "properties": {
+      "attachment_index": {
+       "type": "integer"
+      },
+      "fajlnev": {
+       "type": "string"
+      },
+      "forrasok": {
+       "description": "személyes adathoz (adószám, születés, bankszámla): {mező: honnan tudod}",
+       "type": "object"
+      },
+      "message_id": {
+       "description": "a melléklet levele (üresen: a fenti)",
+       "type": "string"
+      },
+      "mezok": {
+       "description": "{mező neve vagy felirata: érték}; nélküle a mezőlista jön",
+       "type": "object"
+      }
+     },
+     "type": "object"
     },
     "message_id": {
      "description": "Válasz esetén: a levél azonosítója, amire válaszol",

@@ -1349,6 +1349,8 @@ def engedett(nev: str, args: dict | None = None, *, sf: bool = False) -> str | N
         if sf and nev == "engine" and any(((args or {}).get("parameterek") or {}).get(k)
                                           for k in ("own_account", "cookies", "profile")):
             return "SiliconFlow-modellű ügynök a Kommandant mentett profiljával, sütijével, fiókjával nem dolgozik"
+        if sf and nev == "studio" and eszkoz == "forms":
+            return "SiliconFlow-modellű ügynök űrlapot nem tölt ki — csak Claude-modell (sonnet, haiku, opus)"
         return None
     if nev in KULSO_ENGEDETT and not str((args or {}).get("eszkoz") or ""):
         return f"a(z) `{nev}` hívásához meg kell adni az `eszkoz` mezőt"
@@ -2620,6 +2622,7 @@ def jelentes(nev: str, e: dict, u: dict | None) -> str:
         felirat = f"levéltervezet: {t.get('subject') or ''} → {t.get('to') or ''}"
         s.append("✉️ " + (_a(t["link"], felirat) if t.get("link") else html.escape(felirat))
                  + " <i>(a Piszkozatokban, nem küldtem el)</i>")
+        s += [f"   ⚠ {html.escape(m)}" for m in t.get("megjegyzesek") or []]      # 12-26: mi maradt üresen, mi veszett el
     for j in e.get("javaslatok") or []:
         if j.get("fajta") == "tweet":
             s.append(f"🐦 tweet-tervezet ({html.escape(str(j.get('karakter') or ''))}): «{html.escape(j['javaslat'])}» "
@@ -3137,7 +3140,7 @@ async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callabl
              "utasitas": bool(utasitas and bemenet), "bemenet_vedett": bool(bemenet_vedett),
              "ujrafuttatas": bool(ujrafuttatas),
              "dokumentumok": [{k: d[k] for k in DOK_KULCSOK if d.get(k) is not None} for d in t.dokumentumok],
-             "tervezetek": [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")} for x in t.tervezetek],
+             "tervezetek": [ns.tervezet_sor(x) for x in t.tervezetek],
              "javaslatok": nyom.javaslatok, "vitak": nyom.vitak, "utasitasok": nyom.utasitasok, "pyramid": nyom.pyramid,
              "notes": notes[:8],
              "kiegeszites": bool(kieg), "ismetelt_letoltes": tar.ismetlesek,

@@ -834,7 +834,9 @@ TERVEZET_DEF = {"type": "function", "function": {
                     "xlsx-mellékletébe írja a cellákat (a sárgák: read_gmail_attachment `sarga_cellak`), a formázás "
                     "marad; a kitöltött fájlt a szál meglévő piszkozatához csatolja (vagy a `draft_id`-éhez; ha nincs, "
                     "a `body`-val új válasz-piszkozat készül). A meglévő piszkozat szövege nem változik. "
-                    "„Csatoltam” csak `ellenorizve: true` mellett; a `sarga_ures` a kitöltetlen sárga cellák."),
+                    "„Csatoltam” csak `ellenorizve: true` mellett; a `sarga_ures` a kitöltetlen sárga cellák. "
+                    "WORD, PDF, PPTX KITÖLTÉSE (`kitoltes`): először `mezok` nélkül (a mezőlistát adja), aztán `mezok`-kel; "
+                    "a piszkozat ugyanígy. Amit nem tudsz, hagyd ki, és mondd ki (`uresen`)."),
     "parameters": {"type": "object", "properties": {
         "message_id": {"type": "string", "description": "Válasz esetén: a levél azonosítója, amire válaszol"},
         "to": {"type": "string", "description": "Új levélnél a címzett e-mail-címe"},
@@ -848,6 +850,13 @@ TERVEZET_DEF = {"type": "function", "function": {
             "lap": {"type": "string", "description": "a lap neve (üresen: a sárga cellás lap)"},
             "fajlnev": {"type": "string", "description": "a csatolt fájl neve (üresen: az eredeti)"},
         }, "required": ["cellak"]},
+        "kitoltes": {"type": "object", "description": "Word/PDF/pptx-melléklet kitöltése", "properties": {
+            "message_id": {"type": "string", "description": "a melléklet levele (üresen: a fenti)"},
+            "attachment_index": {"type": "integer"},
+            "mezok": {"type": "object", "description": "{mező neve vagy felirata: érték}; nélküle a mezőlista jön"},
+            "forrasok": {"type": "object", "description": "személyes adathoz (adószám, születés, bankszámla): {mező: honnan tudod}"},
+            "fajlnev": {"type": "string"},
+        }},
     }}}}
 
 UTMUTATO = (
@@ -858,8 +867,13 @@ UTMUTATO = (
     "kísérőlevél} — a szál meglévő piszkozatához csatolja (annak a szövegéhez nem nyúl: a `body` akkor csak javaslat, "
     "`javasolt_szoveg`), ha nincs, a `body`-val új piszkozat lesz. "
     "4) Csak `ellenorizve: true` mellett mondd, hogy csatoltad; a `sarga_ures` a kitöltetlen sárgák, az `elveszett` a "
-    "fájlból kimaradt rész. Elküldeni nem tud: a Kommandant küldi.")
-REJTETT_KATEGORIA = {"leiras": "xlsx-melléklet kitöltése a válasz-piszkozathoz", "eszkozok": (ESZKOZ,),
+    "fájlból kimaradt rész. Elküldeni nem tud: a Kommandant küldi.\n"
+    "WORD, PDF, POWERPOINT: `gmail_tervezet` {message_id, kitoltes: {attachment_index}} a mezőlistát adja; aztán ugyanez "
+    "`mezok`: {mező: érték} és `body`. Személyes adatot (születési adat, adószám, TAJ, bankszámla) csak akkor írj be, ha "
+    "levélben, tudásbázisban vagy a Kommandant szavában megvan: a `forrasok`-ban nevezd meg, honnan. Ami nincs meg, maradjon "
+    "üresen. A válaszodban sorold fel: mit írtál be, mi maradt üresen és miért (`uresen`), mi veszett el (`elveszett`), "
+    "melyik piszkozatban van.")
+REJTETT_KATEGORIA = {"leiras": "levélmelléklet (xlsx, Word, PDF, pptx) kitöltése a válasz-piszkozathoz", "eszkozok": (ESZKOZ,),
                      "utmutato": UTMUTATO}
 
 #: a táblázat szava és a kitöltés szava együtt (ékezet nélkül): „töltsd ki Márta táblázatát”, „miért nem töltöttük ki?”
@@ -870,11 +884,18 @@ _KITOLT = re.compile(r"kitolt|\btolts(d|e|etek|uk)?\s+ki\b|\btolt(ott|ottuk|otte
                      r"\birjuk\s+be\b|\bbeir|csatold|csatolj|sarga\s+cell")
 
 
+#: 12-26: Word, PDF, pptx — csak a kérő alak („töltsd ki az űrlapot”); a múlt idő („kitöltöttem a nyomtatványt”) nem kérés
+_DOK = re.compile(r"urlap|nyomtatvany|kerdoiv|dokumentum|adatlap|jelentkezesi lap|\bword|docx|\bpdf|pptx?\b|powerpoint|"
+                  r"prezentacio|diasor|melleklet|csatolmany|sablon")
+_DOK_KITOLT = re.compile(r"\btolts(d|e|etek|uk)?\s+ki\b|\bkitolten[di]|\bki\s+(kell|kene|tudnad|tudod)\s+tolteni|\bkitoltve\b|"
+                         r"\bkitolt(i|od|hetned|sd|se)\b")
+
+
 def szandek(szoveg: str) -> bool:
-    """Táblázat kitöltése a kérés — LLM nélkül (a rejtett `xlsx_kitoltes` előtöltéséhez)."""
+    """Táblázat vagy (12-26) dokumentum kitöltése a kérés — LLM nélkül (a rejtett `xlsx_kitoltes` előtöltéséhez)."""
     from feldwebel.eszkoz_ut import ekezet_nelkul
     s = ekezet_nelkul(szoveg)
-    return bool(_TABLA.search(s) and _KITOLT.search(s))
+    return bool(_TABLA.search(s) and _KITOLT.search(s) or _DOK.search(s) and _DOK_KITOLT.search(s))
 
 
 def eszkoz_definiciok() -> list:
@@ -901,13 +922,18 @@ def _xlsx_arg(a: dict) -> dict | None:
     return x if isinstance(x, dict) and x else None
 
 
-async def tervezet(forras, args: dict | None) -> dict:
+async def tervezet(forras, args: dict | None, *, modell: str = "") -> dict:
     """A `gmail_tervezet` egyetlen írási útja (Nachtschicht, feladat-ügynök, Feldwebel). `forras`: a
     `nachtschicht.BridgeForras` (vagy leszármazottja): `tervezet`, `csatolmany`, `_svc`. Sosem dob."""
     a = args if isinstance(args, dict) else {}
     body = str(a.get("body") or "")
     mid = str(a.get("message_id") or "")
     x = _xlsx_arg(a)
+    import dok_kitolto                      # 12-26: Word, PDF, pptx — a kitöltés a Studióban, a piszkozat útja ugyanez
+    k = dok_kitolto.arg(a)
+    if k is not None:
+        return {"error": "egyszerre egy: `xlsx` vagy `kitoltes`"} if x is not None else \
+            await dok_kitolto.tervezet(forras, a, k, body, mid, modell)
     if x is None:
         if a.get("draft_id"):
             return {"error": "a `draft_id` az xlsx-csatoláshoz kell (`xlsx` mező); új levélhez hagyd üresen"}
@@ -1010,7 +1036,7 @@ async def eszkoz(args: dict | None, ctx, kor: dict | None = None, *, modell: str
         return _hiba(f"{CSAK_CLAUDE} (ezt a kört a(z) {modell} adta)")
     try:
         import nachtschicht
-        r = await tervezet(nachtschicht.BridgeForras(ctx, getattr(ctx, "get_db", None)), args)
+        r = await tervezet(nachtschicht.BridgeForras(ctx, getattr(ctx, "get_db", None)), args, modell=modell)
     except Exception as e:  # noqa: BLE001
         r = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
     return json.dumps({k: v for k, v in r.items() if k != "body"}, ensure_ascii=False)

@@ -231,6 +231,23 @@ def studio_engedett(eszkoz: str, parameterek: dict | None) -> str | None:
     return None
 
 
+#: 12-26: a melléklet-kitöltés (`dok_kitolto`) Studio-műveletei. Külön lista, nem a `STUDIO_ENGEDETT`-ben: azt a kínai
+#: modellű ügynökök Studio-kapuja is olvassa (server._sf_kulso_elutasitas), a kitöltés pedig csak Claude-körben megy.
+STUDIO_KITOLTES = {"files": frozenset({"upload_link"}), "forms": frozenset({"recognize", "fill"}), "office": None}
+
+
+def kitolto_engedett(eszkoz: str, parameterek: dict | None) -> str | None:
+    """None, ha a Studio-hívás a kitöltés determinisztikus művelete; különben az elutasítás oka."""
+    par = parameterek or {}
+    if eszkoz not in STUDIO_KITOLTES:
+        return f"a Studio `{eszkoz}` eszköze a kitöltéshez nem engedett (csak: {', '.join(sorted(STUDIO_KITOLTES))})"
+    if eszkoz == "office":
+        return None if par.get("app") == "deck" else "a Studio `office` eszközéből a kitöltéshez csak az app=deck engedett"
+    if str(par.get("action") or "") not in STUDIO_KITOLTES[eszkoz]:
+        return f"a Studio `{eszkoz}` eszközéből csak ez engedett: {', '.join(sorted(STUDIO_KITOLTES[eszkoz]))}"
+    return None
+
+
 def engedett(nev: str, args: dict | None) -> str | None:
     """None, ha a Nachtschicht futtathatja az eszközt; különben a kimondott ok."""
     if nev in TILTOTT or nev not in ENGEDETT:
@@ -1183,8 +1200,9 @@ def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
             if nev == "gmail_tervezet":
                 # 12-21 (Faber #49): a szöveges tervezet és az xlsx-kitöltés (letöltés → írás → csatolás → visszaolvasás)
                 # egy úton; a régi ellenőrzések (üres szöveg, címzett) változatlanul ott élnek
-                r = await xlsx_kitolto.tervezet(forras, args)
-                if "error" not in r or r.get("uj_piszkozat"):      # a félbemaradt új piszkozat is ott van a Gmailben
+                r = await xlsx_kitolto.tervezet(forras, args, modell=modell)
+                # a félbemaradt új piszkozat is ott van a Gmailben; a mezőlista (12-26, `mezok`) nem tervezet
+                if ("error" not in r or r.get("uj_piszkozat")) and "mezok" not in r:
                     termes.tervezetek.append(r)
                 return json.dumps({k: v for k, v in r.items() if k != "body"}, ensure_ascii=False)
             if nev == "studio_dokumentum":
@@ -1475,14 +1493,20 @@ def _tanulokor_sor() -> str:
 def kitoltes_megjegyzesek(t: dict) -> list[str]:
     """12-26: a kitöltött melléklet hiányai a reggeli jelentésbe (`xlsx_kitolto` jelentéséből): mi veszett el a fájlból,
     mi maradt üresen, mi maradt ki, és ha a kísérőszöveg nem került a meglévő piszkozatba."""
-    x = t.get("xlsx") or {}
+    x = t.get("xlsx") or t.get("kitoltes") or {}
     ki = []
     if t.get("error"):
         ki.append(str(t["error"]))
     if x.get("elveszett"):
         ki.append(f"a kitöltött fájlból elveszett: {', '.join(x['elveszett'])}")
-    for mezo, felirat in (("sarga_ures", "üresen maradt sárga cella"), ("kihagyva", "kimaradt cella")):
-        lista = [c if isinstance(c, str) else f"{c.get('cella')} ({c.get('ok')})" for c in x.get(mezo) or []]
+    if x.get("figyelem"):
+        ki.append(str(x["figyelem"]))
+    # 12-26: a Word/PDF/pptx üresen maradt mezői az okukkal; ami kapott értéket és kimaradt, az is köztük van
+    for mezo, felirat in (("sarga_ures", "üresen maradt sárga cella"), ("uresen", "üresen maradt mező"),
+                          ("kihagyva", "kimaradt" if t.get("kitoltes") else "kimaradt cella")):
+        uresek = {c.get("mezo") for c in x.get("uresen") or []} if mezo == "kihagyva" else set()
+        lista = [c if isinstance(c, str) else f"{c.get('cella') or c.get('mezo')} ({c.get('ok')})" for c in x.get(mezo) or []
+                 if isinstance(c, str) or not c.get("mezo") or c["mezo"] not in uresek]
         if lista:
             ki.append(f"{felirat}: {len(lista)} — {', '.join(lista[:8])}" + (" …" if len(lista) > 8 else ""))
     if t.get("javasolt_szoveg"):
@@ -1490,9 +1514,18 @@ def kitoltes_megjegyzesek(t: dict) -> list[str]:
     return [_szohataron(m, 400) for m in ki]
 
 
+def tervezet_sor(t: dict) -> dict:
+    """Egy levéltervezet a naplóba és a jelentésbe (feladat-ügynök, főkönyv): a link mellett a kitöltés hiányai is —
+    12-26-ig csak a link ment tovább, a félkész piszkozat szó nélkül „kész” volt."""
+    ki = {k: t.get(k) for k in ("subject", "to", "link", "draft_id")}
+    megj = kitoltes_megjegyzesek(t) + ([_szohataron(t["figyelem"], 400)] if t.get("figyelem") else [])
+    return {**ki, **({"megjegyzesek": megj} if megj else {})}
+
+
 def feltetel_kell(e: dict) -> bool:
     """A kész tétel csak feltétellel kész-e: a kitöltött fájlból elveszett valami, vagy a melléklet nincs igazolva."""
-    return any(t.get("error") or (t.get("xlsx") or {}).get("elveszett") or (t.get("csatolmany") and not t.get("ellenorizve"))
+    return any(t.get("error") or (t.get("xlsx") or t.get("kitoltes") or {}).get("elveszett")
+               or (t.get("csatolmany") and not t.get("ellenorizve"))
                for t in e.get("tervezetek") or [])
 
 
@@ -1936,14 +1969,20 @@ class BridgeForras:
         return await _execute_tool("studio", {"eszkoz": eszkoz, "parameterek": parameterek}, self.ctx,
                                    modell=modell, vedett=False)
 
-    async def feltolt(self, url: str, tartalom: bytes) -> dict:
+    async def studio_kitolto(self, eszkoz: str, parameterek: dict) -> str:
+        """A kitöltés Studio-hívása (a `kitolto_engedett` UTÁN): a nagy mezőlista egészben kell, ezért nem a Feldwebel
+        15 ezer karakteres útján."""
+        import kulso_mcp
+        return await kulso_mcp.hiv("studio", eszkoz, parameterek, max_kar=400_000)
+
+    async def feltolt(self, url: str, tartalom: bytes, mime: str = "text/markdown; charset=utf-8") -> dict:
         """PUT a Studio egyszer használatos feltöltő linkjére. urllib, nem httpx: a httpx INFO-szinten naplózza a teljes
         URL-t, és a link titok (a Railway-naplóba sem kerülhet)."""
         import urllib.request
 
         def _put():
             req = urllib.request.Request(url, data=tartalom, method="PUT",
-                                         headers={"Content-Type": "text/markdown; charset=utf-8"})
+                                         headers={"Content-Type": mime})
             with urllib.request.urlopen(req, timeout=60) as v:
                 return json.load(v)
         try:

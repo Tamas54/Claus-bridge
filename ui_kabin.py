@@ -575,7 +575,8 @@ def _futas_szoveg(d: dict) -> str:
         reszek.append(_dok_md(x))
     for t in d.get("tervezetek") or []:
         felirat = f"levéltervezet: {t.get('subject') or ''} → {t.get('to') or ''} (a Piszkozatokban, nem ment el)"
-        reszek.append(f"✉️ [{felirat}]({t['link']})" if t.get("link") else f"✉️ {felirat}")
+        reszek.append("\n".join([f"✉️ [{felirat}]({t['link']})" if t.get("link") else f"✉️ {felirat}"]
+                                + [f"- ⚠ {m}" for m in t.get("megjegyzesek") or []]))
     for j in d.get("javaslatok") or []:
         reszek.append(f"📅 {j.get('javaslat')} — javaslat, a munkapadon hagyhatod jóvá")
     for v in d.get("vitak") or []:

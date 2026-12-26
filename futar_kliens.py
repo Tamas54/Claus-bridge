@@ -136,7 +136,8 @@ SF_FELE = frozenset({"ai_query", "ai_task", "create_task", "execute_recipe", "cr
 #: diasorát a Bridge nem tudta elkészíteni, mert a kör korábban a tudásbázist olvasta, és a teljes Studio tiltva volt.)
 STUDIO_GEPI = frozenset({"files", "convert", "wordcraft", "office", "pptx_build", "validate_document", "extract",
                          "merge", "find_replace", "insert_after", "replace_heading", "delete_pages", "delete_section",
-                         "insert_image", "upload_file", "upload_chunk", "upload_from_url", "history", "transfer", "units"})
+                         "insert_image", "upload_file", "upload_chunk", "upload_from_url", "history", "transfer", "units",
+                         "forms"})                       # 12-26: csak a mezőfelismerés és a kitöltés (lásd lent)
 
 
 def studio_ai_lepes(args: dict) -> bool:
@@ -152,6 +153,8 @@ def studio_ai_lepes(args: dict) -> bool:
         return True                                    # describe_image, ocr, facts, edit_with_instruction, video, …
     if eszkoz == "pptx_build" and (p.get("from_document") or p.get("instructions")):
         return True                                    # ott a Studio AI-ja írná a diákat
+    if eszkoz == "forms" and str(p.get("action") or "recognize") not in ("recognize", "fill"):
+        return True
     if eszkoz == "validate_document" and p.get("content"):
         return True                                    # tartalmi (AI) olvasás
     if eszkoz == "extract" and str(p.get("mode") or "text") not in ("text", "markdown", "structure"):

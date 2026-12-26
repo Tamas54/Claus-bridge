@@ -903,8 +903,8 @@ async def _lepes_konyvel(fid: int, *, d: dict | None, hiba: str, usd: float, hiv
         if termes is not None:
             f.dokumentumok = (f.dokumentumok + [{k: x.get(k) for k in ("name", "edit_url", "file_id", "preview_url")
                                                  if x.get(k) is not None} for x in termes.dokumentumok])[-20:]
-            f.tervezetek = (f.tervezetek + [{k: x.get(k) for k in ("subject", "to", "link", "draft_id")}
-                                            for x in termes.tervezetek])[-20:]
+            import nachtschicht as ns
+            f.tervezetek = (f.tervezetek + [ns.tervezet_sor(x) for x in termes.tervezetek])[-20:]
         for n in notes[:4]:
             f.esemeny(n, "rendszer")
         if hiba:
@@ -994,6 +994,7 @@ def _eredmeny_uzenet(f: Feladat) -> str:
             sorok.append(f"📄 {dok.get('name') or 'dokumentum'}: {dok['edit_url']}")
     for t in f.tervezetek:
         sorok.append(f"✉️ levéltervezet: {t.get('subject') or ''} → {t.get('to') or ''} (a Piszkozatokban, nem küldtem el)")
+        sorok += [f"   ⚠ {m}" for m in t.get("megjegyzesek") or []]
     for x in f.kifele:
         sorok.append(f"↗ {bizalom.muvelet_nev(x.get('muvelet') or '')}: {KIFELE_NEV.get(x.get('allapot'), x.get('allapot'))}")
     sorok.append(f"\nKöltség: ${float(f.koltes.get('osszes_usd') or 0):.2f} · {f.lepesszam} lépés")
