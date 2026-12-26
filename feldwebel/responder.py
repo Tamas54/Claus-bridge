@@ -192,10 +192,11 @@ TOOLS = [
             "body": {"type": "string", "description": "Email szövege. Aláírás a Kommandant nevében: Üdvözlettel, Csizmadia Tamás (az ügynök a saját nevében a saját nevével)"},
         }, "required": ["to", "subject", "body"]}}},
     {"type": "function", "function": {
-        "name": "read_gmail_attachment", "description": "Email csatolmány tartalmának kiolvasása (docx, pdf, txt). Először gmail_search-csel keresd meg az email message_id-ját.",
+        "name": "read_gmail_attachment", "description": "Email csatolmány kiolvasása (docx, pdf, pptx, xlsx, eml, kép). A message_id a gmail_search-ből.",
         "parameters": {"type": "object", "properties": {
-            "message_id": {"type": "string", "description": "Gmail message ID (gmail_search eredményéből)"},
+            "message_id": {"type": "string"},
             "attachment_index": {"type": "integer", "description": "Hanyadik csatolmány (0 = első)", "default": 0},
+            "tol": {"type": "integer"}, "lap": {"type": "integer"},     # folytatás: az eredmény mondja ki, mikor és mennyi
         }, "required": ["message_id"]}}},
     # ── Studio-dokumentum Markdownból (12-08 este): a nyers wordcraft-építés háromszor bukott egy felkészítőnél ──
     {"type": "function", "function": {
@@ -2628,8 +2629,14 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         if not read_att_func:
             return json.dumps({"error": "Csatolmány olvasás nem elérhető"})
         try:
-            result = await read_att_func(message_id=message_id, attachment_index=attachment_index, caller="feldwebel")
-            return result
+            lapoz = {"tol": args["tol"]} if args.get("tol") else {}
+            result = await read_att_func(message_id=message_id, attachment_index=attachment_index, caller="feldwebel", **lapoz)
+            if kor is None:                 # a feladat-ügynök maga olvastatja el a képet (a saját keretéből)
+                return result
+            import csatolmany_kep
+            import nachtschicht as _ns       # 12-26: kép és szkennelt PDF — a kör saját Claude-modelljével
+            return await csatolmany_kep.korben(result, args, _ns.BridgeForras(ctx, getattr(ctx, "get_db", None)),
+                                               modell=modell, cel="feldwebel/kep-csatolmany")
         except Exception as e:
             return json.dumps({"error": str(e)})
 

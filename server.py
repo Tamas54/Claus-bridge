@@ -4124,98 +4124,15 @@ except OSError as e:
 
 
 def _docx_szoveg_zipbol(filepath) -> str:
-    """A .docx szövege közvetlenül a zipből (`word/document.xml`), a python-docx nélkül — TARTALÉK (11-23).
-
-    A Word sok hibát elnéz, a python-docx nem: a Kommandant robot-tanulmánya (v7) azért nem volt olvasható, mert egy
-    képe nincs bejegyezve a `[Content_Types].xml`-ben („no content type for partname …/photo_baines.jpg”). A szöveghez
-    a képekre nincs szükség: bekezdésenként a `<w:t>` elemek, a tabulátor és a sortörés megmarad; a táblázatcellák
-    bekezdései sorban jönnek. (11-23: a tabulátor és a sortörés `<w:t>`-ként kerül a helyére — eddig a csak `<w:t>`-t
-    gyűjtő lépés elhagyta.)"""
-    import html as _html
-    import re as _re
-    import zipfile as _zip
-    with _zip.ZipFile(str(filepath)) as z:
-        xml = z.read("word/document.xml").decode("utf-8", "replace")
-    sorok = []
-    for bek in _re.findall(r"<w:p[ >].*?</w:p>|<w:p/>", xml, _re.S):
-        bek = _re.sub(r"<w:t(?:\s[^>]*)?/>", "", bek)   # 11-23 este: az üres <w:t …/> a következő futás XML-jét nyelte el
-        bek = _re.sub(r"<w:tab/>", "<w:t>\t</w:t>", bek)
-        bek = _re.sub(r"<w:br[^>]*/>", "<w:t>\n</w:t>", bek)
-        szoveg = "".join(_re.findall(r"<w:t(?:\s[^>]*)?>(.*?)</w:t>", bek, _re.S))
-        sorok.append(_html.unescape(szoveg))
-    return "\n".join(sorok).strip()
+    """A .docx szövege közvetlenül a zipből (TARTALÉK, 11-23) — `csatolmany_szoveg.docx_zipbol`."""
+    import csatolmany_szoveg
+    return csatolmany_szoveg.docx_zipbol(str(filepath))
 
 
 def _parse_file_to_text(filepath: pathlib.Path, mime_type: str) -> str:
-    """Extract text content from uploaded files."""
-    ext = filepath.suffix.lower()
-    if ext == ".docx":
-        try:
-            from docx import Document
-            Document(str(filepath))
-        except Exception as e:  # noqa: BLE001 — sérült/szabálytalan csomag: a szöveg a zipből még kiolvasható
-            try:
-                szoveg = _docx_szoveg_zipbol(filepath)
-                if szoveg:
-                    logger.info("docx: a python-docx nem nyitotta meg (%s) — a szöveg a zipből (%d kar.)",
-                                str(e)[:120], len(szoveg))
-                    return szoveg
-            except Exception as e2:  # noqa: BLE001
-                return f"[Parse error: {e}; zip-tartalék: {e2}]"
-    try:
-        if ext == ".docx":
-            from docx import Document
-            doc = Document(str(filepath))
-            parts = ["\n".join(p.text for p in doc.paragraphs)]
-            # Tables are often where the actual data lives in real .docx files
-            for ti, table in enumerate(doc.tables):
-                parts.append(f"\n[Táblázat #{ti+1}]")
-                for row in table.rows:
-                    parts.append(" | ".join(cell.text.strip() for cell in row.cells))
-            return "\n".join(parts)
-        elif ext == ".pdf":
-            from PyPDF2 import PdfReader
-            reader = PdfReader(str(filepath))
-            return "\n".join(page.extract_text() or "" for page in reader.pages[:50])
-        elif ext == ".xlsx":
-            from openpyxl import load_workbook
-            wb = load_workbook(str(filepath), data_only=True, read_only=True)
-            parts, hely = [], 5_000_000   # 12-26: a bejárt cellahelyek kerete (egy üres, de XFD1048576-ig érő lap: 17 milliárd)
-            for sheet_name in wb.sheetnames[:10]:  # cap at 10 sheets
-                ws = wb[sheet_name]
-                parts.append(f"\n## Munkafüzet: {sheet_name}")
-                row_count = 0
-                for row in ws.iter_rows(values_only=True):
-                    hely -= len(row) + 1
-                    if row_count >= 200 or hely <= 0:  # cap rows per sheet
-                        parts.append("... (további sorok kihagyva)")
-                        break
-                    cells = [str(c) if c is not None else "" for c in row]
-                    if any(cells):
-                        parts.append(" | ".join(cells))
-                        row_count += 1
-            wb.close()
-            return "\n".join(parts)[:50000]
-        elif ext == ".pptx":
-            from pptx import Presentation
-            prs = Presentation(str(filepath))
-            parts = []
-            for si, slide in enumerate(prs.slides[:80]):
-                parts.append(f"\n## Dia #{si+1}")
-                for shape in slide.shapes:
-                    if hasattr(shape, "text") and shape.text:
-                        parts.append(shape.text)
-                    if hasattr(shape, "has_table") and shape.has_table:
-                        for row in shape.table.rows:
-                            parts.append(" | ".join(cell.text.strip() for cell in row.cells))
-            return "\n".join(parts)[:50000]
-        elif ext in (".txt", ".md", ".csv", ".json", ".xml", ".html", ".py", ".js", ".ts"):
-            return filepath.read_text(encoding="utf-8", errors="replace")[:50000]
-        else:
-            return ""
-    except Exception as e:
-        logger.error("File parse error %s: %s", filepath.name, e)
-        return f"(File parse error: {e})"
+    """Extract text content from uploaded files (12-26: `csatolmany_szoveg` — a vágás és a hiba kimondva)."""
+    import csatolmany_szoveg
+    return csatolmany_szoveg.fajl_szoveg(pathlib.Path(filepath), mime_type)
 
 
 def _is_image(mime_type: str) -> bool:
@@ -11581,7 +11498,7 @@ def _init_google_services():
 def _extract_attachments(payload: dict) -> list:
     """Extract attachment metadata from Gmail message payload (format='full')."""
     attachments = []
-    _walk_parts(payload.get("parts", []), attachments)
+    _walk_parts([payload], attachments)     # 12-26: a levél maga is lehet a csatolmány (egyrészes levél, csak egy PDF)
     return attachments
 
 
@@ -12528,19 +12445,21 @@ async def capture_inbox(limit: int = 10, query: str = "is:unread category:primar
 
 @mcp.tool()
 async def read_gmail_attachment(message_id: str, attachment_index: int = 0,
-                                caller: str = "") -> str:
+                                caller: str = "", tol: int = 0) -> str:
     """Download and read a Gmail attachment's content as text.
 
     First use capture_inbox to find the message_id and see attachment list,
     then call this with the message_id and attachment index (0-based).
 
-    Supports: .docx, .pdf, .txt, .csv, .md, .doc and other text formats.
-    Images return metadata only (filename, size, mime_type).
+    Supports: .docx, .pdf, .pptx, .xlsx, .odt, .ods, .rtf, .eml, .ics, .zip (file list only), .svg, .txt, .csv and
+    other text formats. Images return metadata only (filename, size, mime_type).
+    Long content comes in pages: `folytatas` says so, call again with tol=`kovetkezo_tol`.
 
     Args:
         message_id: Gmail message ID (from capture_inbox results)
         attachment_index: Which attachment to read (0 = first, default)
         caller: Instance ID for permission check
+        tol: Start the content at this character (from `kovetkezo_tol`)
     """
     denied = _enforce(caller, "read_gmail_attachment")
     if denied:
@@ -12548,75 +12467,24 @@ async def read_gmail_attachment(message_id: str, attachment_index: int = 0,
     svc = _capture_state.get("gmail_service")
     if not svc:
         return json.dumps({"error": "Gmail not initialized."})
-
+    # 12-26: a letöltés és a feldolgozás külön szálon (a `szalbiztos_google` minden kérésnek saját kapcsolatot ad), a
+    # fájl a memóriában marad — a küldő fájlneve nem kerül útvonalba, és nincs mit törölni
+    import csatolmany_kep
+    import csatolmany_szoveg
     try:
-        msg = svc.users().messages().get(userId="me", id=message_id, format="full").execute()
-        attachments = _extract_attachments(msg.get("payload", {}))
-
-        if not attachments:
-            return json.dumps({"error": "No attachments in this message"})
-        if attachment_index >= len(attachments):
-            return json.dumps({"error": f"Attachment index {attachment_index} out of range (message has {len(attachments)} attachments)"})
-
-        att = attachments[attachment_index]
-        att_id = att.get("attachment_id", "")
-        if not att_id:
-            return json.dumps({"error": "Attachment has no downloadable ID"})
-
-        att_data = svc.users().messages().attachments().get(
-            userId="me", messageId=message_id, id=att_id
-        ).execute()
-        file_bytes = base64.urlsafe_b64decode(att_data["data"])
-
-        filename = att["filename"]
-        mime_type = att["mime_type"]
-
-        if _is_image(mime_type):
-            return json.dumps({
-                "filename": filename,
-                "mime_type": mime_type,
-                "size": len(file_bytes),
-                "content": "(image — use upload_file to store for AI vision analysis)",
-            }, ensure_ascii=False)
-
-        # Write to temp file for parsing
-        tmp_path = UPLOAD_DIR / f"att_{int(time.time())}_{filename}"
-        tmp_path.write_bytes(file_bytes)
-        # 12-21 (Faber #49): xlsx-nél cellánként az érték és a kitöltőszín, a sárga cellák külön — a szöveg ELŐTT.
-        # 12-26: külön szálon, és a fájl csak az átnézése után nyílik meg (idegen fájl: xlsx_kitolto.atvizsgal)
-        import xlsx_kitolto
-        cellak: dict = {}
-        if xlsx_kitolto.xlsx_e(filename, mime_type):
-            cellak, text_content = await asyncio.to_thread(xlsx_kitolto.csatolmany, file_bytes,
-                                                           lambda: _parse_file_to_text(tmp_path, mime_type))
-        else:
-            text_content = await asyncio.to_thread(_parse_file_to_text, tmp_path, mime_type)
-
-        # For .doc files (old Word format), try antiword or basic extraction
-        if not text_content and filename.lower().endswith(".doc"):
-            try:
-                import subprocess
-                result = subprocess.run(["antiword", str(tmp_path)], capture_output=True, text=True, timeout=10)
-                if result.returncode == 0:
-                    text_content = result.stdout
-            except Exception:
-                text_content = "(Old .doc format — antiword not available, content cannot be extracted)"
-
-        tmp_path.unlink(missing_ok=True)
-
-        if not text_content:
-            text_content = f"(Cannot extract text from {mime_type} — unsupported format)"
-
-        return json.dumps({
-            "filename": filename,
-            "mime_type": mime_type,
-            "size": len(file_bytes),
-            **cellak,
-            "content": text_content[:50000],
-        }, ensure_ascii=False)
-
-    except Exception as e:
-        return json.dumps({"error": str(e)})
+        file_bytes, mime_type, filename = await asyncio.to_thread(csatolmany_kep.gmail_csatolmany, svc, message_id,
+                                                                  int(attachment_index or 0))
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"error": f"a csatolmányt nem tudtam letölteni ({type(e).__name__}: {str(e)[:300]})"},
+                          ensure_ascii=False)
+    fej = {"filename": filename, "mime_type": mime_type, "size": len(file_bytes)}
+    if csatolmany_szoveg.kep_e(filename, mime_type):
+        if not _is_image(mime_type):          # „application/octet-stream” egy .png-n: a képolvasó a MIME-ból ismeri fel
+            fej["mime_type"] = "image/" + filename.rsplit(".", 1)[-1].lower()
+        return json.dumps({**fej, "content": "(image — use upload_file to store for AI vision analysis)"},
+                          ensure_ascii=False)
+    return json.dumps({**fej, **await asyncio.to_thread(csatolmany_szoveg.mezok, file_bytes, filename, mime_type, tol)},
+                      ensure_ascii=False)
 
 
 @mcp.tool()

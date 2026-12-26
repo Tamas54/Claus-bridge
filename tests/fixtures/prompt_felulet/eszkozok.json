@@ -261,7 +261,7 @@
  },
  {
   "defer_loading": true,
-  "description": "Email csatolmány tartalmának kiolvasása (docx, pdf, txt). Először gmail_search-csel keresd meg az email message_id-ját.",
+  "description": "Email csatolmány kiolvasása (docx, pdf, pptx, xlsx, eml, kép). A message_id a gmail_search-ből.",
   "input_schema": {
    "properties": {
     "attachment_index": {
@@ -269,9 +269,14 @@
      "description": "Hanyadik csatolmány (0 = első)",
      "type": "integer"
     },
+    "lap": {
+     "type": "integer"
+    },
     "message_id": {
-     "description": "Gmail message ID (gmail_search eredményéből)",
      "type": "string"
+    },
+    "tol": {
+     "type": "integer"
     }
    },
    "required": [

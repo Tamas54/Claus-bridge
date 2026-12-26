@@ -276,7 +276,10 @@ def lap(szoveg: str, tol=0, lap_kar: int | None = None) -> dict:
 
 
 def tartalom(nev: str, eredmeny) -> bool:
-    """A `gmail_search` levelet hozott-e — ettől a kör védett (csak Claude-dal megy tovább). Sosem dob."""
+    """A `gmail_search` levelet, vagy (12-26) a `read_gmail_attachment` tartalmat hozott-e — ettől a kör védett (csak
+    Claude-dal megy tovább). Sosem dob."""
+    if nev == "read_gmail_attachment" and isinstance(eredmeny, str) and '"content"' in eredmeny:
+        return True
     if nev != ESZKOZ or not isinstance(eredmeny, str) or '"messages"' not in eredmeny:
         return False
     try:
