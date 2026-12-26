@@ -404,6 +404,8 @@ def ellenoriz(d) -> tuple[dict, float]:
         rossz("budget_usd: pozitív szám")
     lap = {"role": d["role"], "title": str(d.get("title") or "")[:300], "instructions": d["instructions"],
            "material": anyag, "schema": sema, "tools": sorted(set(eszkozok)), "avoid_models": [m.strip() for m in kerult]}
+    if d.get("cache") is False:     # az anyagot egyszer olvassa a modell: a gyorsítótárba írás felára (25%) nem térülne meg
+        lap["cache"] = False
     return lap, min(float(keret), _env_szam("MPLUSZ_FELADAT_KERET_USD", 3.0))
 
 
@@ -905,7 +907,7 @@ async def _munka(lap: dict, szamla: LancSzamla, forrasok: Forrasok, jelent) -> d
     anyag = json.dumps(lap["material"], ensure_ascii=False)
     # a nagy anyagmezők elöl, külön blokkban (több feladatnál azonos előtag → gyorsítótár); az eszközös szerepnél az
     # előtagot az eszközlista és a rendszerszöveg adja, ott marad az egyszerű alak
-    nagy = {} if defs else {k: v for k, v in lap["material"].items() if len(json.dumps(v, ensure_ascii=False)) >= NAGY_KAR}
+    nagy = {} if defs or lap.get("cache") is False else {k: v for k, v in lap["material"].items() if len(json.dumps(v, ensure_ascii=False)) >= NAGY_KAR}
     tobbi = {k: v for k, v in lap["material"].items() if k not in nagy}
     elol = [{"role": "system", "content": ELOTAG_SZOVEG},
             {"role": "user", "content": bizalom.adatblokk("anyagcsomag", json.dumps(nagy, ensure_ascii=False)),
