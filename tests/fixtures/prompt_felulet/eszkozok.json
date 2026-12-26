@@ -8,7 +8,7 @@
      "type": "string"
     },
     "query": {
-     "description": "from:Darvas subject:EdTech newer_than:1d",
+     "description": "from:Minta subject:EdTech newer_than:1d",
      "type": "string"
     }
    },
@@ -2960,6 +2960,65 @@
    "type": "object"
   },
   "name": "hivas"
+ },
+ {
+  "defer_loading": true,
+  "description": "Gmail-TERVEZET a Kommandant Piszkozatok mappájába — NEM küldi el, a Kommandant nézi át és küldi. Válasznál add meg a `message_id`-t (a címzett, a tárgy és a szál onnan jön); új levélnél a `to` és a `subject` kell. Sima szöveg, a Kommandant hangján. XLSX KITÖLTÉSE (`xlsx`): a levél xlsx-mellékletébe írja a cellákat (a sárgák: read_gmail_attachment `sarga_cellak`), a formázás marad; a kitöltött fájlt a szál meglévő piszkozatához csatolja (vagy a `draft_id`-éhez; ha nincs, a `body`-val új válasz-piszkozat készül). A meglévő piszkozat szövege nem változik. „Csatoltam” csak `ellenorizve: true` mellett; a `sarga_ures` a kitöltetlen sárga cellák.",
+  "input_schema": {
+   "properties": {
+    "body": {
+     "description": "A levél szövege (sima szöveg, aláírással)",
+     "type": "string"
+    },
+    "draft_id": {
+     "description": "xlsx-nél: a piszkozat, amihez csatol (üresen: a szál piszkozata)",
+     "type": "string"
+    },
+    "message_id": {
+     "description": "Válasz esetén: a levél azonosítója, amire válaszol",
+     "type": "string"
+    },
+    "subject": {
+     "description": "Új levélnél a tárgy",
+     "type": "string"
+    },
+    "to": {
+     "description": "Új levélnél a címzett e-mail-címe",
+     "type": "string"
+    },
+    "xlsx": {
+     "description": "Az xlsx-melléklet kitöltése",
+     "properties": {
+      "attachment_index": {
+       "description": "a melléklet sorszáma (0 = az első)",
+       "type": "integer"
+      },
+      "cellak": {
+       "description": "{\"B12\": \"szöveg\", \"C12\": 3}; más lapon: \"Lap!B12\"",
+       "type": "object"
+      },
+      "fajlnev": {
+       "description": "a csatolt fájl neve (üresen: az eredeti)",
+       "type": "string"
+      },
+      "lap": {
+       "description": "a lap neve (üresen: a sárga cellás lap)",
+       "type": "string"
+      },
+      "message_id": {
+       "description": "a levél, amelyikben az xlsx jött (üresen: a fenti)",
+       "type": "string"
+      }
+     },
+     "required": [
+      "cellak"
+     ],
+     "type": "object"
+    }
+   },
+   "type": "object"
+  },
+  "name": "gmail_tervezet"
  },
  {
   "defer_loading": true,

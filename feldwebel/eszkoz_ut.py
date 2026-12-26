@@ -299,10 +299,12 @@ meg a zip belsejét, a javítottat a ki/-be írd, és küldd (telegram_fajl uplo
 KATEGORIAK: dict[str, dict] = {
     "levelezes": {
         "leiras": "levél és Signal-üzenet (megerősítéssel), csatolmány, fájl továbbküldése",
-        "eszkozok": ("send_email", "read_gmail_attachment", "send_file_email", "signal_kuld"),
+        "eszkozok": ("send_email", "read_gmail_attachment", "send_file_email", "signal_kuld", "gmail_tervezet"),
         # 12-02: a `signal_kuld` a levél-kör ELŐTÖLTÉSÉBŐL kimarad (a plafon miatt); a Signal-szándékra a rejtett
         # `signal_uzenet` hozza, és a modell kérésére (a levelezés betöltésével) is jön
-        "elotoltes_nelkul": ("signal_uzenet",),
+        # 12-21 (Faber #49): a `gmail_tervezet` (piszkozat + xlsx-kitöltés) ugyanígy: a kitöltés szavára a rejtett
+        # `xlsx_kitoltes` hozza (xlsx_kitolto.szandek), a modell kérésére a levelezéssel jön
+        "elotoltes_nelkul": ("signal_uzenet", "xlsx_kitoltes"),
         "minta": r"\blevel|e-?mail|\bmail|gmail|csatolmany|valaszolj|valasz.*(neki|ra\b)|postafiok|inbox|"
                  r"\bkuldd?\s+el|\birj\b.*\b(nak|nek)\b|\birj\s+(neki|egy)",
         "utmutato": U_LEVEL,
@@ -688,6 +690,10 @@ REJTETT_KATEGORIAK: dict[str, dict] = {
     # 12-06 (hivas_utemezo.py): az időzített hívás — „holnap 3-kor hívd fel Zolit …”; a hívás szavára a kód tölti elő
     # (`hivas_utemezo.szandek`). Csak Claude-körben van az eszköz a készletben.
     "hivas": __import__("hivas_utemezo").REJTETT_KATEGORIA,
+    # 12-21 (Faber #49, xlsx_kitolto.py): a levél xlsx-mellékletének kitöltése és csatolása a válasz-piszkozathoz
+    # („töltsd ki Márta táblázatát”, „miért nem töltöttük ki?”); a szándékra a kód tölti elő (`xlsx_kitolto.szandek`).
+    # Csak Claude-körben van az eszköz a készletben.
+    "xlsx_kitoltes": __import__("xlsx_kitolto").REJTETT_KATEGORIA,
 }
 #: 11-29 (Opus-prompt 07/B): a homokozó kimondott szándéka — repó-link, „futtasd le”, Python, egy fájl, ami nem nyílik
 #: meg (a 11-25-i Keynote-eset), kicsomagolás, pontos számolás. A puszta „fájl” vagy „pdf” szó nem: az a Studio dolga.

@@ -4180,13 +4180,14 @@ def _parse_file_to_text(filepath: pathlib.Path, mime_type: str) -> str:
         elif ext == ".xlsx":
             from openpyxl import load_workbook
             wb = load_workbook(str(filepath), data_only=True, read_only=True)
-            parts = []
+            parts, hely = [], 5_000_000   # 12-26: a bejárt cellahelyek kerete (egy üres, de XFD1048576-ig érő lap: 17 milliárd)
             for sheet_name in wb.sheetnames[:10]:  # cap at 10 sheets
                 ws = wb[sheet_name]
                 parts.append(f"\n## Munkafüzet: {sheet_name}")
                 row_count = 0
                 for row in ws.iter_rows(values_only=True):
-                    if row_count >= 200:  # cap rows per sheet
+                    hely -= len(row) + 1
+                    if row_count >= 200 or hely <= 0:  # cap rows per sheet
                         parts.append("... (további sorok kihagyva)")
                         break
                     cells = [str(c) if c is not None else "" for c in row]
@@ -12581,7 +12582,15 @@ async def read_gmail_attachment(message_id: str, attachment_index: int = 0,
         # Write to temp file for parsing
         tmp_path = UPLOAD_DIR / f"att_{int(time.time())}_{filename}"
         tmp_path.write_bytes(file_bytes)
-        text_content = _parse_file_to_text(tmp_path, mime_type)
+        # 12-21 (Faber #49): xlsx-nél cellánként az érték és a kitöltőszín, a sárga cellák külön — a szöveg ELŐTT.
+        # 12-26: külön szálon, és a fájl csak az átnézése után nyílik meg (idegen fájl: xlsx_kitolto.atvizsgal)
+        import xlsx_kitolto
+        cellak: dict = {}
+        if xlsx_kitolto.xlsx_e(filename, mime_type):
+            cellak, text_content = await asyncio.to_thread(xlsx_kitolto.csatolmany, file_bytes,
+                                                           lambda: _parse_file_to_text(tmp_path, mime_type))
+        else:
+            text_content = await asyncio.to_thread(_parse_file_to_text, tmp_path, mime_type)
 
         # For .doc files (old Word format), try antiword or basic extraction
         if not text_content and filename.lower().endswith(".doc"):
@@ -12602,6 +12611,7 @@ async def read_gmail_attachment(message_id: str, attachment_index: int = 0,
             "filename": filename,
             "mime_type": mime_type,
             "size": len(file_bytes),
+            **cellak,
             "content": text_content[:50000],
         }, ensure_ascii=False)
 

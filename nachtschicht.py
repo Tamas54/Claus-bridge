@@ -70,6 +70,7 @@ from typing import Callable
 
 import levelolvaso
 import nyom
+import xlsx_kitolto          # 12-21 (Faber #49): a `gmail_tervezet` egy írási útja, xlsx-kitöltéssel és csatolással
 
 import bizalom
 from pyramid.prompt_layers import load_ajanlasi_szabaly
@@ -146,6 +147,17 @@ def batch_lekerdezes_s() -> float:
     except ValueError:
         v = BATCH_LEKERDEZES_S
     return min(max(v, BATCH_LEKERDEZES_HATAR[0]), BATCH_LEKERDEZES_HATAR[1])
+
+
+def batch_alvas_mero(alvas):
+    """A batch-lekérdezés alvása a kör nyomára (`nyom.batch_varakozas`, Faber #51, 12-21): a használat-mérés így a
+    munka idejét látja, nem a fél áras sor-várakozást. Az alvás maga változatlan: a lekérdezés ritkasága (180 s) a
+    Kommandant kérése („ne pörgessen”), ehhez nem nyúlunk. Az alvás után ír (a megszakított alvás nem számít)."""
+    async def _alvas(mp):
+        await alvas(mp)
+        nyom.batch_varakozas(mp)
+    _alvas.batch_mero = True
+    return _alvas
 
 
 def indulas() -> tuple:
@@ -244,17 +256,9 @@ SAJAT_DEFS = [
             "message_id": {"type": "string", "description": "A levél azonosítója (gmail_search: id)"},
             "tol": {"type": "integer", "description": "A lap kezdete (az előző válasz `kovetkezo_tol`-ja); alap 0"},
         }, "required": ["message_id"]}}},
-    {"type": "function", "function": {
-        "name": "gmail_tervezet",
-        "description": ("Gmail-TERVEZET a Kommandant Piszkozatok mappájába — NEM küldi el, a Kommandant nézi át és "
-                        "küldi. Válasznál add meg a `message_id`-t (a címzett, a tárgy és a szál onnan jön); új levélnél "
-                        "a `to` és a `subject` kell. Sima szöveg, a Kommandant hangján."),
-        "parameters": {"type": "object", "properties": {
-            "message_id": {"type": "string", "description": "Válasz esetén: a levél azonosítója, amire válaszol"},
-            "to": {"type": "string", "description": "Új levélnél a címzett e-mail-címe"},
-            "subject": {"type": "string", "description": "Új levélnél a tárgy"},
-            "body": {"type": "string", "description": "A levél szövege (sima szöveg, aláírással)"},
-        }, "required": ["body"]}}},
+    # 12-21 (Faber #49): a Gmail-TERVEZET a közös definícióval — + az xlsx-melléklet kitöltése és csatolása (a Feldwebel
+    # ugyanezt kapja; az írási út egy: `xlsx_kitolto.tervezet`)
+    xlsx_kitolto.TERVEZET_DEF,
     {"type": "function", "function": {
         "name": "studio_dokumentum",
         "description": ("Word-dokumentum a Kommandant Studiójában Markdownból (címsorok, listák, táblázat, félkövér), "
@@ -896,6 +900,61 @@ class Termes:
     elutasitva: list = field(default_factory=list)
     #: eszközönkénti hívásplafon (a feladat-ügynök az első körben lejjebb veszi: tartalék a hiány-utókörnek)
     plafon: int = MAX_HIVAS_ESZKOZONKENT
+    #: 12-22 (Faber #53): a gép által látott eszközhibák ({eszkoz, ok}) — a bukott tétel pontos oka ebből jön
+    #: (`hiba_ok`), nem a modell szavából
+    hibak: list = field(default_factory=list)
+
+
+#: 12-22 (Faber #53, panaszból javítás): ugyanaz a tétel két éjszakán is „Nem sikerült” lett, és a jelentés a modell
+#: összegzését 160 karakternél szó közben vágta el. Az eszközhiba be sem került: a tétel eredményében
+#: csak az `allapot` állt. Most a végrehajtó minden hibás eszközeredményt feljegyez, és a bukott tétel `hiba` mezője a
+#: gép ítélete (melyik eszköz, milyen hibával; vagy: nem készült termék, és mit hívott). Ez megy a naplóba és a jelentésbe.
+HIBA_MAX = 6                 # tételenként legfeljebb ennyi eszközhiba kerül a listára
+HIBA_OK_KAR = 220            # egy eszközhiba szövege legfeljebb ennyi karakter (szóhatáron vágva)
+
+
+def _szohataron(szoveg: str, hatar: int) -> str:
+    s = " ".join(str(szoveg or "").split())
+    return s if len(s) <= hatar else s[:hatar].rsplit(" ", 1)[0] + " …"
+
+
+def eszkoz_hiba(eredmeny) -> str | None:
+    """Az eszközeredmény hibaszövege (a `{"error": …}` alak), vagy None. Sosem dob."""
+    try:
+        d = json.loads(eredmeny) if isinstance(eredmeny, str) else eredmeny
+    except (TypeError, ValueError):
+        return None
+    if isinstance(d, dict) and d.get("error"):
+        e = d["error"]
+        return str(e.get("message") or e.get("code") or e) if isinstance(e, dict) else str(e)
+    return None
+
+
+def hiba_ok(termes: Termes, *, van_termes: bool) -> str:
+    """A bukott tétel pontos oka a gép szemével: az eszközhibák (melyik eszköz, mi a hiba), vagy ha hiba nem volt, az,
+    hogy nem készült termék, és milyen eszközöket hívott a modell."""
+    if termes.hibak:
+        latott, reszek = set(), []
+        for h in termes.hibak:
+            k = (h.get("eszkoz"), h.get("ok"))
+            if k not in latott:
+                latott.add(k)
+                reszek.append(f"`{h.get('eszkoz')}`: {_szohataron(h.get('ok'), HIBA_OK_KAR)}")
+        return "eszközhiba — " + "; ".join(reszek[:3]) + (f" (+{len(reszek) - 3} további)" if len(reszek) > 3 else "")
+    if van_termes:
+        return "a modell maga jelezte, hogy nem készült el (eszközhiba nem volt)"
+    hivott = sorted(set(termes.eszkozok))
+    return ("nem készült termék (se dokumentum, se levéltervezet); eszközhiba nem volt, "
+            + (f"hívott eszközök: {', '.join(hivott)}" if hivott else "eszközt sem hívott"))
+
+
+def nem_sikerult_ok(e: dict) -> str:
+    """A jelentés „Nem sikerült” sorának zárójele: a modell szava mondathatáron vágva, mellette a gép ítélete."""
+    hiba = _szohataron(e.get("hiba") or "", 400)
+    sajat = rovid_osszegzes(e.get("osszegzes") or "", 320) if e.get("osszegzes") else ""
+    if sajat and hiba:
+        return f"{sajat} — gép: {hiba}"
+    return sajat or hiba or "nincs eredmény"
 
 
 #: 12-08 este: a sor eleji magyar évszámos dátum („2026. december 9.”) a Markdownban számozott lista lett („2026.” mint
@@ -908,13 +967,117 @@ def evszam_vedve(markdown: str) -> str:
     return _EVSZAM_SOR.sub(lambda m: f"{m.group(1)}{m.group(2)}\\.", str(markdown or ""))
 
 
+# ══ STUDIO-DOKUMENTUM: GYORSÍTÓTÁR ÉS SAJÁT IDŐ (2026-12-21, Faber #50) ════
+# MIÉRT: a használat-jelentés a `studio_dokumentum` köreit lassúnak mérte (átlag 1041 mp, 5 alkalom, 7 nap). Ez a KÖR
+# ideje (kutatás + a teljes Markdown megírása + a dokumentum), az eszköz saját idejét senki nem mérte. A saját útja
+# három hálózati lépés (két Studio-munkamenet és egy PUT), és ugyanaz a dokumentum egy feladaton belül többször is
+# elkészülhetett: a termék-őr visszatolása, a feladat-ügynök hiány-utóköre vagy egy újrapróba ugyanazzal a címmel és
+# szöveggel újra feltöltött és újra konvertált — a Studióban két egyforma fájl lett, a kör pedig újra várt.
+# HOGYAN: az azonos (cím, a végleges Markdown, modell) hívás `DOK_GYT_S` másodpercen belül a már elkészült fájlt adja
+# vissza, hálózat nélkül (`gyorsitotarbol: true`). A tár a hívó környezetén él (a BridgeForras `ctx`-ének attribútuma,
+# más forrásnál magáé a forrásé): két külön környezet nem lát egymásba. 12-26: a tár eddig WeakKeyDictionary volt, a
+# valódi `BridgeContext` pedig sima @dataclass, tehát nem hash-elhető — élesben sosem talált. A `ctx` a folyamat végéig
+# él, és MINDEN beszélgetés ugyanazt kapja, ezért a kulcsban benne van a kör beszélgetése (`nyom`); beszélgetés nélkül
+# a Bridge-forrásnál nincs gyorsítótár. Csak a sikeres, `file_id`-s
+# eredmény kerül be; hiba soha. Új tárolás nincs (a folyamat memóriája), DB-írás nincs. Minden hívás SAJÁT ideje a kör
+# nyomába megy (`nyom.eszkoz_ido`), így a heti jelentés `sajat_atlag_ido_s`-e a dokumentum-lépést külön mutatja.
+# Kapcsoló: `STUDIO_DOKUMENTUM_GYORSITOTAR=0` kikapcsolja (alap: be).
+# MIT AD: az ismételt hívás ezredmásodperc alatt jön, ugyanazzal a fájllal (a minőség szó szerint ugyanaz), és a
+# Studióban nem keletkezik másodpéldány.
+DOK_GYT_S = 1800                # fél óra: egy feladat újrapróbái ennyin belül jönnek; a Studio letöltő-linkje egy napig él
+DOK_GYT_MAX = 32                # hatókörönként ennyi dokumentum (LRU)
+#: a hatókör attribútuma: {kulcs: (mikor, eredmény)}; a beszúrási sorrend az LRU. A hatókörrel együtt megszűnik.
+_DOK_GYT = "_dok_gyorsitotar"
+
+
+def dok_gyorsitotar_bekapcsolva() -> bool:
+    return os.environ.get("STUDIO_DOKUMENTUM_GYORSITOTAR", "1").strip().lower() not in ("0", "ki", "off", "false",
+                                                                                          "nem")
+
+
+def _dok_hatokor(forras):
+    """A tár hatóköre: a Bridge-forrás környezete (a Feldwebel minden hívásra új BridgeForras-t épít, a `ctx` ugyanaz),
+    különben maga a forrás. None (nincs gyorsítótár): nincs környezet, vagy a közös `ctx`-en nem tudni, melyik
+    beszélgetésé a hívás."""
+    if not isinstance(forras, BridgeForras):
+        return forras
+    return getattr(forras, "ctx", None) if _beszelgetes() else None
+
+
+def _beszelgetes() -> str:
+    gy = nyom.aktiv()
+    return str(gy.nyom.beszelgetes or "") if gy is not None else ""
+
+
+def _dok_kulcs(cim: str, markdown: str, modell: str) -> str:
+    return hashlib.sha256(f"{_beszelgetes()}\x00{cim}\x00{modell}\x00{markdown}".encode("utf-8")).hexdigest()
+
+
+def _dok_olvas(hatokor, kulcs: str) -> dict | None:
+    if hatokor is None or not dok_gyorsitotar_bekapcsolva():
+        return None
+    try:
+        tar = getattr(hatokor, _DOK_GYT, None)
+        e = (tar or {}).get(kulcs)
+        if e is None:
+            return None
+        if time.time() - e[0] >= DOK_GYT_S:
+            tar.pop(kulcs, None)
+            return None
+        tar[kulcs] = tar.pop(kulcs)                    # a legutóbb használt a sor végére
+        return {**e[1], "gyorsitotarbol": True}
+    except Exception as ex:  # noqa: BLE001 — a tár hibája ne vigye el a dokumentumot: akkor elkészül újra
+        logger.warning("nachtschicht: a dokumentum-gyorsítótár nem olvasható: %s", ex)
+        return None
+
+
+def _dok_ir(hatokor, kulcs: str, eredmeny: dict) -> None:
+    if hatokor is None or not dok_gyorsitotar_bekapcsolva() or not eredmeny.get("file_id"):
+        return
+    try:
+        tar = getattr(hatokor, _DOK_GYT, None)
+        if tar is None:
+            tar = {}
+            setattr(hatokor, _DOK_GYT, tar)
+        tar.pop(kulcs, None)
+        tar[kulcs] = (time.time(), dict(eredmeny))
+        while len(tar) > DOK_GYT_MAX:
+            tar.pop(next(iter(tar)))
+    except Exception as ex:  # noqa: BLE001
+        logger.warning("nachtschicht: a dokumentum-gyorsítótár nem írható: %s", ex)
+
+
+def _dok_ido(mp: float, *, gyorsitotarbol: bool = False) -> None:
+    try:
+        nyom.eszkoz_ido("studio_dokumentum", mp, gyorsitotarbol=gyorsitotarbol)
+    except Exception as ex:  # noqa: BLE001 — a horog sosem dob
+        logger.warning("nachtschicht: a dokumentum saját ideje nem került a nyomba: %s", ex)
+
+
 async def studio_dokumentum(forras, cim: str, markdown: str, modell: str = "") -> dict:
     """Markdown → Word a Studióban, determinisztikusan: `files(upload_link)` → feltöltés → `convert(docx)`.
-    A feltöltő link egyszer használatos titok: sem a naplóba, sem az eredménybe nem kerül."""
+    A feltöltő link egyszer használatos titok: sem a naplóba, sem az eredménybe nem kerül. Az azonos hívás fél órán
+    belül a kész fájlt adja vissza hálózat nélkül (Faber #50); a saját idő a kör nyomába megy."""
     cim = re.sub(r"[\\/:*?\"<>|\n\r]+", " ", str(cim or "Nachtschicht")).strip()[:90] or "Nachtschicht"
     if not str(markdown or "").strip():
         return {"error": "üres a dokumentum"}
     markdown = evszam_vedve(markdown)
+    t0 = time.monotonic()
+    hatokor, kulcs = _dok_hatokor(forras), _dok_kulcs(cim, markdown, str(modell or ""))
+    tarolt = _dok_olvas(hatokor, kulcs)
+    if tarolt is not None:
+        logger.info("nachtschicht: studio_dokumentum gyorsítótárból (%s)", tarolt.get("file_id"))
+        _dok_ido(time.monotonic() - t0, gyorsitotarbol=True)
+        return tarolt
+    r = await _studio_dokumentum_keszit(forras, cim, markdown, modell)
+    _dok_ido(time.monotonic() - t0)
+    if "error" not in r:
+        _dok_ir(hatokor, kulcs, r)
+    return r
+
+
+async def _studio_dokumentum_keszit(forras, cim: str, markdown: str, modell: str) -> dict:
+    """A három hálózati lépés (a `studio_dokumentum` magja, gyorsítótár nélkül)."""
 
     async def _studio(eszkoz, parameterek):
         ok = studio_engedett(eszkoz, parameterek)
@@ -983,6 +1146,9 @@ def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
     def _jelent(nev: str, args: dict, e: str, *, elutasitas: bool = False) -> str:
         if nyomba:
             nyom.eszkoz_eredmeny(nev, e, args=args, elutasitas=elutasitas)     # kör nélkül semmit nem tesz, nem dob
+        ok = eszkoz_hiba(e)                 # 12-22 (Faber #53): a bukott tétel pontos oka a gép feljegyzéséből
+        if ok and len(termes.hibak) < HIBA_MAX:
+            termes.hibak.append({"eszkoz": nev, "ok": ok[:600]})
         return e
 
     async def _v(nev: str, args: dict, modell: str = "") -> str:
@@ -1015,18 +1181,16 @@ def vegrehajto(forras, termes: Termes, *, nyomba: bool = False) -> Callable:
                 mid, tol = str(args.get("message_id") or ""), args.get("tol") or 0
                 return json.dumps(await (forras.level(mid, tol) if tol else forras.level(mid)), ensure_ascii=False)
             if nev == "gmail_tervezet":
-                if not str(args.get("body") or "").strip():
-                    return _hiba("üres a levél szövege")
-                if not args.get("message_id") and not (args.get("to") and args.get("subject")):
-                    return _hiba("válaszhoz `message_id`, új levélhez `to` és `subject` kell")
-                r = await forras.tervezet(message_id=str(args.get("message_id") or ""), to=str(args.get("to") or ""),
-                                          subject=str(args.get("subject") or ""), body=str(args["body"]))
-                if "error" not in r:
+                # 12-21 (Faber #49): a szöveges tervezet és az xlsx-kitöltés (letöltés → írás → csatolás → visszaolvasás)
+                # egy úton; a régi ellenőrzések (üres szöveg, címzett) változatlanul ott élnek
+                r = await xlsx_kitolto.tervezet(forras, args)
+                if "error" not in r or r.get("uj_piszkozat"):      # a félbemaradt új piszkozat is ott van a Gmailben
                     termes.tervezetek.append(r)
                 return json.dumps({k: v for k, v in r.items() if k != "body"}, ensure_ascii=False)
             if nev == "studio_dokumentum":
                 r = await studio_dokumentum(forras, args.get("cim"), args.get("markdown"), modell)
-                if "error" not in r:
+                # Faber #50: a gyorsítótárból jött ugyanaz a fájl egyszer szerepel a tétel termésében
+                if "error" not in r and all(d.get("file_id") != r.get("file_id") for d in termes.dokumentumok):
                     termes.dokumentumok.append(r)
                 return json.dumps({k: v for k, v in r.items() if k != "url"}, ensure_ascii=False)
             if nev == "studio_diasor":
@@ -1163,12 +1327,14 @@ async def dolgozik(t: dict, a: Anyag, forras, *, szamla: Szamla, chat: Callable,
             nyom.jel("megszakadt", type(e).__name__)
             raise
         vege = json_kivesz(szoveg) or {}
-        van_termes = bool(termes.dokumentumok or termes.tervezetek)
+        van_termes = bool(termes.dokumentumok or [t for t in termes.tervezetek if "error" not in t])
         allapot = "kesz" if van_termes and vege.get("allapot", "kesz") == "kesz" else "nem_sikerult"
         osszegzes = str(vege.get("osszegzes") or szoveg[:400]).strip()
         gy.valasz = (osszegzes or "kész") if allapot == "kesz" else ""
         if allapot != "kesz":
             nyom.jel("allapot", allapot)
+    if allapot != "kesz":       # 12-22 (Faber #53): a gép ítélete, nem csak „nem_sikerult” — a naplóba és a jelentésbe
+        t = {**t, "hiba": hiba_ok(termes, van_termes=van_termes), "eszkozhibak": termes.hibak}
     return {**t, "allapot": allapot, "osszegzes": osszegzes,
             "bizonyitek": megallasi_kapu.lezar(f"nachtschicht:{t['jel_id']}"),      # H2: mi igazolt, mi nem
             "dokumentumok": termes.dokumentumok, "tervezetek": termes.tervezetek, "modell": modell,
@@ -1306,6 +1472,30 @@ def _tanulokor_sor() -> str:
         return ""
 
 
+def kitoltes_megjegyzesek(t: dict) -> list[str]:
+    """12-26: a kitöltött melléklet hiányai a reggeli jelentésbe (`xlsx_kitolto` jelentéséből): mi veszett el a fájlból,
+    mi maradt üresen, mi maradt ki, és ha a kísérőszöveg nem került a meglévő piszkozatba."""
+    x = t.get("xlsx") or {}
+    ki = []
+    if t.get("error"):
+        ki.append(str(t["error"]))
+    if x.get("elveszett"):
+        ki.append(f"a kitöltött fájlból elveszett: {', '.join(x['elveszett'])}")
+    for mezo, felirat in (("sarga_ures", "üresen maradt sárga cella"), ("kihagyva", "kimaradt cella")):
+        lista = [c if isinstance(c, str) else f"{c.get('cella')} ({c.get('ok')})" for c in x.get(mezo) or []]
+        if lista:
+            ki.append(f"{felirat}: {len(lista)} — {', '.join(lista[:8])}" + (" …" if len(lista) > 8 else ""))
+    if t.get("javasolt_szoveg"):
+        ki.append("a piszkozat szövegéhez nem nyúltam; a javasolt kísérőszöveg nem került bele")
+    return [_szohataron(m, 400) for m in ki]
+
+
+def feltetel_kell(e: dict) -> bool:
+    """A kész tétel csak feltétellel kész-e: a kitöltött fájlból elveszett valami, vagy a melléklet nincs igazolva."""
+    return any(t.get("error") or (t.get("xlsx") or {}).get("elveszett") or (t.get("csatolmany") and not t.get("ellenorizve"))
+               for t in e.get("tervezetek") or [])
+
+
 def jelentes(*, datum: datetime, eredmenyek: list, panaszok: list, szamla: Szamla, proba: bool,
              megjegyzes: str = "", kimaradt: str = "", hianyok: list | None = None, batch: dict | None = None,
              figyelmeztetesek: list | None = None, tanult: str = "") -> str:
@@ -1318,9 +1508,14 @@ def jelentes(*, datum: datetime, eredmenyek: list, panaszok: list, szamla: Szaml
     if kimaradt:
         sorok.append(html.escape(kimaradt))
     kesz = [e for e in eredmenyek if e.get("allapot") == "kesz"]
+    # 12-26: ami csonka (elveszett rajz, igazolatlan melléklet), az nem „megcsináltam”: külön címszó alá, a végére
+    kesz.sort(key=feltetel_kell)
     if kesz:
-        sorok.append("<b>Ezt fogod kérni — megcsináltam:</b>")
         for i, e in enumerate(kesz, 1):
+            if i == 1 and not feltetel_kell(e):
+                sorok.append("<b>Ezt fogod kérni — megcsináltam:</b>")
+            elif feltetel_kell(e) and (i == 1 or not feltetel_kell(kesz[i - 2])):
+                sorok.append(("" if i == 1 else "\n") + "<b>Elkészült, de küldés előtt nézd meg:</b>")
             sorok.append(f"\n{i}. <b>{html.escape(e['cim'])}</b>")
             if e.get("osszegzes"):
                 sorok.append(html.escape(rovid_osszegzes(e["osszegzes"])))
@@ -1329,16 +1524,20 @@ def jelentes(*, datum: datetime, eredmenyek: list, panaszok: list, szamla: Szaml
                                      else html.escape(d.get("name") or "dokumentum")))
             for t in e.get("tervezetek") or []:
                 felirat = f"levéltervezet: {t.get('subject') or ''} → {t.get('to') or ''}"
+                if t.get("csatolmany"):     # 12-21 (Faber #49): a kitöltött xlsx, a visszaolvasás ítéletével
+                    felirat += (f" · melléklet: {t['csatolmany']}"
+                                + ("" if t.get("ellenorizve") else " (a csatolás NINCS igazolva)"))
                 sorok.append("✉️ " + (_a(t["link"], felirat) if t.get("link") else html.escape(felirat))
                              + (" <i>(próbafutás: nem került a Gmailbe)</i>" if t.get("proba") else
                                 " <i>(a Piszkozatokban, nem küldtem el)</i>"))
+                sorok += [f"⚠️ {html.escape(m)}" for m in kitoltes_megjegyzesek(t)]
     elif not kimaradt:
         sorok.append(URES_JELENTES)
     rossz = [e for e in eredmenyek if e.get("allapot") != "kesz"]
     if rossz:
+        # 12-22 (Faber #53): mondathatáron vágva, a gép ítéletével (a régi [:160] szó közben vágott)
         sorok.append("\n<b>Nem sikerült:</b> " + "; ".join(
-            f"{html.escape(e['cim'])} ({html.escape(str(e.get('hiba') or e.get('osszegzes') or 'nincs eredmény')[:160])})"
-            for e in rossz))
+            f"{html.escape(e['cim'])} ({html.escape(nem_sikerult_ok(e))})" for e in rossz))
     if megjegyzes.strip():
         sorok.append(f"\n💬 {html.escape(megjegyzes.strip()[:400])}")
     for p in panaszok:
@@ -1435,6 +1634,8 @@ async def ejszaka(*, forras, get_db, memoria_ir, telegram: Callable | None = Non
                                                         {"datum": datum, "ids": ids, "ido": time.time()})
             if menet._eletjel is None:
                 menet._eletjel = _eletjel
+        if not getattr(menet._alvas, "batch_mero", False):
+            menet._alvas = batch_alvas_mero(menet._alvas)
 
         async def chat(payload, *, purpose=""):
             _eletjel()
@@ -1510,7 +1711,8 @@ async def ejszaka(*, forras, get_db, memoria_ir, telegram: Callable | None = Non
             "link": linkek[0] if linkek else None, "linkek": linkek, "allapot": e.get("allapot"), "proba": proba,
             "file_ids": [d.get("file_id") for d in e.get("dokumentumok") or []],
             "draft_ids": [t.get("draft_id") for t in e.get("tervezetek") or []],
-            "eszkozok": e.get("eszkozok"), "elutasitva": e.get("elutasitva"), "hiba": e.get("hiba")})
+            "eszkozok": e.get("eszkozok"), "elutasitva": e.get("elutasitva"), "hiba": e.get("hiba"),
+            "eszkozhibak": e.get("eszkozhibak")})        # 12-22 (Faber #53): a bukás pontos oka eszközönként
     szoveg = jelentes(datum=most, eredmenyek=eredmenyek, panaszok=panaszok, szamla=szamla, proba=proba,
                       megjegyzes=megjegyzes, kimaradt=kimaradt, hianyok=a.hianyok, batch=bstat,
                       figyelmeztetesek=figyelmeztetesek, tanult=await asyncio.to_thread(_tanulokor_sor))

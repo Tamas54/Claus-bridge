@@ -236,17 +236,19 @@ def test_a_pillanatkep_felso_korlatos(kor, monkeypatch):
 def _regi_eszkozok() -> set[str]:
     """A 11-23 előtti Feldwebel teljes eszközlistájának forrásai (statikus lista, külső appok, futár, szimulátor,
     Faber, feladat-ügynök) — és a Pyramid-vita (11-23 este), a saját adatforrások keresője (11-29, Opus-prompt 05), a
-    homokozó (11-29, Opus-prompt 07/B), a feladat-főkönyv (11-30, Opus-prompt 08/B), a teendőlista (12-02, H2)."""
+    homokozó (11-29, Opus-prompt 07/B), a feladat-főkönyv (11-30, Opus-prompt 08/B), a teendőlista (12-02, H2), a
+    Gmail-tervezet xlsx-kitöltéssel (12-21, Faber #49: a `levelezes` kategóriában)."""
     import adat_bekotes
     import teendolista
     import dontes_szimulator
     import futar_kliens
     import homokozo_bekotes
     import kulso_mcp
+    import xlsx_kitolto
     from feldwebel import responder
     return ({t["function"]["name"] for t in responder.TOOLS} | set(kulso_mcp.SZERVEREK) | set(futar_kliens.MUVELETEK)
             | {dontes_szimulator.ESZKOZ_NEV, "faber", "ugynok", "vita", adat_bekotes.ESZKOZ, homokozo_bekotes.ESZKOZ,
-               "feladat", teendolista.ESZKOZ})
+               "feladat", teendolista.ESZKOZ, xlsx_kitolto.ESZKOZ})
 
 
 def test_minden_korabbi_eszkoz_a_magban_vagy_pontosan_egy_kategoriaban():
