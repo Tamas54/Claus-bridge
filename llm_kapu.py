@@ -138,6 +138,20 @@ BOVITES_PLAFON = 32_000
 KERET_PLAFON: contextvars.ContextVar[int | None] = contextvars.ContextVar("keret_plafon", default=None)
 
 
+#: ELSŐ JEL (2026-12-26, M+): amit a hívó akkor akar tudni, amikor a válasz ELINDULT — a prompt-gyorsítótár bejegyzése
+#: innentől olvasható, tehát egy párhuzamos, azonos anyagú hívás már ne írja újra (`mplusz_kiszolgalo`).
+ELSO_JEL: contextvars.ContextVar = contextvars.ContextVar("elso_jel", default=None)
+
+
+@contextlib.contextmanager
+def elso_jel(fn):
+    tok = ELSO_JEL.set(fn)
+    try:
+        yield
+    finally:
+        ELSO_JEL.reset(tok)
+
+
 @contextlib.contextmanager
 def keret_plafon(n: int | None):
     tok = KERET_PLAFON.set(int(n) if n else None)
@@ -621,6 +635,7 @@ def _eszkoz(t: dict) -> dict | None:
 #     `tool_result`-ban nem keveredhet (az API 400-at ad).
 #   * `cache_rendszer` ("5m" | "1h"): explicit cache-töréspont a vezető rendszerszöveg végén (eszközök + mag); az
 #     automatikus (felső szintű) töréspont a farkat viszi. A hosszabb TTL-nek kell elöl állnia — így is van.
+#   * `cache` ("5m" | "1h") egy `user` üzeneten: töréspont az üzenet végén — nagy, több kérésben azonos anyagcsomag (M+).
 # A SiliconFlow ezeket nem ismeri: a `sf_tisztit` leveszi őket (ott minden eszköz látszik, mint eddig). 12-02: a
 # Venice-en csak a MAG és a betöltött kategóriák (venice_koltseg.eszkoz_lab); a betöltő a következő körre ad hozzá.
 CACHE_TTL = {"5m": None, "1h": "1h"}
@@ -649,7 +664,7 @@ def sf_tisztit(payload: dict) -> dict:
             isinstance(t, dict) and (t.get("defer_loading") or (t.get("function") or {}).get("defer_loading")
                                      or t.get("csak_claude"))
             for t in payload.get("tools") or []) and not any(
-            isinstance(m, dict) and "tool_reference" in m for m in payload.get("messages") or []):
+            isinstance(m, dict) and ("tool_reference" in m or "cache" in m) for m in payload.get("messages") or []):
         return payload
     p = {k: v for k, v in payload.items() if k != "cache_rendszer"}
     if p.get("tools"):
@@ -669,7 +684,7 @@ def sf_tisztit(payload: dict) -> dict:
             uj.append(t)
         p["tools"] = uj
     if p.get("messages"):
-        p["messages"] = [{k: v for k, v in m.items() if k != "tool_reference"} if isinstance(m, dict) else m
+        p["messages"] = [{k: v for k, v in m.items() if k not in ("tool_reference", "cache")} if isinstance(m, dict) else m
                          for m in p["messages"]]
     return p
 
@@ -773,7 +788,10 @@ def fordit_keres(payload: dict, *, modell: str, effort: str, fallbacks: bool,
                 if szoveg.strip():
                     _hozzaad(out, "assistant", [{"type": "text", "text": szoveg}])
         else:
-            _hozzaad(out, "user", _user_blokkok(m.get("content")))
+            blokkok = _user_blokkok(m.get("content"))
+            if m.get("cache") in CACHE_TTL:
+                blokkok[-1]["cache_control"] = _cache_jel(CACHE_TTL[m["cache"]])
+            _hozzaad(out, "user", blokkok)
 
     if system:
         kw["system"] = "\n\n".join(system)
@@ -1144,6 +1162,10 @@ async def _kuld(kw: dict):
     A tesztek ezt cserélik le — hálózat nélkül."""
     async with _ugyfel() as client:
         async with client.beta.messages.stream(**kw) as stream:
+            jel = ELSO_JEL.get()
+            if jel is not None:
+                await anext(stream, None)
+                jel()
             return await stream.get_final_message()
 
 
@@ -1477,8 +1499,8 @@ def _nyom_kontextus(payload: dict) -> None:
         pass
 
 
-async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, batch: BatchMenet | None = None
-               ) -> tuple[dict | None, dict | None, list[str]]:
+async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, batch: BatchMenet | None = None,
+               ujraprobal: bool = True) -> tuple[dict | None, dict | None, list[str]]:
     """Anthropic chat OpenAI-szerű payloadra. `(data, error, notes)`, mint a `sf_chat`.
 
     Hibánál (hálózat, 429, 5xx, költségkeret, refusal, rossz kérés) `error`-t ad — a tartalékra váltás a hívó
@@ -1487,6 +1509,9 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
 
     `modell`: KÖTÖTT Claude-modell (a döntés-szimulátor backteszt-módja) — csak ismert árú modell (`ARAK`), szerveroldali
     tartalék nélkül; a válasz `model` mezője a VALÓBAN kiszolgáló modell.
+
+    `ujraprobal=False`: csonka válasznál nincs teljes árú újrapróba — a csonka szöveg megy vissza (`finish_reason:
+    length`), a hívó folytattatja (M+: ott minden hívás előtt keret-ellenőrzés van).
 
     `batch`: a hívás a Message Batches API-n megy (fél ár), amíg a `BatchMenet` határideje él. Ha a batch nem sikerül
     (határidő, lejárat, hiba, refusal), UGYANEZ a hívás sima úton megy le — kimondva a `notes`-ban és a menet
@@ -1553,7 +1578,7 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
                 if koltes:
                     err["koltes_usd"] = round(koltes, 6)
                 return None, err, notes
-        ujra = _csonkolas_ujra(msg, kw, duplazas)
+        ujra = _csonkolas_ujra(msg, kw, duplazas) if ujraprobal else ""
         usd = _konyvel(msg.usage, cfg["modell"], szint, purpose, batch=utvonal == "batch", tabla_szint=tabla_szint,
                        csonka=msg.stop_reason == "max_tokens" and not ujra, tartalek=_tartalek_futott(msg),
                        valaszolo=str(getattr(msg, "model", "") or ""))

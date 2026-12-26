@@ -46,7 +46,7 @@ class Kapuk:
     """A két modellkapu hamis párja. `claude` / `sf`: modell → válaszok sora (szöveg, üzenet-dict vagy hibakód `!kod`)."""
 
     def __init__(self):
-        self.valaszok, self.hivasok, self.usd = {}, [], 0.01
+        self.valaszok, self.hivasok, self.plafonok, self.usd = {}, [], [], 0.01
 
     def _egy(self, modell, payload):
         self.hivasok.append((modell, payload))
@@ -54,10 +54,13 @@ class Kapuk:
         v = sor.pop(0) if len(sor) > 1 else sor[0]
         if isinstance(v, str) and v.startswith("!"):
             return None, {"code": v[1:], "message": "próba"}, []
-        uzenet = v if isinstance(v, dict) else {"role": "assistant", "content": v}
-        return {"model": uzenet.pop("_modell", modell), "choices": [{"message": uzenet}], "koltes_usd": self.usd}, None, []
+        uzenet = dict(v) if isinstance(v, dict) else {"role": "assistant", "content": v}
+        return {"model": uzenet.pop("_modell", modell), "koltes_usd": self.usd,
+                "choices": [{"finish_reason": uzenet.pop("_veg", "stop"), "message": uzenet}]}, None, []
 
-    async def chat(self, payload, *, purpose="", modell=None, batch=None):
+    async def chat(self, payload, *, purpose="", modell=None, batch=None, ujraprobal=True):
+        assert not ujraprobal, "a kapu teljes árú újrapróbája a feladat keretén kívül futna"
+        self.plafonok.append(llm_kapu.KERET_PLAFON.get())
         return self._egy(modell, payload)
 
     async def sf(self, payload, *, purpose="", attempts=3, failover=True, sf_elso=False, csak_sf=False):
@@ -69,6 +72,7 @@ class Kapuk:
 def kapuk(monkeypatch):
     k = Kapuk()
     monkeypatch.setattr(llm_kapu, "chat", k.chat)
+    monkeypatch.setattr(mp, "_MELEG", {})
     monkeypatch.setenv("MPLUSZ_KULCS", KULCS)
     monkeypatch.setattr(mp, "_DEPS", {"sf_chat": k.sf, "tar": mp.MemTar(), "nincs_szal": True})
     return k
@@ -294,6 +298,155 @@ def test_elvett_feladat_nem_ir(kapuk):
     tar._d[sor["id"]]["futo"] = "uj"
     run(mp.futtat(sor, tar, "regi"))
     assert tar.olvas(sor["id"])["allapot"] == "running" and not kapuk.hivasok
+
+
+# ══ KIMENETI HATÁR, FOLYTATÁS, GYORSÍTÓTÁR, FOGLALÁS (12-26, a brief valódi próbájából) ═══════════════════════════
+
+def csonka(szoveg):
+    return {"role": "assistant", "content": szoveg, "_veg": "length"}
+
+
+def test_a_kimeneti_hatar_az_igenyhez_igazodik(kapuk):
+    igeny = mp.GONDOLKODAS_TOK["opus"] + mp.valasz_tokenek(SEMA)
+    assert vegig(mp.MemTar(), lap(budget_usd=0.3))["status"] == "done"     # régen: a keret harmada, ~4–8 ezer token
+    assert igeny <= kapuk.plafonok[0] == kapuk.hivasok[0][1]["max_tokens"] <= 0.3 / 20e-6
+    vegig(mp.MemTar(), lap(budget_usd=3))
+    assert kapuk.plafonok[1] == llm_kapu.BOVITES_PLAFON
+
+
+def test_kis_keret_hivas_nelkul_a_szukseges_osszeggel(kapuk):
+    d = lap(material={"cikkek": "á" * 80_000}, budget_usd=0.3)
+    e = vegig(mp.MemTar(), d)["error"]
+    assert e["code"] == "budget" and not kapuk.hivasok and f"{e['required_usd']:.2f} $ kell" in e["message"]
+    assert 0.43 < e["required_usd"] < 0.53                                  # 40 ezer token be (5 $/M) + 13 ezer ki (20 $/M)
+    assert vegig(mp.MemTar(), {**d, "budget_usd": e["required_usd"]})["status"] == "done"     # a mondott összeg elég
+
+
+def test_valasz_becsles():
+    szoveg, lista = {"type": "string"}, lambda x, **k: {"type": "array", "items": x, **k}
+    obj = lambda **p: {"type": "object", "properties": p}
+    assert mp.valasz_tokenek(SEMA) == 1_000
+    kozep = mp.valasz_tokenek(obj(esemenyek=lista(obj(mi=szoveg, szam=szoveg, datum=szoveg)), utkozes=lista(szoveg)))
+    assert 2_000 < kozep < 4_000 < mp.valasz_tokenek(obj(e=lista(obj(a=szoveg, b=szoveg, c=szoveg), maxItems=20)))
+    assert mp.valasz_tokenek({"$defs": {"a": lista({"$ref": "#/$defs/a"})}, **obj(x={"$ref": "#/$defs/a"})}) == 8_000
+
+
+def test_csonka_valasz_folytatodik(kapuk):
+    kapuk.valaszok = {OPUS: [csonka('{"szoveg": "2,2 szá'), 'zalék"}']}
+    d = vegig(mp.MemTar(), lap())
+    assert d["result"] == {"szoveg": "2,2 százalék"} and len(kapuk.hivasok) == 2 and d["cost_usd"] == 0.02
+    assert [m["role"] for m in kapuk.hivasok[1][1]["messages"][-2:]] == ["assistant", "user"]
+    assert kapuk.hivasok[1][1]["messages"][-2]["content"] == '{"szoveg": "2,2 szá' and "onnan folytatta" in d["warnings"][0]
+
+
+def test_folytatas_osszefuzese():
+    assert mp.osszefuz('{"a": "ezt a mondatot', ' folytatja"}') == '{"a": "ezt a mondatot folytatja"}'
+    assert mp.osszefuz('{"a": "ezt a mondatot', 'ezt a mondatot folytatja"}') == '{"a": "ezt a mondatot folytatja"}'
+    assert mp.osszefuz('{"a": "ezt a mond', '{"a": "új"}') == '{"a": "új"}'
+    assert mp.osszefuz('{"a": [', '{"b": 1}]}') == '{"a": [{"b": 1}]}'      # a `{` itt a folytatás, nem újrakezdés
+
+
+def test_folytatas_csak_ha_a_keret_futja(kapuk):
+    kapuk.usd = 0.9
+    kapuk.valaszok = {OPUS: [csonka('{"szoveg": "2,')]}
+    d = vegig(mp.MemTar(), lap())
+    assert d["error"]["code"] == "budget" and d["error"]["required_usd"] > 1 and len(kapuk.hivasok) == 1
+
+
+def test_csak_gondolkodas_a_kovetkezo_modell(kapuk):
+    kapuk.valaszok = {OPUS: [csonka("")]}
+    d = vegig(mp.MemTar(), lap())
+    assert d["models"][0]["model"] == SONNET and "csonkolt" in d["warnings"][0] and d["cost_usd"] == 0.02
+
+
+NAGY = {"cikkek": ["magyar szöveg " * 2_000]}
+
+
+def test_kozos_nagy_anyag_egyszer_irodik_a_gyorstarba(kapuk):
+    """Két párhuzamos feladat, azonos nagy mező, más megbízás és séma: bájtra azonos előtag; a második megvárja az elsőt,
+    és olvasási áron számol."""
+    tar, arak, sorrend = mp.MemTar(), [], []
+    eredeti = mp.LancSzamla._fedezet
+
+    def fedezet(self, becsles, mid, kimenet):
+        arak.append(self.gyors_ar)
+        return eredeti(self, becsles, mid, kimenet)
+
+    async def chat(payload, *, purpose="", modell=None, batch=None, ujraprobal=True):
+        sorrend.append("be")
+        if len(sorrend) == 1:
+            await asyncio.sleep(0.05)
+            assert sorrend == ["be"], "a második nem várta meg a gyorsítótár-bejegyzést"
+            llm_kapu.ELSO_JEL.get()()                    # a válasz elindult
+            await asyncio.sleep(0.05)
+            assert sorrend == ["be", "be"], "a második a teljes választ várta meg, nem az elindulást"
+        return kapuk._egy(modell, payload)
+
+    async def egyutt():
+        for kulcs, tobbi in (("a", {"feladat": "közös rész"}), ("b", {"feladat": "ágazatok", "szabaly": "x"})):
+            tar.uj(kulcs, mp.ellenoriz(lap(material={**tobbi, **NAGY}, instructions=kulcs))[0], 1.0, REG, 9)
+        await asyncio.gather(*(mp.futtat(tar.foglal("f"), tar, "f") for _ in "ab"))
+    mp.LancSzamla._fedezet, llm_kapu.chat = fedezet, chat       # a kapuk fixtúra visszaállítja a chatet
+    try:
+        run(egyutt())
+    finally:
+        mp.LancSzamla._fedezet = eredeti
+    assert arak == [llm_kapu.ARAK[OPUS][3], llm_kapu.ARAK[OPUS][2]]
+    a, b = (p["messages"] for _, p in kapuk.hivasok)
+    assert a[:2] == b[:2] and a[1]["cache"] == "5m" and "magyar szöveg" in a[1]["content"] and a[2:] != b[2:]
+    assert "magyar szöveg" not in json.dumps(a[2:], ensure_ascii=False) and {"közös rész" in x[3]["content"] for x in (a, b)} == {True, False}
+
+
+def test_bukott_elso_iras_utan_a_varakozo_ir(kapuk):
+    async def proba():
+        assert await mp._melegre_var("k") is False
+        varo = asyncio.ensure_future(mp._melegre_var("k"))
+        await asyncio.sleep(0)
+        mp._meleg("k", sikerult=False)
+        assert await varo is False
+        mp._meleg("k")
+        assert await mp._melegre_var("k") is True
+        mp._MELEG["k"]["ido"] -= mp.GYORSTAR_S + 1
+        assert await mp._melegre_var("k") is False              # lejárt
+    run(proba())
+
+
+def test_kis_anyag_nem_kerul_kulon_blokkba(kapuk):
+    vegig(mp.MemTar(), lap())
+    assert [m["role"] for m in kapuk.hivasok[0][1]["messages"]] == ["system", "user"]
+
+
+def test_megszakadt_hivas_ara_megmarad(tar, kapuk):
+    """A hívás közben megölt futás: a foglalás a tárban van, az újraindítás költségként viszi tovább."""
+    l, _ = mp.ellenoriz(lap())
+    fid = tar.uj("k1", l, 1.0, REG, 9)[0]["id"]
+    latott = {}
+
+    async def megolve(payload, **k):
+        latott.update(tar.olvas(fid))
+        raise SystemExit                                        # a folyamat itt hal meg: lezárás nem fut
+    llm_kapu.chat = megolve
+    with pytest.raises(SystemExit):
+        run(mp.futtat(tar.foglal("f1"), tar, "f1"))
+    assert latott["foglalt_usd"] > 0.17 and latott["koltes_usd"] == 0
+    tar.ir(fid, "f1", eletjel=REG - timedelta(hours=1))
+    tar.elakadtak(REG)
+    s = tar.olvas(fid)
+    assert s["koltes_usd"] == latott["foglalt_usd"] and s["foglalt_usd"] == 0 and s["allapot"] == "queued"
+    llm_kapu.chat = kapuk.chat
+    run(mp.futtat(tar.foglal("f2"), tar, "f2"))
+    d = mp.valasz_alak(tar.olvas(fid))
+    assert d["status"] == "done" and d["cost_usd"] == pytest.approx(latott["foglalt_usd"] + 0.01)
+    assert d["warnings"].count(mp.MEGSZAKADT_AR) == 1
+
+
+def test_idotullepes_alatt_futo_hivas_ara(kapuk, monkeypatch):
+    async def lassu(payload, **k):
+        await asyncio.sleep(5)
+    monkeypatch.setenv("MPLUSZ_IDOKERET_S", "0.1")
+    monkeypatch.setattr(llm_kapu, "chat", lassu)
+    d = vegig(mp.MemTar(), lap())
+    assert d["error"]["code"] == "timeout" and d["cost_usd"] > 0.17 and mp.MEGSZAKADT_AR in d["warnings"]
 
 
 # ══ ESZKÖZÖK ════════════════════════════════════════════════════════════════════════════════════════════════════

@@ -759,3 +759,53 @@ def test_cache_or_ket_hiany_utan_a_tobbi_sima_uton(kulcs, monkeypatch, hamis_bat
     assert err is None and len(fake.calls) == 1 and len(hamis_batch_sdk.bekuldve) == 3
     assert menet.okok == {"cache_hiany": 1} and any("cache" in n for n in notes)
     assert menet.statisztika()["cache_hiany"] == 2
+
+
+# ══ M+ (2026-12-26): csonka válasz újrapróba nélkül, anyagcsomag a gyorsítótárban, „elindult” jel ══════════════════
+
+def test_csonka_valasz_ujraproba_nelkul(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teszt")
+    fake = _wire(monkeypatch, [_msg([{"type": "text", "text": "fél"}], stop="max_tokens")])
+    d, e, _ = _run(k.chat({"messages": [{"role": "user", "content": "x"}], "max_tokens": 8000},
+                          modell="claude-opus-5-5", ujraprobal=False))
+    assert e is None and len(fake.calls) == 1
+    assert d["choices"][0]["finish_reason"] == "length" and d["choices"][0]["message"]["content"] == "fél"
+
+
+def test_cache_jel_a_user_uzeneten():
+    p = {"messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "nagy anyag", "cache": "5m"},
+                      {"role": "system", "content": "megbízás"}, {"role": "user", "content": "kérés"}]}
+    kw, _ = k.fordit_keres(p, modell="claude-opus-5-5", effort="high", fallbacks=False)
+    blokkok = kw["messages"][0]["content"]
+    assert kw["system"] == "s" and [("cache_control" in b) for b in blokkok] == [True, False, False]
+    assert blokkok[0]["text"] == "nagy anyag" and blokkok[0]["cache_control"] == {"type": "ephemeral"}
+    assert all("cache" not in m for m in k.sf_tisztit(p)["messages"])
+
+
+def test_elso_jel_a_valasz_elindulasakor(monkeypatch):
+    sorrend = []
+
+    class Stream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def __anext__(self):
+            sorrend.append("esemény")
+
+        async def get_final_message(self):
+            sorrend.append("vége")
+            return "msg"
+
+    class Kliens(Stream):
+        beta = type("B", (), {"messages": type("M", (), {"stream": staticmethod(lambda **kw: Stream())})})
+    monkeypatch.setattr(k, "_ugyfel", Kliens)
+
+    async def fut():
+        await k._kuld({})
+        with k.elso_jel(lambda: sorrend.append("jel")):
+            await k._kuld({})
+    _run(fut())
+    assert sorrend == ["vége", "esemény", "jel", "vége"]
