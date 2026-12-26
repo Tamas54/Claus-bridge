@@ -46,6 +46,7 @@ class Kapuk:
     """A két modellkapu hamis párja. `claude` / `sf`: modell → válaszok sora (szöveg, üzenet-dict vagy hibakód `!kod`)."""
 
     def __init__(self):
+        self.effortok = []
         self.valaszok, self.hivasok, self.plafonok, self.usd = {}, [], [], 0.01
 
     def _egy(self, modell, payload):
@@ -58,8 +59,9 @@ class Kapuk:
         return {"model": uzenet.pop("_modell", modell), "koltes_usd": self.usd,
                 "choices": [{"finish_reason": uzenet.pop("_veg", "stop"), "message": uzenet}]}, None, []
 
-    async def chat(self, payload, *, purpose="", modell=None, batch=None, ujraprobal=True):
+    async def chat(self, payload, *, purpose="", modell=None, batch=None, ujraprobal=True, effort=None):
         assert not ujraprobal, "a kapu teljes árú újrapróbája a feladat keretén kívül futna"
+        self.effortok.append(effort)
         self.plafonok.append(llm_kapu.KERET_PLAFON.get())
         return self._egy(modell, payload)
 
@@ -395,6 +397,34 @@ def test_kozos_nagy_anyag_egyszer_irodik_a_gyorstarba(kapuk):
     a, b = (p["messages"] for _, p in kapuk.hivasok)
     assert a[:2] == b[:2] and a[1]["cache"] == "5m" and "magyar szöveg" in a[1]["content"] and a[2:] != b[2:]
     assert "magyar szöveg" not in json.dumps(a[2:], ensure_ascii=False) and {"közös rész" in x[3]["content"] for x in (a, b)} == {True, False}
+
+
+def test_a_gondolkodas_merteke_feladatonkent_kerheto(kapuk, monkeypatch):
+    kell, eredeti = [], mp.LancSzamla._fedezet
+    monkeypatch.setattr(mp.LancSzamla, "_fedezet", lambda self, b, m, k: (kell.append(k), eredeti(self, b, m, k))[1])
+    for kulcs, plusz in (("alap", {}), ("kozepes", {"effort": "medium"})):
+        tar = mp.MemTar()
+        tar.uj(kulcs, mp.ellenoriz(lap(role="iro", **plusz))[0], 3.0, REG, 9)
+        run(mp.futtat(tar.foglal("f"), tar, "f"))
+    assert kapuk.effortok == [None, "medium"] and kell[1] < kell[0]     # kérés nélkül minden a régi
+    for rossz in ("max", 3, ["low"]):
+        with pytest.raises(mp.Hiba):
+            mp.ellenoriz(lap(effort=rossz))
+
+
+def test_a_kapu_a_kert_gondolkodast_kuldi(monkeypatch):
+    latott = []
+    monkeypatch.setattr(llm_kapu, "elerheto", lambda: True)
+    monkeypatch.setattr(llm_kapu, "keret_kimerult", lambda: False)
+
+    def fordit(payload, *, modell, effort, fallbacks, **_):
+        latott.append((modell, effort))
+        raise RuntimeError("eddig kell")
+    monkeypatch.setattr(llm_kapu, "fordit_keres", fordit)
+    for effort in (None, "medium"):
+        with pytest.raises(RuntimeError):
+            run(llm_kapu.chat({"messages": []}, modell=OPUS, ujraprobal=False, effort=effort))
+    assert latott == [(OPUS, "high"), (OPUS, "medium")]
 
 
 def test_bukott_elso_iras_utan_a_varakozo_ir(kapuk):

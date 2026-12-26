@@ -1500,7 +1500,7 @@ def _nyom_kontextus(payload: dict) -> None:
 
 
 async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, batch: BatchMenet | None = None,
-               ujraprobal: bool = True) -> tuple[dict | None, dict | None, list[str]]:
+               ujraprobal: bool = True, effort: str | None = None) -> tuple[dict | None, dict | None, list[str]]:
     """Anthropic chat OpenAI-szerű payloadra. `(data, error, notes)`, mint a `sf_chat`.
 
     Hibánál (hálózat, 429, 5xx, költségkeret, refusal, rossz kérés) `error`-t ad — a tartalékra váltás a hívó
@@ -1509,6 +1509,8 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
 
     `modell`: KÖTÖTT Claude-modell (a döntés-szimulátor backteszt-módja) — csak ismert árú modell (`ARAK`), szerveroldali
     tartalék nélkül; a válasz `model` mezője a VALÓBAN kiszolgáló modell.
+
+    `effort`: a gondolkodás mértéke a szint alapja helyett (M+: a hívó feladatonként kéri).
 
     `ujraprobal=False`: csonka válasznál nincs teljes árú újrapróba — a csonka szöveg megy vissza (`finish_reason:
     length`), a hívó folytattatja (M+: ott minden hívás előtt keret-ellenőrzés van).
@@ -1535,6 +1537,8 @@ async def chat(payload: dict, *, purpose: str = "", modell: str | None = None, b
     cfg = SZINTEK[szint] if modell is None else rogzitett_cfg(modell, szint)
     if modell is not None:
         indok = f"kotott_modell({modell})"
+    if effort:
+        cfg = {**cfg, "effort": effort}
     kw, visszajatszott = fordit_keres(payload, modell=cfg["modell"], effort=cfg["effort"],
                                       fallbacks=cfg["fallbacks"])
     logger.info("llm_kapu[%s] szint=%s (%s) → %s, effort=%s, kért SF-modell: %s",

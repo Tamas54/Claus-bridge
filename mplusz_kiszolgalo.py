@@ -101,6 +101,8 @@ KAR_PER_TOKEN = 2.0
 #: ténylista ~3 ezer, brief 4 ezernél több, elemzés ~17 ezer.
 GONDOLKODAS_TOK = {"opus": 12_000, "sonnet": 4_000, "haiku": 2_000}
 GONDOLKODAS_MAS = 6_000
+#: A hívó feladatonként kérheti a gondolkodás mértékét (`effort`); nélküle a modell saját szintje marad.
+GONDOLKODAS_SZINT = {"low": 0.25, "medium": 0.6, "high": 1.0}       # a várható gondolkodás a magas szinthez képest
 VALASZ_TOK = (1_000, 8_000)     # a séma szerinti válasz becslésének alja és teteje
 MAX_FOLYTATAS = 2
 NAGY_KAR = 12_000               # ennél nagyobb anyagmező külön, gyorsítótárazott blokkba kerül
@@ -406,6 +408,10 @@ def ellenoriz(d) -> tuple[dict, float]:
            "material": anyag, "schema": sema, "tools": sorted(set(eszkozok)), "avoid_models": [m.strip() for m in kerult]}
     if d.get("cache") is False:     # az anyagot egyszer olvassa a modell: a gyorsítótárba írás felára (25%) nem térülne meg
         lap["cache"] = False
+    if d.get("effort") is not None:
+        if not isinstance(d["effort"], str) or d["effort"] not in GONDOLKODAS_SZINT:
+            rossz(f"effort: {' | '.join(GONDOLKODAS_SZINT)}")
+        lap["effort"] = d["effort"]
     return lap, min(float(keret), _env_szam("MPLUSZ_FELADAT_KERET_USD", 3.0))
 
 
@@ -518,7 +524,9 @@ class LancSzamla(fu.UgynokSzamla):
     """A feladat számlája és modell-lánca. A hurok minden hívása ide jön: keret-ellenőrzés, foglalás a tárban, hívás,
     könyvelés; hibánál a lánc következő modellje folytatja UGYANAZT a beszélgetést, kimondva."""
 
-    def indit(self, szerep: str, kerult: list[str], jelent, sema: dict | None = None) -> "LancSzamla":
+    def indit(self, szerep: str, kerult: list[str], jelent, sema: dict | None = None,
+              effort: str | None = None) -> "LancSzamla":
+        self.effort = effort
         self.szerep, self.jelent, self.kerult = szerep, jelent, {_azonos(m) for m in kerult}
         self.lanc, self.modellek, self.figyelmeztetesek = modell_lanc(szerep, kerult), [], []
         self.valasz_tok, self.gyors_ar, self.kell = valasz_tokenek(sema or {}), None, 0.0
@@ -546,7 +554,8 @@ class LancSzamla(fu.UgynokSzamla):
 
     async def _egy(self, kulcs: str, mid: str, payload: dict, purpose: str):
         if not fu.sf_modell(kulcs):
-            return await llm_kapu.chat(payload, purpose=purpose, modell=mid, ujraprobal=False)
+            return await llm_kapu.chat(payload, purpose=purpose, modell=mid, ujraprobal=False,
+                                       **({"effort": self.effort} if self.effort else {}))
         sf = _DEPS.get("sf_chat")
         if sf is None:
             return None, {"code": "nincs_kulcs", "message": "a második szolgáltató nincs bekötve"}, []
@@ -612,7 +621,7 @@ class LancSzamla(fu.UgynokSzamla):
         """Fedezet-ellenőrzés → a becsült ár a tárba → hívás. A kimenet határa: amennyit a maradék keret kifizet, de
         legfeljebb a `BOVITES_PLAFON`; a várható kimenetnél kisebb nem lehet, mert akkor a hívás el sem indul."""
         self.ar, self.gyors_ar, lenyomat = fu.modell_ar(kulcs, _DEPS.get("sf_modellek")), None, ""
-        kimenet = GONDOLKODAS_TOK.get(kulcs, GONDOLKODAS_MAS) + self.valasz_tok
+        kimenet = int(GONDOLKODAS_TOK.get(kulcs, GONDOLKODAS_MAS) * GONDOLKODAS_SZINT[self.effort or "high"]) + self.valasz_tok
         jelolt = next((i for i, m in enumerate(payload["messages"]) if m.get("cache")), None)
         siker = False
         try:
@@ -853,7 +862,7 @@ async def futtat(sor: dict, tar, futo: str) -> None:
             except Exception as e:  # noqa: BLE001 — egy kihagyott életjel nem állítja meg a munkát
                 logger.warning("mplusz %s: az életjel nem íródott: %s", fid, type(e).__name__)
 
-    szamla.indit(lap["role"], lap["avoid_models"], jelent, lap["schema"])
+    szamla.indit(lap["role"], lap["avoid_models"], jelent, lap["schema"], lap.get("effort"))
     szamla.figyelmeztetesek += sor["figyelmeztetesek"] or []
     munka = asyncio.ensure_future(_munka(lap, szamla, forrasok, jelent))
     pulzus = asyncio.ensure_future(eletjel())
