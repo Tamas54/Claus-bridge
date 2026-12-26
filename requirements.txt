@@ -77,3 +77,7 @@ psycopg[binary]>=3.2,<4
 PyJWT[crypto]>=2.10,<3
 holidays>=0.60,<1.0
 airportsdata>=20240101
+
+# ── M+ kiszolgáló (2026-12-26, mplusz_kiszolgalo.py) ─────────────────────────
+# A kért JSON-séma ellenőrzése. Eddig is itt volt TRANZITÍVAN (mcp → jsonschema) — kifejezetten is, a hiánya néma bukás.
+jsonschema>=4.20,<5

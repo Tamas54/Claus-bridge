@@ -26,6 +26,7 @@ MI MARAD SZÁNDÉKOSAN NYILVÁNOS
 (az `ui_kabin` maga védi — az OAuth-visszahívás `/api/ui/adat/visszahivas` az egyszer használható `state`-tel),
 `/api/faber/sor/*` (a Faber kérelem-sora, 09: a `faber_api` maga védi — a gépi Faber munkáskulcsa vagy a felhős Faber
 saját `FABER_FELHO_KULCS`-a; ez utóbbi semmi mást nem nyit),
+`/api/mplusz/*` (a Makronóm Plusz feladatai: az `mplusz_kiszolgalo` maga védi, az `MPLUSZ_KULCS` semmi mást nem nyit),
 `/mcp*` (saját hitelesítés), `/hook/*` (a csatornák webhookjai, Opus-prompt 05: az út maga hitelesít — WhatsApp-
 és Twilio-aláírás, Signal: titkos útszakasz + helyi hálózat; `csatorna_bekotes.py`), valamint a nyilvános adatok:
 `/api/news`, `/api/press_snapshots`, `/api/poll_results`. A futár adat-tétele (`/api/adat/futar`) VÉDETT: munkáskulcs.
@@ -49,7 +50,7 @@ logger = logging.getLogger("api_kapu")
 
 NYILVANOS_PONTOS = frozenset({"/api/news", "/api/press_snapshots", "/api/poll_results"})
 #: Saját hitelesítésük van (vagy szándékosan nyilvánosak) — a kapu átengedi őket.
-NYILVANOS_ELOTAG = ("/api/delphoi/", "/api/brief/", "/api/ui/", "/api/faber/sor/")
+NYILVANOS_ELOTAG = ("/api/delphoi/", "/api/brief/", "/api/ui/", "/api/faber/sor/", "/api/mplusz/")
 VEDETT_LAPOK = frozenset({"/dashboard", "/dashboard/"})
 MUNKAS_ELOTAG = "munkas:"
 #: A süti akkor újul meg, ha a kiállítása óta legalább ennyi idő telt el (naponta legfeljebb egyszer ír sütit).

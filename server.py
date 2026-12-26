@@ -14099,6 +14099,12 @@ try:
     })
 except Exception as _fae:  # noqa: BLE001
     logger.error("Faber-sor (faber_api) bekötése bukott (a Bridge megy tovább): %s", _fae, exc_info=True)
+try:    # M+ (2026-12-26, mplusz_kiszolgalo.py): a Makronóm Plusz kutató-, író-, bíráló-feladatai a saját szűk kulcsával
+    import mplusz_kiszolgalo
+    mplusz_kiszolgalo.regisztral(mcp, {"get_db": get_db, "sf_chat": sf_chat, "sf_modellek": SILICONFLOW_MODELS,
+                                       "sf_extra": _model_extra, "web_search": _web_search})
+except Exception as _mpe:  # noqa: BLE001
+    logger.error("mplusz_kiszolgalo bekötése bukott (a Bridge megy tovább): %s", _mpe, exc_info=True)
 try:    # MUNKASOR (2026-12-02): a Faber útjai a munkasorhoz, ugyanazon a kapun (/api/faber/sor/munkasor/<művelet>)
     munkasor_bekotes.regisztral(mcp)
 except Exception as _mse:  # noqa: BLE001
@@ -15747,6 +15753,8 @@ async def echolot_engine(action: str = "scrape", url: str = "", query: str = "",
 if __name__ == "__main__":
     _bridge_port = int(os.environ.get("PORT", 8003))
     _start_startup_watchdog(_bridge_port)
+    if "mplusz_kiszolgalo" in globals():
+        mplusz_kiszolgalo.indit()      # az M+ feladatsora: a megszakadt feladatok is innen folytatódnak
     from starlette.middleware import Middleware
     mcp.run(
         transport="streamable-http",

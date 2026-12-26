@@ -93,6 +93,8 @@ _LIVE_CREDENTIAL_ENV = (
     "LLM_SZOLGALTATO", "KASSZA_DOMAINEK",
     # 2026-11-30 (09): a felhős Faber kulcsa és a két GitHub App privát kulcsa — a tesztek hamisat állítanak be
     "FABER_FELHO_KULCS", "FABER_GH_APP_KULCS", "FABER_MERGE_APP_KULCS",
+    # 2026-12-26: a Makronóm Plusz szűk kulcsa — a tesztek hamisat állítanak be
+    "MPLUSZ_KULCS",
     # 2026-11-30 (12/1): a CégTár címe és kulcsa — a CégTár-tesztek hamisat állítanak be
     "CEGTAR_MCP_URL", "CEGTAR_MCP_KEY",
 )
