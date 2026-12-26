@@ -867,7 +867,7 @@ UTMUTATO = (
     "kísérőlevél} — a szál meglévő piszkozatához csatolja (annak a szövegéhez nem nyúl: a `body` akkor csak javaslat, "
     "`javasolt_szoveg`), ha nincs, a `body`-val új piszkozat lesz. "
     "4) Csak `ellenorizve: true` mellett mondd, hogy csatoltad; a `sarga_ures` a kitöltetlen sárgák, az `elveszett` a "
-    "fájlból kimaradt rész. Elküldeni nem tud: a Kommandant küldi.\n"
+    "fájlból kimaradt rész. Ez nem küld. Ha a Kommandant a küldést kéri: `send_email` {to, draft_id}, a kód kérdez, ha kell.\n"
     "WORD, PDF, POWERPOINT: `gmail_tervezet` {message_id, kitoltes: {attachment_index}} a mezőlistát adja; aztán ugyanez "
     "`mezok`: {mező: érték} és `body`. Személyes adatot (születési adat, adószám, TAJ, bankszámla) csak akkor írj be, ha "
     "levélben, tudásbázisban vagy a Kommandant szavában megvan: a `forrasok`-ban nevezd meg, honnan. Ami nincs meg, maradjon "
@@ -1025,6 +1025,8 @@ async def piszkozathoz(forras, a: dict, body: str, level_id: str, *, adat: bytes
         ki["tobb_piszkozat"] = f"a szálban {tobb} piszkozat van; a legfrissebbhez csatoltam"
     if not cs.get("ellenorizve") and "error" not in ki:
         ki["figyelem"] = "A piszkozat frissült, de a visszaolvasás nem igazolta a mellékletet: " + str(cs.get("ok") or "")
+    import piszkozat_kuldes                 # 12-26: mi hiányzik belőle — a küldés előtti kérdéshez
+    await asyncio.to_thread(piszkozat_kuldes.feljegyez, ki, adat)
     return ki
 
 

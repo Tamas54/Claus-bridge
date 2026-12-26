@@ -87,6 +87,7 @@ import hivas_utemezo as _hivas
 # XLSX-KITÖLTÉS (2026-12-21, Faber #49): a levél xlsx-mellékletébe ír (a formázás marad), és a válasz-piszkozathoz csatolja
 # (`gmail_tervezet`, nem küld); csak Claude-elsődlegességnél, halasztva, a rejtett `xlsx_kitoltes` kategóriában
 import xlsx_kitolto as _xlsx
+import piszkozat_kuldes as _piszk
 # ÜGYVIVŐ (2026-11-30, Opus-prompt 14): a Kommandant ügyét hetekig viszi a létra szerint (`ugyvivo`); csak
 # Claude-elsődlegességnél, halasztva, a rejtett `ugyvivo` kategóriában; „#V3 nyisd meg / elfogadom / lezárom”, „hol tart
 # a dugattyú?” LLM nélkül. A megnyitás és minden döntés a bizalmi kapun át, a Kommandant szavára
@@ -185,12 +186,13 @@ TOOLS = [
         "name": "gmail_poll", "description": "Gmail inbox frissítése — új emailek lekérése.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
-        "name": "send_email", "description": "Email küldés. MINDIG kérj megerősítést a Kommandanttól küldés előtt!",
+        "name": "send_email", "description": "Email küldés. Új levélnél MINDIG kérj megerősítést előtte!",
         "parameters": {"type": "object", "properties": {
             "to": {"type": "string", "description": "Címzett email cím"},
             "subject": {"type": "string", "description": "Email tárgya"},
             "body": {"type": "string", "description": "Email szövege. Aláírás a Kommandant nevében: Üdvözlettel, Csizmadia Tamás (az ügynök a saját nevében a saját nevével)"},
-        }, "required": ["to", "subject", "body"]}}},
+            "draft_id": {"type": "string", "description": "piszkozat, vagy „keres”"},
+        }, "required": ["to"]}}},
     {"type": "function", "function": {
         "name": "read_gmail_attachment", "description": "Email csatolmány kiolvasása (docx, pdf, pptx, xlsx, eml, kép). A message_id a gmail_search-ből.",
         "parameters": {"type": "object", "properties": {
@@ -971,6 +973,13 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
 
         # BIZALMI KAPU (2026-11-29): a legutóbbi kör kapu-javaslataira (és mellettük a naptárjavaslatokra) egy szó elég —
         # LLM nélkül; a PONTOS tárolt argumentumok futnak, egyszer (bizalom.igen_kezel). Javaslat nélkül None: megy tovább.
+        # 12-26: előtte a küldésre váró piszkozat — az „igen” / „küldd” pontosan a megmutatott levelet küldi, és a nyugta
+        # kimondja, kinek, mikor, milyen melléklettel (piszkozat_kuldes.py)
+        _pk = await _piszk.igen_kezel(ctx, text, chat_id)
+        if _pk is not None:
+            _nyom_eszkoz("send_email", _pk)
+            _store_bridge_reply(ctx, text, _pk, agent_id, eszkozok=["send_email"], szerep=sz)
+            return _pk
         _kp = await _bizalom.igen_kezel(ctx, text, chat_id, _kapu_vegrehajto(ctx, chat_id, text))
         if _kp is not None:
             _nyom_eszkoz("bizalmi_kapu", _kp)
@@ -2179,6 +2188,8 @@ async def _execute_tool(name: str, args: dict, ctx, kor: dict | None = None, *, 
     _ou = await _openui.kapu_elott(name, a, ctx, kor)
     if _ou is not None:
         return _ou
+    if name == "send_email" and _piszk.piszkozat_e(a):       # 12-26: a kész piszkozat; a kapun belülről megy át
+        return await _piszk.eszkoz(a, ctx, kor, modell=modell)
     if _mcp.sajat_e(name):
         # 07/C: ami úgysem futhat (nincs ilyen szerver / eszköz, nem Claude-kör, írás élesítés nélkül), az a kapu ELŐTT
         # kimondott hibát kap — a Kommandant ne kapjon jóváhagyás-kérést olyanra, ami nem futna
@@ -2598,6 +2609,9 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
     if name == _xlsx.ESZKOZ:
         # GMAIL-TERVEZET + XLSX (2026-12-21, Faber #49): a Nachtschicht útja — piszkozat, nem küld; csak Claude-modellnek
         return await _xlsx.eszkoz(args or {}, ctx, kor, modell=modell)
+
+    if name == "send_email" and _piszk.piszkozat_e(args):     # 12-26: ide csak a jóváhagyott javaslat jut
+        return await _piszk.jovahagyott(args, ctx, kor)
 
     if name == "send_email":
         to = args.get("to", "")

@@ -186,11 +186,11 @@ FÁJL EXPORT (docx/xlsx/pptx):
 - Email küldéshez MINDIG kérj megerősítést a Kommandanttól MIELŐTT meghívod a tool-t!"""
 
 U_LEVEL = """LEVELEZÉS:
-Ha emailre kell válaszolni (vagy új levelet kell írni):
+Válasz vagy új levél:
 - Írd meg a draft választ magyarul, a Kommandant stílusában (hivatalos de nem merev)
 - Aláírás: a Kommandant nevében „Üdvözlettel, Csizmadia Tamás”; ha az ügynök a saját nevében ír, a saját nevével
-- A címzettet a gmail_search-csel keresd meg (korábbi levelezés), ha csak nevet mond.
-- Email küldés SOHA nem automatikus — mindig kérj megerősítést.
+- Ha csak nevet mond, a címzettet gmail_search-csel keresd meg.
+- ÚJ levél előtt mindig kérj megerősítést; kész piszkozat (`draft_id`) maga kérdez.
 - A kért csatornán küldj (Signal: `signal_kuld`); ha nem megy, mondd ki, NE cseréld másikra."""
 
 #: 12-02 (signal_kuld.py): a rejtett `signal_uzenet` kategória útmutatója — a Signal-szándékra csak ez töltődik elő
