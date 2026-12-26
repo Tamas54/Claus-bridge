@@ -77,7 +77,7 @@ def _hiba(s: str) -> str:
 
 # ══ 1. A KOMMANDANT SZAVA ══════════════════════════════════════════════════════════════════════════════════════
 
-_KULD = re.compile(r"\b(el|ki)?kuld(d|jed|heted|jetek|hetitek)\b|\bmehet\s+(ki|el|neki|nekik|a\s+level)\b|"
+_KULD = re.compile(r"\b(el|ki)?kuld(d|jed|heted|jetek|hetitek)\b|\b(mehet|menjen)\s+((vissza|ki|el)\b|neki|nekik|a\s+level|[a-z]{2,}(nak|nek))\b|"
                    r"\bel\s+(kell|lehet)\s+kuldeni\b")
 _NE = re.compile(r"\bne\b[^.!?\n]{0,40}\bkuld|\bkuld\w*\s+(meg\s+)?ne\b|\bmeg\s+ne\b|\bnem\s+kell\s+(el)?kuld|\bne\s+menjen\b")
 #: feltétel, későbbi idő, másnak a szava, másik csatorna, saját magának: a „küldd” ott van, de nem erre a levélre, most

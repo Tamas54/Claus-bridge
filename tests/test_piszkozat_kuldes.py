@@ -442,3 +442,12 @@ def test_a_responder_az_egyszavas_valaszt_a_kapu_elott_ide_adja():
     import inspect
     s = inspect.getsource(responder)
     assert s.index("_piszk.igen_kezel(") < s.index("_bizalom.igen_kezel(")
+
+
+@pytest.mark.parametrize("szoveg, vart", [
+    ("mehet Mártának", "kuld"), ("töltsd ki a mellékletet, és menjen vissza neki", "kuld"), ("mehet vissza", "kuld"),
+    ("ne menjen vissza neki", "ne"), ("még ne menjen Mártának", "ne"), ("mehet holnap Mártának", ""), ("oké, mehet", ""),
+    ("Márta azt kérte, menjen vissza neki, küldd majd", ""),
+])
+def test_a_mehet_es_a_menjen_is_utasitas(szoveg, vart):
+    assert P.utasitas(szoveg) == vart
