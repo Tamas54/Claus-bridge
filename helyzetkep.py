@@ -76,7 +76,9 @@ RENDSZER = (
     "többi csatornán. Megkapod az EDDIGI helyzetképet és az azóta jött ÚJ üzeneteket. Írd meg az ÚJ helyzetképet: "
     "csatornánként egy bekezdés, „Csatorna:” kezdettel, 1–3 tömör sorban — miről volt szó, mi a döntés (ki döntött), "
     "mi a nyitott kérés vagy ígéret (ki mit vállalt), mi a következő lépés. Azonosítók (ügy, feladat, commit, link, "
-    "név, szám) maradjanak. Ami 2 napnál régebbi ÉS lezárult, az essen ki; ami nyitott, maradjon. A rutin (állapot-"
+    "név, szám) maradjanak. Ami 2 napnál régebbi ÉS lezárult, az essen ki; ami nyitott, maradjon. Amit A KOMMANDANT "
+    "SZAVA szerint ő elintézett, az LEZÁRT: ne írd nyitottnak vagy igazolatlannak, ne legyen belőle GAZDÁTLAN sor, és ne "
+    "várj rá tőle jóváhagyást — akkor sem, ha egy ügynök azóta újra jelezte ugyanazt a régi eseményt. A rutin (állapot-"
     "jelzés, nyugta) nem kell. CSAK arról a csatornáról írj, ahol van mit mondani — az üres csatornát NE írd ki "
     "(„nincs új üzenet” sor nem kell). SEMMIT ne találj ki; ha bizonytalan, írd úgy. Magyarul, legfeljebb {max} "
     "karakter. A VÉGÉRE egy külön sor: „" + ROVID_JEL + " …” — a rendszer fejlesztőjének (Faber) legfeljebb "
@@ -335,6 +337,8 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
             return None
         conn = get_db()
         try:
+            import kommandant_szava
+            szava = kommandant_szava.lap(conn, most=most)
             sorok, utolso = anyag(conn, int(regi.get("eddig_id") or 0), most)
         finally:
             conn.close()
@@ -353,7 +357,8 @@ async def frissit(get_db, *, kenyszer: bool = False, chat=None, kv=None, most: d
                                          + ("\n".join(f"{g['id']}: {g['szoveg']}" for g in regi.get("gazdatlan") or [])
                                             or "(nincs)")
                                          + f"\n(a következő szabad azonosító: G{int(regi.get('gazdatlan_kov') or 1)})"
-                                         f"\n\nÚJ ÜZENETEK ({len(sorok)}):\n" + "\n".join(sorok))}],
+                                         + (f"\n\n{szava}" if szava else "")
+                                         + f"\n\nÚJ ÜZENETEK ({len(sorok)}):\n" + "\n".join(sorok))}],
             "max_tokens": 2500}
         data, err, _ = await chat(payload, purpose=CEL)
         if err is not None or not data:

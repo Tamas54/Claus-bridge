@@ -1901,7 +1901,8 @@ MAG = "\n\n".join([MAG_PROMPT, SZABALYOK.format(max_kor=MAX_KOR), load_ajanlasi_
 
 
 def rendszer_reszek(u: dict, *, most: datetime, elozo: list, keret: float, trigger: str, bemenet: str = "",
-                    kuldo: str = "", utasitas: bool = False, utolso: dict | None = None) -> tuple[str, str]:
+                    kuldo: str = "", utasitas: bool = False, utolso: dict | None = None,
+                    szava: str = "") -> tuple[str, str]:
     """(MAG, a FUTÁS LAPJA). A mag minden futásban és minden ügynöknél ugyanaz (a rendszerszöveg, cache-ből jön); a lap
     a feladat, az idő, a keret, az előzmények, a bemenet, az együttműködés — és a LEGVÉGÉN, keretezve, a Kommandant
     kiegészítése (extra prompt). `utasitas`: a bemenet a Kommandant kabinban írt ÚJ UTASÍTÁSA — a lap LEGTETEJÉRE kerül
@@ -1910,6 +1911,8 @@ def rendszer_reszek(u: dict, *, most: datetime, elozo: list, keret: float, trigg
             (f" (Indította: {trigger}.)" if trigger not in ("cron",) else "")
     reszek = [FUTAS_LAP.format(nev=u["nev"], ido=ns._bp(most), mikor=mikor, keret=keret, feladat=u["feladat"],
                                elozmeny=_elozmeny_szoveg(elozo))]
+    if szava:
+        reszek.append(szava)               # 12-27: a Kommandant szava (kommandant_szava.py) — amit lezárt, az lezárt
     if bemenet and utasitas:
         fej = [UTASITAS_BLOKK.format(utasitas=_kerit(bemenet))]
         ki = str((utolso or {}).get("eredmeny") or "").strip()
@@ -2904,12 +2907,21 @@ async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callabl
         u["utasithat"] = alap_utasithat(conn, u)              # 11-30: a munkaadás is (szabad delegálás)
         elozo = korabbi_futasok(conn, rid)
         utolso = utolso_jelentes(conn, rid) if (utasitas and bemenet) else None
+        # A KOMMANDANT SZAVA (12-27): a figyelő és a személyes adattal dolgozó (érintett) ügynök látja, mit mondott ő
+        # azóta. Más ügynök nem kapja: a lap személyes adat, védetté tenné a futást (nem kérdezhetne kínai partnert).
+        import cron_rend
+        import figyelo
+        import kommandant_szava
+        szava = kommandant_szava.lap(conn, most=most) if u["tudasbazis_erintett"] or figyelo.van_figyelo(
+            cron_rend.beallitasok().get(row["name"])) else ""
     finally:
         conn.close()
     nev, mk = u["nev"], (modell_felulir if modell_felulir in MODELLEK else u["modell"])
     # KÍNAI-ŐR: tudásbázis-tartalmú korábbi kimenet SiliconFlow-modellnek nem megy vissza (ha közben modellt váltott)
     if utolso and utolso.get("tudasbazis") and sf_modell(mk):
         utolso = None
+    if sf_modell(mk):
+        szava = ""
 
     async def _szol(szoveg: str, csak_claude: bool) -> None:
         if telegram is not None:
@@ -2978,7 +2990,7 @@ async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callabl
     # Nachtschicht-végrehajtó itt nem jelent külön) és a hurok körplafonja ebbe jelentenek. Csak Claude: Claude-modellű
     # ügynök (levelet, naptárt, tudásbázist láthat), védett bemenet vagy érintett ügynök; a végén a futás
     # tudásbázis-jele is. A nyom hiánya a futást nem állítja meg.
-    vedett_indulas = bool(bemenet_vedett) or bool(utolso and utolso.get("tudasbazis"))
+    vedett_indulas = bool(bemenet_vedett) or bool(utolso and utolso.get("tudasbazis")) or bool(szava)
     with kornyom.kor(cel(rid), f"{bemenet}\n\n{u['feladat']}" if bemenet else u["feladat"], beszelgetes=f"ugynok:{rid}",
                      csak_claude=not sf_modell(mk) or vedett_indulas or bool(u["tudasbazis_erintett"])) as gy:
         nyom = Nyom(tudasbazis=vedett_indulas)
@@ -3008,7 +3020,7 @@ async def _futas_egy(rid: int, *, trigger: str = "kezi", get_db, forras: Callabl
                 f = forras()
                 tools = await eszkoz_definiciok(f, sf=sf_modell(mk), ugynok=u)
                 mag, lap = rendszer_reszek(u, most=most, elozo=elozo, keret=keret, trigger=trigger, bemenet=bemenet,
-                                           kuldo=kuldo, utasitas=utasitas, utolso=utolso)
+                                           kuldo=kuldo, utasitas=utasitas, utolso=utolso, szava=szava)
                 if ek is not None and (eljaras_bekotes.kell_elotoltes(f"{u['feladat']} {bemenet}", k=ek) or ek.irhat):
                     lap = f"{lap}\n\n{eljaras_bekotes.toldas(ek)}"      # az illő nevek és (írható körben) a szabály
                 # 12-02 (OpenUI): ha a feladat táblázatot, diagramot, összevetést kér, az útmutató a lap végére

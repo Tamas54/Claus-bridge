@@ -1079,6 +1079,12 @@ async def respond(text: str, chat_id: str, agent_id: str = "deepseek", *, szerep
     _hk = _helyzetkep.blokk(claude_kor=claude_kor)
     if _hk:
         pk = _hk + (f"\n\n{pk}" if pk else "")
+    # A KOMMANDANT SZAVA (12-27, kommandant_szava.py): amit bármelyik csatornán lezárt
+    if claude_kor:
+        import kommandant_szava as _szava
+        _sz = _szava.kor_blokk(getattr(ctx, "get_db", None))
+        if _sz:
+            pk = _sz + (f"\n\n{pk}" if pk else "")
     if pk:
         hely = len(messages) - 1 if len(messages) > 1 and messages[-1]["role"] == "user" else len(messages)
         if hely == 1:
