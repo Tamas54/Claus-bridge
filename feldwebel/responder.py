@@ -2370,7 +2370,7 @@ async def _execute_tool_nyers(name: str, args: dict, ctx, kor: dict | None = Non
         return await _mcp.hiv(name, args or {}, modell=modell)
 
     if kulso_mcp.sajat_e(name):
-        return await kulso_mcp.hiv(name, str(args.get("eszkoz") or ""), args.get("parameterek"))
+        return await kulso_mcp.hiv(name, str(args.get("eszkoz") or ""), kulso_mcp.hivas_parameterei(name, args))
 
     import dontes_szimulator
     if dontes_szimulator.sajat_e(name):

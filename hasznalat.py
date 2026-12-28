@@ -136,7 +136,8 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
     osztaly: dict[str, dict] = defaultdict(lambda: {"korok": 0, "usd": 0.0, "ido": [], "aktiv": [], "varas": 0.0})
     eszk: dict[str, dict] = defaultdict(lambda: {"hivas": 0, "hiba": 0, "korok": 0, "kor_ido": [], "kor_aktiv": [],
                                                  "kor_usd": [],
-                                                 "utolso": 0.0, "sajat_db": 0, "sajat_ido": 0.0, "gyorsitotar": 0})
+                                                 "utolso": 0.0, "sajat_db": 0, "sajat_ido": 0.0, "gyorsitotar": 0,
+                                                 "okok": Counter()})
     skill: dict[str, dict] = defaultdict(lambda: {"olvasas": 0, "mentes": 0, "utolso": 0.0})
     for n, var in zip(nyomok, varas):
         tok = int(n.be_token or 0) + int(n.ki_token or 0)
@@ -182,6 +183,11 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
                 eszk[nev]["sajat_db"] += int(v[0] or 0)
                 eszk[nev]["sajat_ido"] += float(v[1] or 0)
                 eszk[nev]["gyorsitotar"] += int(v[2] or 0)
+        # 12-28 (Faber #59): a hiba szövege, ahol a nyom őrzi (`nyom.eszkoz_hiba_ok`; ma a Lexonomics)
+        ho = (n.jelek or {}).get("eszkoz_hiba_ok")
+        for nev, v in (ho.items() if isinstance(ho, dict) else ()):
+            if nev in eszk and isinstance(v, (list, tuple)):
+                eszk[nev]["okok"].update(str(x) for x in v)
         ej = (n.jelek or {}).get("eljaras")
         if isinstance(ej, dict):
             for nev in ej.get("olvas") or []:
@@ -197,6 +203,7 @@ def osszesit(nyomok: list, *, ismert: list[str] | None = None) -> dict:
                         "kor_atlag_usd": _atlag(e["kor_usd"], 5),
                         "sajat_atlag_ido_s": round(e["sajat_ido"] / e["sajat_db"], 2) if e["sajat_db"] else None,
                         "gyorsitotar_talalat": e["gyorsitotar"],
+                        "hiba_okok": [[ok, db] for ok, db in e["okok"].most_common(3)],
                         "utolso": e["utolso"]} for nev, e in eszk.items()),
                       key=lambda x: (x["hivas"], x["korok"]), reverse=True)
     lista = sorted(({"nev": k, **v, "osszes": v["olvasas"] + v["mentes"]} for k, v in skill.items()),
@@ -311,7 +318,8 @@ def faber_hasznalat(napok: float = 7, *, tar=None, most: float | None = None, is
                    + [{"mi": "eszkoz", "nev": e["eszkoz"], "kor_atlag_usd": e["kor_atlag_usd"], "hivas": e["hivas"]}
                       for e in eleg if e["kor_atlag_usd"] >= m["draga_kor_usd"]],
                    key=lambda x: x.get("usd", x.get("kor_atlag_usd", 0)), reverse=True)[: m["top"]]
-    hibas = [{"nev": e["eszkoz"], "hiba": e["hiba"], "hivas": e["hivas"], "hiba_arany": e["hiba_arany"]}
+    hibas = [{"nev": e["eszkoz"], "hiba": e["hiba"], "hivas": e["hivas"], "hiba_arany": e["hiba_arany"],
+              **({"hiba_okok": e["hiba_okok"]} if e.get("hiba_okok") else {})}
              for e in eleg if e["hiba_arany"] >= m["hiba_arany"]][: m["top"]]
     return {
         "idoszak": {"napok": napok, "tol": j["attekintes"].get("tol"), "ig": j["attekintes"].get("ig"),
