@@ -306,15 +306,17 @@ def test_a_docx_gridspan_nem_szaporit(olvas):
 # ══ B–C: KÉP ÉS SZKENNELT PDF A FELDWEBEL KÖRÉBEN ══════════════════════════════════════════════════════════════
 
 class _Kapu:
+    """`bukik`: a bukó LAPOK száma (a kérés fájlnevéből). A hívás sorszáma nem jó: a lapok egyszerre mennek, a képet
+    külön szál készíti elő, a 2. lap néha megelőzi az 1.-t (12-28: a #59 GitHub-futása ezen bukott, 20-ból 2)."""
+
     def __init__(self, bukik=()):
         self.hivasok, self.bukik = [], bukik
 
     async def __call__(self, payload, *, purpose="", modell=None):
         self.hivasok.append((payload, purpose, modell))
-        n = len(self.hivasok)
-        if n in self.bukik:
-            return None, {"code": "keret", "message": "elfogyott a keret"}, []
         nev = payload["messages"][1]["content"][0]["text"].split("„")[1].split("”")[0]
+        if any(nev.endswith(f", {n}. lap") for n in self.bukik):
+            return None, {"code": "keret", "message": "elfogyott a keret"}, []
         return {"model": modell or "claude-haiku-5-5", "choices": [{"finish_reason": "stop", "message": {
             "role": "assistant", "content": f"SZÖVEG: {nev}"}}]}, None, []
 
