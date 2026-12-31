@@ -299,7 +299,8 @@ def test_a_kerdes_valaszra_var_amig_a_kommandant_nem_valaszol_a_szalban(kornyeze
     [s] = _mind(kornyezet)[0]
     [v] = M.valaszra_var(s, T0.timestamp())
     assert v["idezet"].startswith("Tudnál küldeni") and v["link"].endswith("sz1")
-    s_ = M.eszkoz({"muvelet": "valaszra_var"}, modell="claude-sonnet-5-5", tar_=kornyezet["tar"], kv=kornyezet["kv"])
+    s_ = M.eszkoz({"muvelet": "valaszra_var"}, modell="claude-sonnet-5-5", tar_=kornyezet["tar"], kv=kornyezet["kv"],
+                  most=T0)
     assert "Válaszra vár tőled (1" in s_ and "György László" in s_
     _feldolgoz(kornyezet, [_level("v2", felado=SAJAT, to=LACI, sent=True, szal="sz1", body="Küldöm.",
                                   ido=T0 - timedelta(hours=2))])
@@ -579,7 +580,7 @@ def toltott(kornyezet):
 def test_probakerdes_szandek_es_valasz_forrassal_idoponttal(q, toltott):
     assert M.szandek(q["kerdes"]), q["kerdes"]
     s = M.eszkoz({"muvelet": q["muvelet"], "kerdes": q["kerdes_arg"]}, modell="claude-sonnet-5-5",
-                 tar_=toltott["tar"], kv=toltott["kv"])
+                 tar_=toltott["tar"], kv=toltott["kv"], most=T0)      # a 30 napos ablak a teszt idejéhez mér, ne a mai naphoz
     assert "Átnézett megfigyelés" in s and "Tanú" in s
     if q["muvelet"] == "ki":
         assert "utolsó kapcsolat: 2026-11-29" in s and "(levél)" in s
