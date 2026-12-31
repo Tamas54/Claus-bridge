@@ -473,6 +473,29 @@ def eszkoz_ido(nev: str, mp: float, *, gyorsitotarbol: bool = False) -> None:
         logger.warning("nyom.eszkoz_ido: %s", ex)
 
 
+HIBA_OK_MAX, HIBA_OK_KAR = 5, 240
+
+
+def eszkoz_hiba_ok(nev: str, hiba: str) -> None:
+    """Egy hibás eszközhívás OKA a kör nyomába: `jelek.eszkoz_hiba_ok[nev] = [szöveg, …]` (körönként legfeljebb 5).
+
+    MIÉRT (12-28, Faber #59): a nyom csak a hibázó eszköz NEVÉT őrizte; a „2/4 hívás hibás” kérelemnél az ok így nem
+    volt visszaolvasható. Csak az kerül be, amit a nyom is hibának számol (`eszkoz_ok`: a hálózat és a keret nem), a
+    titkok kitakarva. A `jelek` JSON-jában utazik, séma nem változik. Kör nélkül semmit nem tesz; sosem dob."""
+    gy = _AKTIV.get()
+    if gy is None:
+        return
+    try:
+        if eszkoz_ok(nev, hiba):
+            return
+        import hopsz
+        lista = gy.nyom.jelek.setdefault("eszkoz_hiba_ok", {}).setdefault(str(nev or "?"), [])
+        if len(lista) < HIBA_OK_MAX:
+            lista.append(" ".join(hopsz.kitakar(hiba).split())[:HIBA_OK_KAR])
+    except Exception as ex:  # noqa: BLE001
+        logger.warning("nyom.eszkoz_hiba_ok: %s", ex)
+
+
 def batch_varakozas(mp: float) -> None:
     """A kör idejéből `mp` másodperc a batch-sor várakozása: `jelek.batch_varakozas_s` (összeadódik).
 

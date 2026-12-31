@@ -34,6 +34,8 @@ import os
 import time
 from typing import Any
 
+import kulso_parameter
+
 logger = logging.getLogger("kulso_mcp")
 
 SZERVEREK: dict[str, dict[str, Any]] = {
@@ -45,6 +47,8 @@ SZERVEREK: dict[str, dict[str, Any]] = {
                    "(data). Jogi kérdésnél EZT használd: jogszabályhellyel idézz, előtte verify_citation."),
         # 12-14 (Faber #47): tiszta adatkereső — ugyanaz a kérés ugyanazon a napon ugyanazt adja (GYORSÍTÓTÁR lent)
         "gyorsitotar_s": 3600,
+        # 12-28 (Faber #59): csak olvasó szerver — a szövegként / laposan jött paraméter kibontva (kulso_parameter.py)
+        "parameter_igazitas": True,
     },
     "medical": {
         "url_env": "MEDICAL_MCP_URL", "url": "https://medicaldatabasemcp-production.up.railway.app/mcp",
@@ -364,6 +368,26 @@ def _ido_nyomba(nev: str, mp: float, *, gyorsitotarbol: bool = False) -> None:
         logger.warning("kulso_mcp: az eszközidő nyoma nem ment: %s", str(e)[:200])
 
 
+def hivas_parameterei(nev: str, args: dict | None) -> Any:
+    """A modell `{eszkoz, parameterek}` hívásából a paraméterek. A `parameter_igazitas`-t kérő (csak olvasó) szervernél a
+    szövegként vagy laposan jött paraméter is; minden más szervernél pontosan az, amit a bizalmi kapu látott."""
+    if (SZERVEREK.get(nev) or {}).get("parameter_igazitas"):
+        return kulso_parameter.kibont(args)
+    return (args or {}).get("parameterek")
+
+
+def _hiba_nyomba(nev: str, eszkoz: str, parameterek: dict, hiba: str) -> None:
+    """A hiba SZÖVEGE a kör nyomába (`nyom.eszkoz_hiba_ok`): a paraméterek nevével, az értékük nélkül (a
+    szerver a hibájában a kért jogszabályhelyet idézheti: „Mt. 999. §: not a corpus path”). Sosem dob."""
+    if not SZERVEREK[nev].get("parameter_igazitas"):
+        return
+    try:
+        import nyom
+        nyom.eszkoz_hiba_ok(nev, f"{eszkoz or '(üres)'}({', '.join(sorted(map(str, parameterek)))}): {hiba}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("kulso_mcp: a hiba oka nem került a nyomba: %s", str(e)[:200])
+
+
 async def hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar: int = MAX_EREDMENY_KAR) -> str:
     """A Feldwebel eszközhívása → a szerver eszköze. A válasz szöveg (a Feldwebel tool-eredménye).
 
@@ -535,10 +559,16 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
                           ensure_ascii=False)
     cel = szerint.get(eszkoz or "")
     if not cel:
+        _hiba_nyomba(nev, eszkoz, parameterek, "nincs ilyen eszköz")
         return json.dumps({"hiba": f"nincs ilyen eszköz: {eszkoz!r}", "eszkozok": sorted(szerint)}, ensure_ascii=False)
     if nev == "engine" and cel.name == ENGINE_KUTATAS:
         return await engine_kutatas(parameterek, max_kar=max_kar)
 
+    javitas: list[str] = []
+    if SZERVEREK[nev].get("parameter_igazitas"):
+        parameterek, javitas = kulso_parameter.igazit(parameterek, cel.inputSchema)
+        if javitas:
+            logger.info("kulso_mcp[%s.%s] igazított paraméter: %d", nev, cel.name, len(javitas))
     t0 = time.monotonic()
     ttl = _gyt_ttl(nev, cel.name) if utomunka is None else 0.0
     gyt_kulcs = _gyt_kulcs(nev, cel.name, parameterek) if ttl else ""
@@ -547,13 +577,14 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
         if tarolt is not None:
             logger.info("kulso_mcp[%s.%s] gyorsítótárból, %d karakter", nev, cel.name, len(tarolt))
             _ido_nyomba(nev, time.monotonic() - t0, gyorsitotarbol=True)
-            return _vag(tarolt, max_kar)
+            return kulso_parameter.megjegyzes(_vag(tarolt, max_kar), javitas)
     try:
         async with _kliens(nev) as c:
             eredmeny = await c.call_tool(cel.name, parameterek, raise_on_error=False, timeout=HIVAS_TIMEOUT_S)
     except Exception as e:  # noqa: BLE001
         logger.warning("kulso_mcp[%s.%s] hívás hiba: %s", nev, cel.name, str(e)[:300])
         _ido_nyomba(nev, time.monotonic() - t0)
+        _hiba_nyomba(nev, cel.name, parameterek, f"{type(e).__name__}: {str(e)[:500]}")
         return json.dumps({"hiba": f"{type(e).__name__}: {str(e)[:500]}"}, ensure_ascii=False)
     sc = getattr(eredmeny, "structured_content", None)
     if nev == "trivago" and not eredmeny.is_error and isinstance(sc, dict) and sc.get("accommodations"):
@@ -568,6 +599,9 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
                 "HIBA" if eredmeny.is_error else "ok", time.monotonic() - t0, len(szoveg))
     _ido_nyomba(nev, time.monotonic() - t0)
     if eredmeny.is_error:
+        if SZERVEREK[nev].get("parameter_igazitas"):
+            szoveg = kulso_parameter.hiba_magja(szoveg)      # a hiba maga, a jogi nyilatkozat és a forráslista nélkül
+        _hiba_nyomba(nev, cel.name, parameterek, szoveg)
         # a séma visszamegy, hogy a modell a következő körben javított paraméterrel próbálhassa
         return json.dumps({"hiba": szoveg[:3000] or "az eszköz hibát adott", "sema": cel.inputSchema},
                           ensure_ascii=False)
@@ -580,7 +614,7 @@ async def nyers_hiv(nev: str, eszkoz: str, parameterek: dict | None, *, max_kar:
             szoveg = utomunka(sc, szoveg or "")
         except Exception as e:  # noqa: BLE001
             logger.warning("kulso_mcp[%s.%s] utómunka hiba: %s", nev, cel.name, str(e)[:200])
-    return szoveg or "(az eszköz üres választ adott)"
+    return kulso_parameter.megjegyzes(szoveg or "(az eszköz üres választ adott)", javitas)
 
 
 def allapot() -> dict:

@@ -5653,8 +5653,8 @@ async def _dispatch_subagent_tool(name: str, args: dict) -> str:
     if name in SUBAGENT_KULSO:
         # a Kommandant saját szolgáltatásai (kulso_mcp.py) — a válasz 8000 karakterig (a hurok kivonatol, ha kell)
         import kulso_mcp
-        return await kulso_mcp.hiv(name, str(args.get("eszkoz") or ""),
-                                   args.get("parameterek") if isinstance(args.get("parameterek"), dict) else {},
+        p = kulso_mcp.hivas_parameterei(name, args)
+        return await kulso_mcp.hiv(name, str(args.get("eszkoz") or ""), p if isinstance(p, dict) else {},
                                    max_kar=SUBAGENT_KULSO_MAX_KAR)
 
     if name == "web_search":
