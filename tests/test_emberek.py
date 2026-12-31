@@ -119,6 +119,12 @@ def _feldolgoz(k, levelek, *, friss=False, chat=None, most=T0):
     return _run(M.feldolgoz(kv=k["kv"], tar_=k["tar"], chat=chat or Chat(), most=most))
 
 
+def _teszt_ideje(monkeypatch):
+    """Az eszköz a teszt idejéhez (T0) mérjen, ne a mai naphoz: a 30 napos válasz-ablakból a T0 körüli levél kiesne."""
+    eredeti = M.lekerdez
+    monkeypatch.setattr(M, "lekerdez", lambda *a, **k: eredeti(*a, **{"most": T0, **k}))
+
+
 def _mind(k):
     with k["tar"].munkamenet(irni=False) as m:
         return m.szemelyek(), m.igeretek(), m.kerdesek()
@@ -293,7 +299,8 @@ def test_a_masolatot_kapott_level_nem_kozvetlen(kornyezet):
 
 # ══ 4. KI VÁR TŐLEM VÁLASZT ══════════════════════════════════════════════════════════════════════════════════════
 
-def test_a_kerdes_valaszra_var_amig_a_kommandant_nem_valaszol_a_szalban(kornyezet):
+def test_a_kerdes_valaszra_var_amig_a_kommandant_nem_valaszol_a_szalban(kornyezet, monkeypatch):
+    _teszt_ideje(monkeypatch)
     _feldolgoz(kornyezet, [_level("v1", felado=LACI, to=SAJAT, szal="sz1", targy="Kérdés",
                                   body="Szia! Tudnál küldeni egy példányt a tanulmányból?", ido=T0 - timedelta(days=1))])
     [s] = _mind(kornyezet)[0]
@@ -576,7 +583,8 @@ def toltott(kornyezet):
 
 
 @pytest.mark.parametrize("q", M.PROBA_KERDESEK, ids=lambda q: q["tema"])
-def test_probakerdes_szandek_es_valasz_forrassal_idoponttal(q, toltott):
+def test_probakerdes_szandek_es_valasz_forrassal_idoponttal(q, toltott, monkeypatch):
+    _teszt_ideje(monkeypatch)
     assert M.szandek(q["kerdes"]), q["kerdes"]
     s = M.eszkoz({"muvelet": q["muvelet"], "kerdes": q["kerdes_arg"]}, modell="claude-sonnet-5-5",
                  tar_=toltott["tar"], kv=toltott["kv"])

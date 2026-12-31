@@ -1870,7 +1870,8 @@ FABER_DEF = {"type": "function", "function": {
                     "Code-ablak): kódot ír, hibát javít, teszteli. "
                     "A Kommandant saját kérésére zöld teszt után magától élesít; gépi forrásnál és kritikus fájlnál "
                     "[Mehet]-et kér. tipus: kivansag (mit csináljon), allapot (MÉRT: él-e, hol fut, mit vett át), "
-                    "jovahagy / elvet (egy függő kérelemről — csak a Kommandant kimondott szavára). A `relay` szám csak "
+                    "jovahagy / elvet (egy függő kérelemről — csak ha a Kommandant MOSTANI üzenete kimondja: „mehet a "
+                    "#51”, „mégse a #51”; ha nem, ne hívd, hanem kérdezz rá). A `relay` szám csak "
                     "sorba állítás: a `jelentes` mért állapotát mondd, a hiányzó adatot kimondva."),
     "parameters": {"type": "object", "properties": {
         "tipus": {"type": "string", "enum": ["kivansag", "allapot", "jovahagy", "elvet"]},
@@ -1956,7 +1957,10 @@ def _faber_uzen(args: dict, ctx, kor: dict | None = None) -> str:
         # helyette; a KÓD nézi, hogy a Kommandant MOSTANI üzenete kimondott igen (nem) erre a kérelemre
         tilt = _faber_dontes_tiltva(adat["szandek"], adat.get("kerelem"), kor, ctx)
         if tilt:
-            return json.dumps({"error": tilt["ok"], "kerdes": tilt["kerdes"], "nem_futott": True}, ensure_ascii=False)
+            # 12-28 (Faber #58): a „nem engedett” szóról ismeri fel a HOPSZ és a nyom, hogy ez szabály, nem eszközhiba
+            # (a szó nélkül a visszakérdezés a `faber` hibájának számított: 2/6 hívás, 12-25, Bridge #6011 és #6016)
+            return json.dumps({"error": f"nem engedett: {tilt['ok']}", "kerdes": tilt["kerdes"], "nem_futott": True},
+                              ensure_ascii=False)
     kszava, forras = _faber_forras(kor)
     if forras:
         adat["forras"] = forras
